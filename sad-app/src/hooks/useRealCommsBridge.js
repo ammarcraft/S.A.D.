@@ -124,7 +124,12 @@ function mapExpoNotificationToPayload(notification) {
  * - Falls back gracefully in Expo Go with zero errors.
  * - Queues payloads in AsyncStorage when offline and flushes automatically on WebSocket reconnect.
  */
-export function useRealCommsBridge({ isConnected, sendAction }) {
+export function useRealCommsBridge({
+  isConnected,
+  sendAction,
+  isAccessEnabled = false,
+  accessChangeSeq = 0,
+}) {
   const nativeModule = NativeModules.SadCommsModule || null;
   const hasNativeCommsModule = Boolean(nativeModule);
 
@@ -138,6 +143,12 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
 
   const isConnectedRef = useRef(isConnected);
   isConnectedRef.current = isConnected;
+
+  const isAccessEnabledRef = useRef(Boolean(isAccessEnabled));
+  isAccessEnabledRef.current = Boolean(isAccessEnabled);
+
+  const lastToggleSeqRef = useRef(0);
+  const discardUntilRef = useRef(0);
 
   const contactsMapRef = useRef(new Map());
   const callSessionRef = useRef({
@@ -173,7 +184,14 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
   }, [nativeModule]);
 
   const flushOfflineQueue = useCallback(async () => {
-    if (flushingRef.current || !isConnectedRef.current || !sendActionRef.current) return;
+    if (
+      !isAccessEnabledRef.current ||
+      flushingRef.current ||
+      !isConnectedRef.current ||
+      !sendActionRef.current
+    ) {
+      return;
+    }
     flushingRef.current = true;
     try {
       const raw = await AsyncStorage.getItem(COMMS_QUEUE_KEY);
@@ -201,7 +219,7 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
   }, []);
 
   const dispatchPayload = useCallback(async (payload) => {
-    if (!payload) return false;
+    if (!payload || !isAccessEnabledRef.current) return false;
 
     if (payload.action === 'NOTI_EVENT') {
       const fp = `${payload.app}|${payload.sender}|${payload.body}`;
@@ -235,10 +253,10 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
   }, []);
 
   useEffect(() => {
-    if (isConnected) {
+    if (isConnected && isAccessEnabled) {
       flushOfflineQueue();
     }
-  }, [isConnected, flushOfflineQueue]);
+  }, [isConnected, isAccessEnabled, flushOfflineQueue]);
 
   // Load saved Android contacts via Expo SDK 58 Contact.getAllDetails API
   const refreshContactsIndex = useCallback(async () => {
@@ -281,6 +299,7 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
   }, []);
 
   const recordCallSpeechTurn = useCallback((speaker, text) => {
+    if (!isAccessEnabledRef.current) return;
     const clean = String(text || '').trim();
     if (!clean || !callSessionRef.current.active) return;
     const turns = callSessionRef.current.turns;
@@ -290,9 +309,46 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
     turns.push({ speaker: label, text: clean });
   }, []);
 
-  // Subscribe to native SadCommsModule events + Expo listeners + AppState refresh
+  // Enforce hard privacy cut-off & auto-check notification access when toggled ON
   useEffect(() => {
+    if (!isAccessEnabled) {
+      setLatestCommsAlert(null);
+      callSessionRef.current = {
+        active: false,
+        connectedAt: null,
+        phoneNumber: '',
+        savedName: 'Unknown',
+        turns: [],
+      };
+      lastNotiFingerprintRef.current = { key: '', ts: 0 };
+      AsyncStorage.removeItem(COMMS_QUEUE_KEY).catch(() => {});
+      return;
+    }
+
+    if (accessChangeSeq > 0 && accessChangeSeq !== lastToggleSeqRef.current) {
+      lastToggleSeqRef.current = accessChangeSeq;
+      checkNativeNotificationAccess().then((enabled) => {
+        if (!enabled && nativeModule) {
+          openNotificationAccessSettings();
+        }
+      });
+    }
+  }, [
+    isAccessEnabled,
+    accessChangeSeq,
+    checkNativeNotificationAccess,
+    nativeModule,
+    openNotificationAccessSettings,
+  ]);
+
+  // Subscribe to native SadCommsModule events + Expo listeners + AppState refresh ONLY when isAccessEnabled === true
+  useEffect(() => {
+    if (!isAccessEnabled) {
+      return;
+    }
+
     let mounted = true;
+    discardUntilRef.current = Date.now() + 250;
     refreshContactsIndex();
     checkNativeNotificationAccess();
 
@@ -318,7 +374,8 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
 
       nativeSubs.push(
         emitter.addListener('SAD_NATIVE_NOTI', (ev) => {
-          if (!mounted) return;
+          if (!mounted || !isAccessEnabledRef.current) return;
+          if (Date.now() < discardUntilRef.current) return;
           const payload = mapNativeNotiToPayload(ev, false);
           if (payload) dispatchPayload(payload);
         })
@@ -326,7 +383,8 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
 
       nativeSubs.push(
         emitter.addListener('SAD_NATIVE_NOTI_REMOVED', (ev) => {
-          if (!mounted) return;
+          if (!mounted || !isAccessEnabledRef.current) return;
+          if (Date.now() < discardUntilRef.current) return;
           const payload = mapNativeNotiToPayload(ev, true);
           if (payload) dispatchPayload(payload);
         })
@@ -334,7 +392,8 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
 
       nativeSubs.push(
         emitter.addListener('SAD_NATIVE_CALL', (ev) => {
-          if (!mounted || !ev) return;
+          if (!mounted || !ev || !isAccessEnabledRef.current) return;
+          if (Date.now() < discardUntilRef.current) return;
           const status = String(ev.status || '');
           const regName = String(ev.registeredName || '').trim();
           const resolvedSaved =
@@ -433,6 +492,7 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
       internalSub.remove();
     };
   }, [
+    isAccessEnabled,
     nativeModule,
     checkNativeNotificationAccess,
     dispatchPayload,

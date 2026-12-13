@@ -3,10 +3,15 @@ import { DEFAULT_BRIDGE_ADDRESS } from '../constants/theme';
 
 /**
  * WebSocket PC Bridge client synced with pc_agent.py (ws://192.168.1.248:8765).
- * Supports PING/PONG RTT, auto-reconnect, USERS_LIST & SENSITIVITY_UPDATE sync,
- * and automatic user sync on connect.
+ * Enforces Master Privacy Kill-Switch (isAccessEnabled) at the outbound send() gate.
  */
-export function usePcBridge({ onConnected, onUsersList, onSensitivityUpdate } = {}) {
+export function usePcBridge({
+  isAccessEnabled = false,
+  accessChangeSeq = 0,
+  onConnected,
+  onUsersList,
+  onSensitivityUpdate,
+} = {}) {
   const [address, setAddress] = useState(DEFAULT_BRIDGE_ADDRESS);
   const [status, setStatus] = useState('disconnected'); // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
   const [latencyMs, setLatencyMs] = useState(null);
@@ -20,6 +25,9 @@ export function usePcBridge({ onConnected, onUsersList, onSensitivityUpdate } = 
   const attemptRef = useRef(0);
   const openConnectionRef = useRef(null);
   const pendingQueueRef = useRef([]);
+  const isAccessEnabledRef = useRef(Boolean(isAccessEnabled));
+  isAccessEnabledRef.current = Boolean(isAccessEnabled);
+  const lastHandledSeqRef = useRef(0);
 
   const onConnectedRef = useRef(onConnected);
   onConnectedRef.current = onConnected;
@@ -100,14 +108,16 @@ export function usePcBridge({ onConnected, onUsersList, onSensitivityUpdate } = 
       if (pendingQueueRef.current.length > 0) {
         const queued = [...pendingQueueRef.current];
         pendingQueueRef.current = [];
-        for (const item of queued) {
-          try {
-            socket.send(JSON.stringify(item));
-          } catch (_e) {}
+        if (isAccessEnabledRef.current) {
+          for (const item of queued) {
+            try {
+              socket.send(JSON.stringify(item));
+            } catch (_e) {}
+          }
         }
       }
 
-      if (onConnectedRef.current) {
+      if (onConnectedRef.current && isAccessEnabledRef.current) {
         onConnectedRef.current();
       }
 
@@ -179,8 +189,7 @@ export function usePcBridge({ onConnected, onUsersList, onSensitivityUpdate } = 
     }
   }, [status, connect, disconnect]);
 
-  const sendAction = useCallback((payload, options = {}) => {
-    setLastPayload({ ...payload, ts: Date.now() });
+  const sendRaw = useCallback((payload) => {
     const sock = wsRef.current;
     if (sock && sock.readyState === WebSocket.OPEN) {
       try {
@@ -190,11 +199,60 @@ export function usePcBridge({ onConnected, onUsersList, onSensitivityUpdate } = 
         return false;
       }
     }
-    if (options.queueIfDisconnected) {
-      pendingQueueRef.current = [...pendingQueueRef.current.slice(-6), payload];
-    }
     return false;
   }, []);
+
+  const sendAction = useCallback(
+    (payload, options = {}) => {
+      if (!isAccessEnabledRef.current) {
+        return false;
+      }
+      setLastPayload({ ...payload, ts: Date.now() });
+      if (sendRaw(payload)) {
+        return true;
+      }
+      if (options.queueIfDisconnected) {
+        pendingQueueRef.current = [...pendingQueueRef.current.slice(-6), payload];
+      }
+      return false;
+    },
+    [sendRaw]
+  );
+
+  // Send one explicit status alert whenever user toggles Master Privacy Switch
+  useEffect(() => {
+    if (accessChangeSeq === 0 || accessChangeSeq === lastHandledSeqRef.current) {
+      if (!isAccessEnabled) {
+        pendingQueueRef.current = [];
+      }
+      return;
+    }
+    lastHandledSeqRef.current = accessChangeSeq;
+
+    if (isAccessEnabled) {
+      isAccessEnabledRef.current = true;
+      const grantNotice = {
+        action: 'GAZE_ALERT',
+        title: 'PHONE ACCESS GRANTED',
+        body: 'Live comms & sensor bridge active',
+      };
+      setLastPayload({ ...grantNotice, ts: Date.now() });
+      sendRaw(grantNotice);
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && onConnectedRef.current) {
+        onConnectedRef.current();
+      }
+    } else {
+      pendingQueueRef.current = [];
+      const lockNotice = {
+        action: 'GAZE_ALERT',
+        title: 'PRIVACY SHIELD ON',
+        body: 'Phone access cut off by user',
+      };
+      setLastPayload({ ...lockNotice, ts: Date.now() });
+      sendRaw(lockNotice);
+      isAccessEnabledRef.current = false;
+    }
+  }, [accessChangeSeq, isAccessEnabled, sendRaw]);
 
   const syncUserToPc = useCallback(
     (userProfile, options = { queueIfDisconnected: true }) => {
@@ -245,6 +303,7 @@ export function usePcBridge({ onConnected, onUsersList, onSensitivityUpdate } = 
     connect,
     disconnect,
     toggleConnection,
+    send: sendAction,
     sendAction,
     syncUserToPc,
   };

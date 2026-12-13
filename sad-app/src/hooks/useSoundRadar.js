@@ -19,7 +19,7 @@ const RECORDER_OPTIONS = {
  * Detects sharp room knocks or voice call-outs purely on-device and triggers
  * a subtle double-pulse vibration ([0, 75, 55, 75]) + "Knock! Knock!" HUD alert.
  */
-export function useSoundRadar({ onKnockDetected }) {
+export function useSoundRadar({ onKnockDetected, isAccessEnabled = false }) {
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [dbLevel, setDbLevel] = useState(-60);
@@ -31,6 +31,8 @@ export function useSoundRadar({ onKnockDetected }) {
   const lastKnockTimeRef = useRef(0);
   const bannerTimerRef = useRef(null);
   const onKnockRef = useRef(onKnockDetected);
+  const isAccessRef = useRef(Boolean(isAccessEnabled));
+  isAccessRef.current = Boolean(isAccessEnabled);
 
   useEffect(() => {
     onKnockRef.current = onKnockDetected;
@@ -40,6 +42,7 @@ export function useSoundRadar({ onKnockDetected }) {
   const recorderState = useAudioRecorderState(recorder, 100);
 
   const fireKnockAlert = useCallback((source = 'LIVE MIC') => {
+    if (!isAccessRef.current) return;
     const now = Date.now();
     if (now - lastKnockTimeRef.current < 2200 && source === 'LIVE MIC') {
       return;
@@ -65,6 +68,9 @@ export function useSoundRadar({ onKnockDetected }) {
   }, []);
 
   const startRadar = useCallback(async () => {
+    if (!isAccessRef.current) {
+      return false;
+    }
     try {
       const perm = await requestRecordingPermissionsAsync();
       setPermissionGranted(Boolean(perm?.granted));
@@ -109,9 +115,18 @@ export function useSoundRadar({ onKnockDetected }) {
     }
   }, [radarEnabled, startRadar, stopRadar]);
 
+  // Hard cut-off: stop microphone Audio.Recording completely whenever Privacy Lock is engaged
+  useEffect(() => {
+    if (!isAccessEnabled) {
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      setKnockAlertActive(false);
+      stopRadar();
+    }
+  }, [isAccessEnabled, stopRadar]);
+
   // Process local dBFS metering frames for transient knock or voice call-out spikes
   useEffect(() => {
-    if (!radarEnabled || !recorderState.isRecording) return;
+    if (!isAccessEnabled || !radarEnabled || !recorderState.isRecording) return;
     if (typeof recorderState.metering !== 'number') return;
 
     const db = Math.max(-90, Math.min(0, recorderState.metering));
@@ -126,7 +141,7 @@ export function useSoundRadar({ onKnockDetected }) {
     }
 
     baselineDbRef.current = baselineDbRef.current * 0.92 + db * 0.08;
-  }, [radarEnabled, recorderState.isRecording, recorderState.metering, fireKnockAlert]);
+  }, [isAccessEnabled, radarEnabled, recorderState.isRecording, recorderState.metering, fireKnockAlert]);
 
   useEffect(() => {
     return () => {
