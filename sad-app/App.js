@@ -201,12 +201,14 @@ function SadAppShell() {
 
   const handleVoiceResult = useCallback((msg) => {
     if (!msg) return;
-    if (voiceFallbackTimerRef.current) {
-      clearTimeout(voiceFallbackTimerRef.current);
-      voiceFallbackTimerRef.current = null;
-    }
-    if (msg.matched && msg.command && executeVoiceCommandRef.current) {
-      executeVoiceCommandRef.current(msg.command, msg.transcript || msg.command);
+    // Accept mode switches ONLY from high-confidence PC-transcribed commands while PC bridge is LIVE
+    if (msg.matched && msg.command && bridgeRef.current?.isConnected) {
+      const cleanTranscript = String(msg.transcript || '').trim();
+      if (cleanTranscript && executeVoiceCommandRef.current) {
+        executeVoiceCommandRef.current(msg.command, cleanTranscript, {
+          fromTranscribedBridge: true,
+        });
+      }
     } else if (msg.transcript) {
       setLastHeardPhrase(msg.transcript);
     }
@@ -273,54 +275,21 @@ function SadAppShell() {
     [isAccessEnabled, bridge.sendAction, activeUser, logSecurityEvent]
   );
 
-  const resolveLocalVoiceCadence = useCallback(
-    (clip) => {
-      const syl = clip?.syllableCount || 0;
-      if (syl < 2) return null;
-      if (syl === 2) {
-        return activeMode.id === 'PC_MOUSE'
-          ? { cmd: 'GUARD_MODE', label: 'guard (cadence)' }
-          : { cmd: 'SWITCH_PC', label: 'switch pc (cadence)' };
-      }
-      if (syl === 3) {
-        return { cmd: 'TELEPORT', label: 'teleport (cadence)' };
-      }
-      return { cmd: 'LOCK', label: 'lock (cadence)' };
-    },
-    [activeMode.id]
-  );
-
   const handleVoiceClipReady = useCallback(
     (clip) => {
-      if (!isAccessEnabled || !voiceEnabled || !clip || (clip.syllableCount || 0) < 2) {
+      // Only send real audio clips when PC bridge is LIVE; never run offline ambient cadence mode switching
+      if (!isAccessEnabled || !voiceEnabled || !bridge.isConnected || !clip?.audioBase64) {
         return;
       }
-      setLastHeardPhrase('LISTENING CLIP (1.8s)...');
-
-      if (voiceFallbackTimerRef.current) {
-        clearTimeout(voiceFallbackTimerRef.current);
-      }
-
-      const sent =
-        clip.audioBase64 &&
-        bridge.isConnected &&
-        bridge.sendAction({
-          type: 'VOICE_COMMAND_AUDIO',
-          action: 'VOICE_COMMAND_AUDIO',
-          audio_base64: clip.audioBase64,
-          format: clip.format || 'm4a',
-        });
-
-      const waitMs = sent ? 1400 : 80;
-      voiceFallbackTimerRef.current = setTimeout(() => {
-        voiceFallbackTimerRef.current = null;
-        const fallback = resolveLocalVoiceCadence(clip);
-        if (fallback && executeVoiceCommandRef.current) {
-          executeVoiceCommandRef.current(fallback.cmd, fallback.label);
-        }
-      }, waitMs);
+      setLastHeardPhrase('TRANSCRIBING VOICE...');
+      bridge.sendAction({
+        type: 'VOICE_COMMAND_AUDIO',
+        action: 'VOICE_COMMAND_AUDIO',
+        audio_base64: clip.audioBase64,
+        format: clip.format || 'm4a',
+      });
     },
-    [isAccessEnabled, voiceEnabled, bridge.isConnected, bridge.sendAction, resolveLocalVoiceCadence]
+    [isAccessEnabled, voiceEnabled, bridge.isConnected, bridge.sendAction]
   );
 
   const soundRadar = useSoundRadar({
@@ -329,6 +298,7 @@ function SadAppShell() {
     isAccessEnabled,
     paused: !activeUser,
     voiceEnabled,
+    voiceBridgeLive: bridge.isConnected,
   });
 
   // Sync real incoming Calls & Notifications from useRealCommsBridge -> Eclipse Orb flare
@@ -404,13 +374,23 @@ function SadAppShell() {
   );
 
   const executeVoiceCommand = useCallback(
-    (cmd, phrase) => {
+    (cmd, phrase, opts = {}) => {
+      const canSwitchMode =
+        Boolean(opts.isManualTap) ||
+        (Boolean(bridgeRef.current?.isConnected) && Boolean(opts.fromTranscribedBridge));
+      const perms = activeUserRef.current?.permissions || { airMouse: true };
+
+      if (cmd === 'SWITCH_PC' || cmd === 'GUARD_MODE' || cmd === 'TELEPORT' || cmd === 'LOCK') {
+        if (!canSwitchMode) {
+          return;
+        }
+      }
+
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setLastTriggeredCmd(cmd);
       if (phrase) setLastHeardPhrase(phrase);
       setTimeout(() => setLastTriggeredCmd(null), 1600);
 
-      const perms = activeUserRef.current?.permissions || { airMouse: true };
       if (cmd === 'SWITCH_PC') {
         setActiveMode(MODES[1]);
       } else if (cmd === 'GUARD_MODE') {
@@ -721,7 +701,9 @@ function SadAppShell() {
                 lastHeardPhrase={lastHeardPhrase}
                 lastTriggeredCmd={lastTriggeredCmd}
                 onToggleVoice={() => setVoiceEnabled((v) => !v)}
-                onManualVoiceCommand={executeVoiceCommand}
+                onManualVoiceCommand={(cmd, phrase) =>
+                  executeVoiceCommand(cmd, phrase, { isManualTap: true })
+                }
                 zDelta={deskTap.zDelta}
                 tapState={deskTap.tapState}
                 onTestDoubleTap={deskTap.simulateDoubleTap}

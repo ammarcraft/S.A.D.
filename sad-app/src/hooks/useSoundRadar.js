@@ -31,6 +31,7 @@ export function useSoundRadar({
   isAccessEnabled = false,
   paused = false,
   voiceEnabled = false,
+  voiceBridgeLive = false,
 }) {
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [permissionGranted, setPermissionGranted] = useState(false);
@@ -66,7 +67,8 @@ export function useSoundRadar({
   onVoiceClipRef.current = onVoiceClipReady;
 
   const canRunAudio = Boolean(isAccessEnabled) && !Boolean(paused);
-  const shouldListenMic = canRunAudio && (radarEnabled || voiceEnabled);
+  const voiceListeningActive = Boolean(voiceEnabled) && Boolean(voiceBridgeLive);
+  const shouldListenMic = canRunAudio && (radarEnabled || voiceListeningActive);
 
   const canRunAudioRef = useRef(canRunAudio);
   canRunAudioRef.current = canRunAudio;
@@ -74,8 +76,8 @@ export function useSoundRadar({
   shouldListenRef.current = shouldListenMic;
   const radarEnabledRef = useRef(radarEnabled);
   radarEnabledRef.current = radarEnabled;
-  const voiceEnabledRef = useRef(voiceEnabled);
-  voiceEnabledRef.current = voiceEnabled;
+  const voiceEnabledRef = useRef(voiceListeningActive);
+  voiceEnabledRef.current = voiceListeningActive;
 
   const recorder = useAudioRecorder(RECORDER_OPTIONS);
   const recorderState = useAudioRecorderState(recorder, 200);
