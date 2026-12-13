@@ -50,12 +50,14 @@ function SadAppShell() {
   const [securityLogs, setSecurityLogs] = useState([]);
   const [activeUser, setActiveUser] = useState(null);
   const [eyewearTag, setEyewearTag] = useState('BARE FACE');
-  const [gatewayTab, setGatewayTab] = useState('LOGIN');
+  const [gatewayTab, setGatewayTab] = useState('CREATE');
   const [adminOpen, setAdminOpen] = useState(false);
 
   const [activeMode, setActiveMode] = useState(MODES[0]); // 01 GUARD default
   const [sensitivity, setSensitivity] = useState(0.65);
   const [airCursor, setAirCursor] = useState(null);
+  const airCursorRef = useRef(null);
+  const lastCursorUiAtRef = useRef(0);
   const [lastGestureLabel, setLastGestureLabel] = useState(null);
 
   // Always-on Hands-Free Voice state
@@ -92,6 +94,7 @@ function SadAppShell() {
       if (!mounted) return;
       setUsers(loadedUsers);
       setSecurityLogs(loadedLogs);
+      setGatewayTab(loadedUsers.length === 0 ? 'CREATE' : 'LOGIN');
     })();
     return () => {
       mounted = false;
@@ -236,6 +239,7 @@ function SadAppShell() {
   const soundRadar = useSoundRadar({
     onKnockDetected: handleKnockDetected,
     isAccessEnabled,
+    paused: !activeUser,
   });
 
   // Sync real incoming Calls & Notifications from useRealCommsBridge -> Eclipse Orb flare
@@ -336,7 +340,7 @@ function SadAppShell() {
   );
 
   const handleCreateAccount = useCallback(
-    async (newUser) => {
+    async (newUser, enrolledPacket, syncThumbPhotos) => {
       const nextUsers = await upsertEnrolledUser(newUser);
       setUsers(nextUsers);
       await logSecurityEvent({
@@ -344,13 +348,11 @@ function SadAppShell() {
         userName: newUser.name,
         detail: `Role=${newUser.role} | Glasses=${newUser.faceWithGlasses ? 'YES' : 'SKIPPED'}`,
       });
-      bridge.syncUserToPc(newUser, { queueIfDisconnected: true });
-      bridge.sendAction(
-        {
-          action: 'BIOMETRIC_AUTH',
-          user: newUser.name,
-          detail: 'Face + L/R Index Enrolled & Verified',
-        },
+      if (enrolledPacket) {
+        bridge.sendAction(enrolledPacket, { queueIfDisconnected: true });
+      }
+      bridge.syncUserToPc(
+        syncThumbPhotos ? { ...newUser, ...syncThumbPhotos } : newUser,
         { queueIfDisconnected: true }
       );
       setActiveUser(newUser);
@@ -361,18 +363,16 @@ function SadAppShell() {
   );
 
   const handleLoginSuccess = useCallback(
-    (profile, eyewearState, customTag) => {
+    (profile, eyewearState) => {
       setActiveUser(profile);
-      setEyewearTag(
-        customTag || (eyewearState === 'WITH_GLASSES' ? 'WITH GLASSES' : 'BARE FACE')
-      );
+      setEyewearTag(eyewearState === 'WITH_GLASSES' ? 'WITH GLASSES' : 'BARE FACE');
       setActiveMode(MODES[0]);
       bridge.syncUserToPc(profile, { queueIfDisconnected: true });
       bridge.sendAction(
         {
           action: 'BIOMETRIC_AUTH',
           user: profile.name,
-          detail: customTag ? `Face + Index (${customTag})` : 'Face + Index Verified',
+          detail: '2-Stage Real Face + Index Verified',
         },
         { queueIfDisconnected: true }
       );
@@ -457,8 +457,13 @@ function SadAppShell() {
 
       if (msg.type === 'CURSOR') {
         const coords = { x: msg.x, y: msg.y };
-        setAirCursor(coords);
+        airCursorRef.current = coords;
         bridge.sendAction({ action: 'CURSOR', x: coords.x, y: coords.y });
+        const now = Date.now();
+        if (now - lastCursorUiAtRef.current >= 250) {
+          lastCursorUiAtRef.current = now;
+          setAirCursor(coords);
+        }
       } else if (msg.type === 'CLICK') {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
         showGestureLabel('SINGLE CLICK');
