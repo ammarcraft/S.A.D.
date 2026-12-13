@@ -98,6 +98,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
     let state = {
       mode: 'GUARD',
       fps: 3,
+      facing: 'front',
       authActive: false,
       authHighlightIndex: false,
       voiceEnabled: false,
@@ -257,6 +258,13 @@ export const VISOR_HTML = `<!DOCTYPE html>
       if (typeof cfg.authActive === 'boolean') state.authActive = cfg.authActive;
       if (typeof cfg.authHighlightIndex === 'boolean') state.authHighlightIndex = cfg.authHighlightIndex;
       if (typeof cfg.sensitivity === 'number') state.sensitivity = cfg.sensitivity;
+      if (cfg.facing && cfg.facing !== state.facing) {
+        state.facing = cfg.facing;
+        video.style.transform = state.facing === 'front' ? 'scaleX(-1)' : 'none';
+        initCamera(state.facing).catch((err) => {
+          postToRN({ type: 'CAMERA_ERROR', message: String(err) });
+        });
+      }
       if (typeof cfg.voiceEnabled === 'boolean') {
         const changed = state.voiceEnabled !== cfg.voiceEnabled;
         state.voiceEnabled = cfg.voiceEnabled;
@@ -420,9 +428,19 @@ export const VISOR_HTML = `<!DOCTYPE html>
       ctx.fillText(text, bx + padX, by + 16);
     }
 
-    async function initCamera() {
+    async function initCamera(facingModeChoice) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('mediaDevices.getUserMedia unavailable');
+      }
+      if (video.srcObject) {
+        try {
+          video.srcObject.getTracks().forEach((t) => t.stop());
+        } catch (_e) {}
+      }
+      const fm = (facingModeChoice || state.facing) === 'back' ? 'environment' : 'user';
+      video.style.transform = fm === 'user' ? 'scaleX(-1)' : 'none';
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        video: { facingMode: fm, width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
       video.srcObject = stream;
