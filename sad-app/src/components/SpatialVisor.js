@@ -76,14 +76,27 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const [touchCoords, setTouchCoords] = useState(null);
   const [visorSize, setVisorSize] = useState({ w: 320, h: 240 });
   const [liveLandmarks, setLiveLandmarks] = useState(null);
-  const [liveAirCursor, setLiveAirCursor] = useState(null);
+  const lastHandFrameAtRef = useRef(0);
 
   useEffect(() => {
     if (mode !== 'PC_MOUSE') {
       setLiveLandmarks(null);
-      setLiveAirCursor(null);
     }
   }, [mode]);
+
+  // Clear handDetected cleanly if MediaPipe stream stops sending HAND_FRAME for >450ms
+  useEffect(() => {
+    if (!liveLandmarks) return;
+    const watchdog = setInterval(() => {
+      if (Date.now() - lastHandFrameAtRef.current > 450) {
+        setLiveLandmarks(null);
+        if (onMessageRef.current) {
+          onMessageRef.current({ type: 'HAND_LOST' });
+        }
+      }
+    }, 250);
+    return () => clearInterval(watchdog);
+  }, [liveLandmarks]);
 
   const onMessageRef = useRef(onVisorMessage);
   onMessageRef.current = onVisorMessage;
@@ -206,15 +219,19 @@ const SpatialVisor = forwardRef(function SpatialVisor(
         return;
       }
       if (msg.type === 'HAND_FRAME' && Array.isArray(msg.landmarks)) {
+        lastHandFrameAtRef.current = Date.now();
         setLiveLandmarks(msg.landmarks);
+        if (onMessageRef.current) {
+          onMessageRef.current({ type: 'HAND_FRAME' });
+        }
         return;
       }
       if (msg.type === 'HAND_LOST') {
         setLiveLandmarks(null);
+        if (onMessageRef.current) {
+          onMessageRef.current({ type: 'HAND_LOST' });
+        }
         return;
-      }
-      if (msg.type === 'CURSOR' && typeof msg.x === 'number' && typeof msg.y === 'number') {
-        setLiveAirCursor({ x: msg.x, y: msg.y });
       }
       if (onMessageRef.current) {
         onMessageRef.current(msg);
@@ -365,7 +382,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           />
         )}
 
-        {/* Pure React Native 21-Point Hand Skeleton & Ray-Tracing Overlay in 02 AIR MOUSE */}
+        {/* Pure React Native 5-Ray Hand Overlay — strictly shown ONLY when handDetected === true */}
         {isAccessEnabled &&
           hasPermission &&
           mode === 'PC_MOUSE' &&
@@ -374,10 +391,9 @@ const SpatialVisor = forwardRef(function SpatialVisor(
             <HandSkeletonOverlay
               width={visorSize.w}
               height={visorSize.h}
+              handDetected={Boolean(liveLandmarks && liveLandmarks.length >= 21)}
               landmarks={liveLandmarks}
-              cursor={touchCoords || liveAirCursor}
               lastGestureLabel={lastGestureLabel}
-              hasLiveHand={Boolean(liveLandmarks)}
             />
           )}
 

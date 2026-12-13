@@ -1,116 +1,21 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-// Standard MediaPipe 21-Point Hand Skeleton Chains & Palm Cross-Webbing
-const FINGER_CHAINS = [
-  [0, 1, 2, 3, 4],     // Thumb
-  [0, 5, 6, 7, 8],     // Index
-  [0, 9, 10, 11, 12],  // Middle
-  [0, 13, 14, 15, 16], // Ring
-  [0, 17, 18, 19, 20], // Pinky
-];
-
-const PALM_WEBBING = [
-  [5, 9],
-  [9, 13],
-  [13, 17],
-  [0, 5],
-  [0, 17],
-  [1, 5],
-];
-
 const RAY_VECTORS = [
-  [0, 4],
-  [0, 8],
-  [0, 12],
-  [0, 16],
-  [0, 20],
+  [0, 4],  // Wrist -> Thumb tip
+  [0, 8],  // Wrist -> Index tip
+  [0, 12], // Wrist -> Middle tip
+  [0, 16], // Wrist -> Ring tip
+  [0, 20], // Wrist -> Pinky tip
 ];
 
-const FINGERTIPS = new Set([4, 8, 12, 16, 20]);
-const KNUCKLES = new Set([1, 5, 9, 13, 17]);
+const TIP_INDICES = [0, 4, 8, 12, 16, 20];
 
-/**
- * Generates an articulated 21-point hand skeleton anchored on the active Index tip (cx, cy)
- * so ray-tracing vectors and cross-webbing stay visible & responsive even during touch fallback or warmup.
- */
-function buildArticulatedHand21(cx, cy, w, h, gestureLabel) {
-  const isClickOrDrag = Boolean(
-    gestureLabel && (gestureLabel.includes('CLICK') || gestureLabel.includes('DRAG'))
-  );
-  const isRightClick = Boolean(gestureLabel && gestureLabel.includes('RIGHT'));
-  const isTabNext = Boolean(gestureLabel && gestureLabel.includes('TAB_NEXT'));
-  const isTabPrev = Boolean(gestureLabel && gestureLabel.includes('TAB_PREV'));
-
-  const wx = cx * 0.55 + w * 0.5 * 0.45 + (isTabNext ? 14 : isTabPrev ? -14 : 6);
-  const wy = Math.min(h - 14, Math.max(cy + 68, cy + h * 0.38));
-
-  const span = Math.max(54, Math.min(w, h) * 0.34);
-  const ux = (cx - wx) / Math.max(1, Math.hypot(cx - wx, cy - wy));
-  const uy = (cy - wy) / Math.max(1, Math.hypot(cx - wx, cy - wy));
-  // Perpendicular vector (to the right of wrist->index axis)
-  const px = -uy;
-  const py = ux;
-
-  const pt = (fwd, lat) => ({
-    x: Math.max(6, Math.min(w - 6, wx + ux * fwd + px * lat)),
-    y: Math.max(6, Math.min(h - 6, wy + uy * fwd + py * lat)),
-  });
-
-  const idxDist = Math.hypot(cx - wx, cy - wy);
-  const thumbPinchFactor = isClickOrDrag ? 0.45 : 1.0;
-  const pinkyCurl = isRightClick ? 0.55 : 0.72;
-
-  const pts = new Array(21);
-  pts[0] = { x: wx, y: wy };
-
-  // Thumb (1 -> 4)
-  pts[1] = pt(span * 0.16, -span * 0.24);
-  pts[2] = pt(span * 0.34, -span * 0.36 * thumbPinchFactor);
-  pts[3] = pt(span * 0.52, -span * 0.34 * thumbPinchFactor);
-  pts[4] = isClickOrDrag
-    ? { x: cx - 7, y: cy + 7 }
-    : pt(span * 0.68, -span * 0.28);
-
-  // Index (5 -> 8) — terminates right on active cursor (cx, cy)
-  const idxMcqDist = Math.min(span * 0.48, idxDist * 0.48);
-  pts[5] = pt(idxMcqDist, -span * 0.12);
-  pts[6] = {
-    x: pts[5].x + (cx - pts[5].x) * 0.42,
-    y: pts[5].y + (cy - pts[5].y) * 0.42,
-  };
-  pts[7] = {
-    x: pts[5].x + (cx - pts[5].x) * 0.74,
-    y: pts[5].y + (cy - pts[5].y) * 0.74,
-  };
-  pts[8] = { x: cx, y: cy };
-
-  // Middle (9 -> 12)
-  pts[9] = pt(span * 0.46, span * 0.04);
-  pts[10] = pt(span * 0.62, span * 0.05);
-  pts[11] = pt(span * 0.54, span * 0.06);
-  pts[12] = pt(span * 0.44, span * 0.06);
-
-  // Ring (13 -> 16)
-  pts[13] = pt(span * 0.43, span * 0.18);
-  pts[14] = pt(span * 0.56, span * 0.19);
-  pts[15] = pt(span * 0.48, span * 0.19);
-  pts[16] = pt(span * 0.39, span * 0.19);
-
-  // Pinky (17 -> 20)
-  pts[17] = pt(span * 0.38, span * 0.31);
-  pts[18] = pt(span * 0.52 * pinkyCurl + span * 0.18, span * 0.32 * pinkyCurl);
-  pts[19] = pt(span * 0.46 * pinkyCurl + span * 0.16, span * 0.30 * pinkyCurl);
-  pts[20] = pt(span * 0.38 * pinkyCurl + span * 0.14, span * 0.28 * pinkyCurl);
-
-  return pts;
-}
-
-function SegmentLine({ p1, p2, color, thickness = 1.6, opacity = 0.85, dashed = false }) {
+function LaserRay({ p1, p2, color, thickness = 1.4, opacity = 0.85 }) {
   const dx = p2.x - p1.x;
   const dy = p2.y - p1.y;
   const len = Math.hypot(dx, dy);
-  if (len < 1) return null;
+  if (len < 2) return null;
   const angle = Math.atan2(dy, dx);
   const midX = (p1.x + p2.x) / 2;
   const midY = (p1.y + p2.y) / 2;
@@ -119,16 +24,14 @@ function SegmentLine({ p1, p2, color, thickness = 1.6, opacity = 0.85, dashed = 
     <View
       pointerEvents="none"
       style={[
-        styles.segLine,
+        styles.rayLine,
         {
           left: midX - len / 2,
           top: midY - thickness / 2,
           width: len,
           height: thickness,
-          backgroundColor: dashed ? 'transparent' : color,
-          borderStyle: dashed ? 'dashed' : 'solid',
-          borderTopWidth: dashed ? thickness : 0,
-          borderColor: color,
+          backgroundColor: color,
+          shadowColor: color,
           opacity,
           transform: [{ rotate: `${angle}rad` }],
         },
@@ -138,16 +41,17 @@ function SegmentLine({ p1, p2, color, thickness = 1.6, opacity = 0.85, dashed = 
 }
 
 /**
- * Pure React Native View 21-Landmark Hand Skeleton & Ray-Tracing Overlay for 02 AIR MOUSE.
- * Zero extra native dependencies.
+ * Minimal 5-Ray Laser Hand Skeleton Overlay for 02 AIR MOUSE.
+ * Strictly gated on handDetected === true — returns null whenever no hand is present.
+ * Renders only 5 glowing laser ray vectors from Wrist to fingertips,
+ * tiny 3px pinpoint tip dots, and a sleek minimal crosshair ring on the Index fingertip.
  */
 function HandSkeletonOverlay({
   width,
   height,
+  handDetected = false,
   landmarks = null,
-  cursor = null,
   lastGestureLabel = null,
-  hasLiveHand = false,
 }) {
   const activeColor = useMemo(() => {
     if (!lastGestureLabel) return '#00E5FF';
@@ -158,115 +62,67 @@ function HandSkeletonOverlay({
   }, [lastGestureLabel]);
 
   const points = useMemo(() => {
-    if (!width || !height) return [];
-
-    if (Array.isArray(landmarks) && landmarks.length === 21) {
-      return landmarks.map((pt) => ({
-        x: Math.max(4, Math.min(width - 4, pt[0] * width)),
-        y: Math.max(4, Math.min(height - 4, pt[1] * height)),
-      }));
+    if (!handDetected || !width || !height || !Array.isArray(landmarks) || landmarks.length < 21) {
+      return null;
     }
+    return landmarks.map((pt) => ({
+      x: Math.max(4, Math.min(width - 4, pt[0] * width)),
+      y: Math.max(4, Math.min(height - 4, pt[1] * height)),
+    }));
+  }, [handDetected, width, height, landmarks]);
 
-    const cx = cursor ? cursor.x * width : width * 0.52;
-    const cy = cursor ? cursor.y * height : height * 0.42;
-    return buildArticulatedHand21(cx, cy, width, height, lastGestureLabel);
-  }, [width, height, landmarks, cursor, lastGestureLabel]);
-
-  if (points.length !== 21) return null;
+  if (!handDetected || !points) {
+    return null;
+  }
 
   const indexTip = points[8];
   const isGestureActive = Boolean(lastGestureLabel);
-  const reticleSize = isGestureActive ? 38 : 30;
+  const ringSize = isGestureActive ? 30 : 24;
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {/* 1. 5 Ray-Tracing Finger Vector Lines radiating from Wrist -> Fingertips */}
+      {/* 5 clean glowing laser ray lines from Wrist anchor -> 5 fingertips */}
       {RAY_VECTORS.map(([a, b], idx) => (
-        <SegmentLine
+        <LaserRay
           key={`ray-${idx}`}
           p1={points[a]}
           p2={points[b]}
           color={b === 8 ? activeColor : '#4DB6AC'}
-          thickness={1.1}
-          opacity={b === 8 ? 0.55 : 0.28}
-          dashed
+          thickness={b === 8 ? 1.8 : 1.2}
+          opacity={b === 8 ? 0.92 : 0.68}
         />
       ))}
 
-      {/* 2. Palm Cross-Webbing Lines between Knuckles */}
-      {PALM_WEBBING.map(([a, b], idx) => (
-        <SegmentLine
-          key={`palm-${idx}`}
-          p1={points[a]}
-          p2={points[b]}
-          color="#4DB6AC"
-          thickness={1.5}
-          opacity={hasLiveHand ? 0.85 : 0.62}
-        />
-      ))}
-
-      {/* 3. Multi-Joint Finger Skeleton Chains (Wrist -> MCP -> PIP -> DIP -> Tip) */}
-      {FINGER_CHAINS.map((chain, fIdx) =>
-        chain.slice(0, -1).map((jointA, sIdx) => {
-          const jointB = chain[sIdx + 1];
-          const isIndexFinger = fIdx === 1;
-          return (
-            <SegmentLine
-              key={`bone-${fIdx}-${sIdx}`}
-              p1={points[jointA]}
-              p2={points[jointB]}
-              color={isIndexFinger ? activeColor : '#4DB6AC'}
-              thickness={isIndexFinger ? 2.2 : 1.7}
-              opacity={isIndexFinger ? 0.95 : hasLiveHand ? 0.88 : 0.68}
-            />
-          );
-        })
-      )}
-
-      {/* 4. 21 Glowing Landmark Joint Dots */}
-      {points.map((p, idx) => {
-        const isIndexTip = idx === 8;
-        const isThumbTip = idx === 4;
-        const isTip = FINGERTIPS.has(idx);
-        const isKnuckle = KNUCKLES.has(idx);
-        const dotSize = isIndexTip ? 9 : isThumbTip ? 8 : isTip ? 7 : isKnuckle || idx === 0 ? 6 : 4.5;
-        const dotColor = isIndexTip
-          ? activeColor
-          : isThumbTip
-          ? '#FFB300'
-          : isTip
-          ? '#E6E8EC'
-          : '#4DB6AC';
-
+      {/* Tiny 3px pinpoint dots at Wrist + 5 fingertips */}
+      {TIP_INDICES.map((idx) => {
+        const p = points[idx];
+        const color = idx === 8 ? activeColor : idx === 0 ? '#8E95A2' : '#4DB6AC';
         return (
           <View
-            key={`node-${idx}`}
+            key={`tip-${idx}`}
             style={[
-              styles.jointDot,
+              styles.pinpointDot,
               {
-                left: p.x - dotSize / 2,
-                top: p.y - dotSize / 2,
-                width: dotSize,
-                height: dotSize,
-                borderRadius: dotSize / 2,
-                backgroundColor: dotColor,
-                shadowColor: dotColor,
+                left: p.x - 1.5,
+                top: p.y - 1.5,
+                backgroundColor: color,
+                shadowColor: color,
               },
             ]}
           />
         );
       })}
 
-      {/* 5. Bright Cyan/Amber Laser Target Reticle on Active Index Fingertip (Landmark 8) */}
+      {/* Sleek minimal crosshair ring on active Index fingertip */}
       <View
         style={[
-          styles.reticleBox,
+          styles.reticleRing,
           {
-            left: indexTip.x - reticleSize / 2,
-            top: indexTip.y - reticleSize / 2,
-            width: reticleSize,
-            height: reticleSize,
-            borderRadius: reticleSize / 2,
+            left: indexTip.x - ringSize / 2,
+            top: indexTip.y - ringSize / 2,
+            width: ringSize,
+            height: ringSize,
+            borderRadius: ringSize / 2,
             borderColor: activeColor,
             shadowColor: activeColor,
           },
@@ -274,18 +130,6 @@ function HandSkeletonOverlay({
       >
         <View style={[styles.crossH, { backgroundColor: activeColor }]} />
         <View style={[styles.crossV, { backgroundColor: activeColor }]} />
-        <View
-          style={[
-            styles.innerRing,
-            {
-              borderColor: activeColor,
-              backgroundColor:
-                activeColor === '#FFB300'
-                  ? 'rgba(255, 179, 0, 0.22)'
-                  : 'rgba(0, 229, 255, 0.20)',
-            },
-          ]}
-        />
       </View>
     </View>
   );
@@ -294,44 +138,43 @@ function HandSkeletonOverlay({
 export default React.memo(HandSkeletonOverlay);
 
 const styles = StyleSheet.create({
-  segLine: {
+  rayLine: {
     position: 'absolute',
-  },
-  jointDot: {
-    position: 'absolute',
-    borderWidth: 1,
-    borderColor: '#13161C',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.9,
+    shadowOpacity: 0.85,
     shadowRadius: 4,
+    elevation: 3,
+  },
+  pinpointDot: {
+    position: 'absolute',
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.95,
+    shadowRadius: 3,
     elevation: 4,
   },
-  reticleBox: {
+  reticleRing: {
     position: 'absolute',
-    borderWidth: 2,
+    borderWidth: 1.6,
     alignItems: 'center',
     justifyContent: 'center',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.95,
-    shadowRadius: 8,
-    elevation: 6,
+    shadowRadius: 6,
+    elevation: 5,
   },
   crossH: {
     position: 'absolute',
-    width: '130%',
-    height: 1.5,
-    opacity: 0.85,
+    width: '125%',
+    height: 1.2,
+    opacity: 0.8,
   },
   crossV: {
     position: 'absolute',
-    width: 1.5,
-    height: '130%',
-    opacity: 0.85,
-  },
-  innerRing: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 1.5,
+    width: 1.2,
+    height: '125%',
+    opacity: 0.8,
   },
 });

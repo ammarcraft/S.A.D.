@@ -748,7 +748,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
           }
         }
       } else if (!isFist) {
-        state.gestureBadge = 'HAND READY';
+        state.gestureBadge = 'CURSOR READY';
       }
     }
 
@@ -786,7 +786,9 @@ export const VISOR_HTML = `<!DOCTYPE html>
           const hRes = handLandmarker.detectForVideo(video, now);
           hands = hRes && hRes.landmarks ? hRes.landmarks : [];
           if (hands.length > 0) {
-            drawHandSkeleton(hands, w, h, state.authHighlightIndex);
+            if (state.authActive) {
+              drawHandSkeleton(hands, w, h, state.authHighlightIndex);
+            }
             const rawHand = hRes.handednesses && hRes.handednesses[0] && hRes.handednesses[0][0]
               ? hRes.handednesses[0][0].categoryName
               : 'Right';
@@ -825,11 +827,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
 
         const nowMs = Date.now();
         if (handInfo && hands[0]) {
-          state.trailPoints.push({ x: 1 - hands[0][8].x, y: hands[0][8].y });
-          if (state.trailPoints.length > 16) state.trailPoints.shift();
-          drawMotionTrail(w, h);
           processAirMouseGestures(hands[0], handInfo, nowMs);
-          drawHandReticle(hands[0], w, h, nowMs);
 
           if (nowMs - state.lastPostTs >= 45) {
             state.lastPostTs = nowMs;
@@ -847,7 +845,8 @@ export const VISOR_HTML = `<!DOCTYPE html>
             state.isDragging = false;
             postToRN({ type: 'DRAG_END' });
           }
-          if (state.trailPoints.length > 0) {
+          if (state.hadHand) {
+            state.hadHand = false;
             postToRN({ type: 'HAND_LOST' });
           }
           state.trailPoints = [];
@@ -858,6 +857,9 @@ export const VISOR_HTML = `<!DOCTYPE html>
           state.threeFingerLastY = null;
           state.palmHoldStart = 0;
           state.gestureBadge = 'NO HAND';
+        }
+        if (handInfo && hands[0]) {
+          state.hadHand = true;
         }
         drawGestureBadge(state.gestureBadge, w);
       } else {
