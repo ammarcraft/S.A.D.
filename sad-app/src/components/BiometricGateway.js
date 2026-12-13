@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AppState,
   Image,
-  Linking,
   Platform,
   ScrollView,
   StatusBar as RNStatusBar,
@@ -13,13 +11,14 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView } from 'expo-camera';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { AVATAR_PRESETS, COLORS } from '../constants/theme';
 import { SegmentedBar, TacticalBlock } from './TacticalBlock';
 import { usePrivacy } from '../context/PrivacyContext';
+import { useReliableCameraPermission } from '../hooks/useReliableCameraPermission';
 import {
   extractSignatureFromPhotoUri,
   matchFaceFraming,
@@ -46,8 +45,8 @@ function BiometricGateway({
   onLogSecurityEvent,
 }) {
   const { isAccessEnabled, setAccessEnabled } = usePrivacy();
-  const [permission, requestPermission] = useCameraPermissions();
-  const hasPermission = permission?.granted === true;
+  const { hasCameraPermission: hasPermission, requestOrOpenSettings } =
+    useReliableCameraPermission({ autoRequestWhen: isAccessEnabled });
 
   const defaultTab = users.length === 0 ? 'CREATE' : initialTab || 'LOGIN';
   const [tab, setTab] = useState(defaultTab);
@@ -56,7 +55,6 @@ function BiometricGateway({
   const [captureError, setCaptureError] = useState(null);
 
   const cameraRef = useRef(null);
-  const autoRequestedRef = useRef(false);
   const isCapturingRef = useRef(false);
   const verifyTimerRef = useRef(null);
   const stageCooldownUntilRef = useRef(0);
@@ -117,43 +115,19 @@ function BiometricGateway({
   }, [initialTab, users.length]);
 
   useEffect(() => {
-    if (
-      isAccessEnabled &&
-      permission &&
-      !permission.granted &&
-      permission.canAskAgain &&
-      !autoRequestedRef.current
-    ) {
-      autoRequestedRef.current = true;
-      requestPermission().catch(() => {});
-    }
-  }, [isAccessEnabled, permission, requestPermission]);
-
-  useEffect(() => {
-    if (!isAccessEnabled) {
+    if (!isAccessEnabled || !hasPermission) {
       setIsCameraReady(false);
-      return;
     }
-    const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
-        requestPermission().catch(() => {});
-      }
-    });
-    return () => sub.remove();
-  }, [isAccessEnabled, requestPermission]);
+  }, [isAccessEnabled, hasPermission]);
 
   const handleEnableCameraAccess = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     try {
-      const res = await requestPermission();
-      if (!res?.granted && (res?.canAskAgain === false || permission?.canAskAgain === false)) {
-        await Linking.openSettings();
-      }
+      await requestOrOpenSettings();
     } catch (err) {
       setCaptureError(err?.message || String(err));
-      Linking.openSettings().catch(() => {});
     }
-  }, [permission?.canAskAgain, requestPermission]);
+  }, [requestOrOpenSettings]);
 
   const handleSwitchTab = useCallback((nextTab) => {
     Haptics.selectionAsync().catch(() => {});

@@ -12,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { useCameraPermissions } from 'expo-camera';
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import * as Clipboard from 'expo-clipboard';
 import { BlurTargetView } from 'expo-blur';
@@ -20,6 +19,7 @@ import * as Haptics from 'expo-haptics';
 
 import { COLORS, MODES } from './src/constants/theme';
 import { PrivacyProvider, usePrivacy } from './src/context/PrivacyContext';
+import { useReliableCameraPermission } from './src/hooks/useReliableCameraPermission';
 import {
   appendSecurityLog,
   clearSecurityLogs,
@@ -88,8 +88,11 @@ function SadAppShell() {
   const gestureClearTimerRef = useRef(null);
   const bridgeRef = useRef(null);
 
-  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
-  const hasCameraPermission = Boolean(cameraPermission?.granted);
+  const {
+    hasCameraPermission,
+    requestPermission: requestCameraPermission,
+    syncCameraPermission,
+  } = useReliableCameraPermission({ autoRequestWhen: isAccessEnabled });
 
   useEffect(() => {
     let mounted = true;
@@ -116,10 +119,12 @@ function SadAppShell() {
       setEclipseAlert(null);
       return;
     }
+    syncCameraPermission();
     if (accessChangeSeq > 0) {
       (async () => {
         try {
-          if (!cameraPermission?.granted) {
+          const granted = await syncCameraPermission();
+          if (!granted && !hasCameraPermission) {
             await requestCameraPermission();
           }
         } catch (_e) {}
@@ -128,7 +133,13 @@ function SadAppShell() {
         } catch (_e) {}
       })();
     }
-  }, [isAccessEnabled, accessChangeSeq, cameraPermission?.granted, requestCameraPermission]);
+  }, [
+    isAccessEnabled,
+    accessChangeSeq,
+    hasCameraPermission,
+    syncCameraPermission,
+    requestCameraPermission,
+  ]);
 
   const requestBothPermissions = useCallback(async () => {
     try {

@@ -9,20 +9,19 @@ import React, {
 } from 'react';
 import {
   Animated,
-  AppState,
-  Linking,
   PanResponder,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView } from 'expo-camera';
 import { WebView } from 'react-native-webview';
 import * as Haptics from 'expo-haptics';
 import { COLORS } from '../constants/theme';
 import { VISOR_HTML } from '../utils/visorHtml';
 import { usePrivacy } from '../context/PrivacyContext';
+import { useReliableCameraPermission } from '../hooks/useReliableCameraPermission';
 import HandSkeletonOverlay from './HandSkeletonOverlay';
 
 /**
@@ -54,8 +53,8 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   ref
 ) {
   const { isAccessEnabled, setAccessEnabled } = usePrivacy();
-  const [permission, requestPermission] = useCameraPermissions();
-  const hasPermission = permission?.granted === true;
+  const { hasCameraPermission: hasPermission, requestOrOpenSettings } =
+    useReliableCameraPermission({ autoRequestWhen: isAccessEnabled });
 
   const [internalFacing, setInternalFacing] = useState('front');
   const facing = controlledFacing || internalFacing;
@@ -73,7 +72,6 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const puckPos = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
   const pendingSnapResolversRef = useRef({});
   const snapCounterRef = useRef(0);
-  const autoRequestedRef = useRef(false);
 
   const [touchCoords, setTouchCoords] = useState(null);
   const [visorSize, setVisorSize] = useState({ w: 320, h: 240 });
@@ -91,30 +89,6 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   onMessageRef.current = onVisorMessage;
   const onSendActionRef = useRef(onSendAction);
   onSendActionRef.current = onSendAction;
-
-  // Automatically request camera permission ONLY when Phone Access is ON
-  useEffect(() => {
-    if (
-      isAccessEnabled &&
-      permission &&
-      !permission.granted &&
-      permission.canAskAgain &&
-      !autoRequestedRef.current
-    ) {
-      autoRequestedRef.current = true;
-      requestPermission().catch(() => {});
-    }
-  }, [isAccessEnabled, permission, requestPermission]);
-
-  useEffect(() => {
-    if (!isAccessEnabled) return;
-    const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
-        requestPermission().catch(() => {});
-      }
-    });
-    return () => sub.remove();
-  }, [isAccessEnabled, requestPermission]);
 
   // Safety timeout: if WebView getUserMedia does not report CAMERA_READY in 2.4s, mount native CameraView
   useEffect(() => {
@@ -136,14 +110,9 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const handleEnableCamera = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     try {
-      const res = await requestPermission();
-      if (!res?.granted && (res?.canAskAgain === false || permission?.canAskAgain === false)) {
-        await Linking.openSettings();
-      }
-    } catch (_e) {
-      Linking.openSettings().catch(() => {});
-    }
-  }, [permission?.canAskAgain, requestPermission]);
+      await requestOrOpenSettings();
+    } catch (_e) {}
+  }, [requestOrOpenSettings]);
 
   const handleSwitchFacing = useCallback(() => {
     Haptics.selectionAsync().catch(() => {});
