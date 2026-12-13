@@ -27,9 +27,6 @@ export default function TopBridgeBar({
   address,
   onChangeAddress,
   bridgeStatus,
-  connectionHint,
-  isUsbMode = false,
-  onToggleUsb,
   latencyMs,
   onToggleConnect,
   activeMode,
@@ -47,7 +44,7 @@ export default function TopBridgeBar({
     ? COLORS.amber
     : COLORS.textSecondary;
 
-  const buttonLabel = isConnected ? 'LIVE' : isBusy ? 'WAIT' : 'LINK';
+  const buttonLabel = isConnected ? 'LIVE' : 'CONNECT';
   const pulseOn = frameTick % 2 === 0;
 
   return (
@@ -143,21 +140,6 @@ export default function TopBridgeBar({
           />
         </View>
 
-        {onToggleUsb && (
-          <TouchableOpacity
-            activeOpacity={0.78}
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {});
-              onToggleUsb();
-            }}
-            style={[styles.usbBtn, isUsbMode && styles.usbBtnActive]}
-          >
-            <Text style={[styles.usbText, isUsbMode && { color: COLORS.accent }]}>
-              [USB]
-            </Text>
-          </TouchableOpacity>
-        )}
-
         <View style={styles.pingBox}>
           <Text style={styles.pingValue}>
             {isConnected && latencyMs != null ? `${latencyMs}` : '--'}
@@ -174,23 +156,17 @@ export default function TopBridgeBar({
           style={[
             styles.linkBtn,
             isConnected && styles.linkBtnActive,
-            isBusy && styles.linkBtnBusy,
           ]}
         >
           <Text
             style={[
               styles.linkBtnText,
               isConnected && styles.linkBtnTextActive,
-              isBusy && { color: COLORS.amber },
             ]}
           >
             {buttonLabel}
           </Text>
         </TouchableOpacity>
-
-        {!isConnected && connectionHint && (
-          <Text style={styles.hintText}>{connectionHint}</Text>
-        )}
       </View>
 
       {/* Row 3: Sensor Cascading FPS Pill */}
@@ -368,34 +344,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 2,
-    minWidth: 28,
+    minWidth: 32,
     justifyContent: 'flex-end',
-  },
-  usbBtn: {
-    backgroundColor: COLORS.blockAlt,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    borderRadius: 5,
-    paddingHorizontal: 5,
-    height: 26,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  usbBtnActive: {
-    borderColor: COLORS.accent,
-    backgroundColor: COLORS.accentSoft,
-  },
-  usbText: {
-    color: COLORS.textSecondary,
-    fontSize: 8,
-    fontFamily: 'monospace',
-    fontWeight: '900',
-  },
-  hintText: {
-    color: COLORS.alert,
-    fontSize: 7.5,
-    fontFamily: 'monospace',
-    fontWeight: '900',
   },
   pingValue: {
     color: COLORS.amber,

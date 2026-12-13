@@ -18,7 +18,6 @@ export function usePcBridge({
 } = {}) {
   const [address, setAddress] = useState(DEFAULT_BRIDGE_ADDRESS);
   const [status, setStatus] = useState('disconnected'); // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
-  const [connectionHint, setConnectionHint] = useState(null); // null | 'TIMEOUT' | 'REFUSED' | 'INVALID_URL'
   const [latencyMs, setLatencyMs] = useState(null);
   const [lastPayload, setLastPayload] = useState(null);
 
@@ -28,7 +27,6 @@ export function usePcBridge({
   const heartbeatTimerRef = useRef(null);
   const connectTimeoutRef = useRef(null);
   const addressRef = useRef(address);
-  const wifiAddressRef = useRef(DEFAULT_BRIDGE_ADDRESS);
   const attemptRef = useRef(0);
   const openConnectionRef = useRef(null);
   const pendingQueueRef = useRef([]);
@@ -56,11 +54,7 @@ export function usePcBridge({
   }, []);
 
   useEffect(() => {
-    addressRef.current = address;
-    const cleaned = String(address || '').replace(/\s+/g, '');
-    if (cleaned && !cleaned.includes('127.0.0.1')) {
-      wifiAddressRef.current = /^ws:\/\//i.test(cleaned) ? cleaned : `ws://${cleaned}`;
-    }
+    addressRef.current = String(address || '').replace(/\s+/g, '');
   }, [address]);
 
   const clearTimers = useCallback(() => {
@@ -113,7 +107,6 @@ export function usePcBridge({
     const cleanUrl = withScheme.replace(/\s+/g, '').replace(/^ws:\/+/i, 'ws://');
 
     if (!/^ws:\/\/[a-zA-Z0-9._-]+(:\d{1,5})?(\/.*)?$/.test(cleanUrl)) {
-      setConnectionHint('INVALID_URL');
       setStatus('disconnected');
       return;
     }
@@ -124,7 +117,6 @@ export function usePcBridge({
     try {
       socket = new WebSocket(cleanUrl);
     } catch (_err) {
-      setConnectionHint('INVALID_URL');
       setStatus('reconnecting');
       scheduleReconnect();
       return;
@@ -134,7 +126,6 @@ export function usePcBridge({
 
     connectTimeoutRef.current = setTimeout(() => {
       if (wsRef.current === socket && socket.readyState === WebSocket.CONNECTING) {
-        setConnectionHint('TIMEOUT');
         try {
           socket.close();
         } catch (_e) {}
@@ -148,7 +139,6 @@ export function usePcBridge({
         connectTimeoutRef.current = null;
       }
       attemptRef.current = 0;
-      setConnectionHint(null);
       setStatus('connected');
 
       if (pendingQueueRef.current.length > 0) {
@@ -194,16 +184,8 @@ export function usePcBridge({
       } catch (_err) {}
     };
 
-    socket.onerror = (err) => {
+    socket.onerror = () => {
       if (wsRef.current !== socket) return;
-      const em = String(err?.message || '').toLowerCase();
-      if (em.includes('refused') || em.includes('econnrefused')) {
-        setConnectionHint('REFUSED');
-      } else if (em.includes('timed out') || em.includes('timeout')) {
-        setConnectionHint('TIMEOUT');
-      } else if (em.includes('syntax') || em.includes('invalid')) {
-        setConnectionHint('INVALID_URL');
-      }
     };
 
     socket.onclose = () => {
@@ -211,7 +193,6 @@ export function usePcBridge({
       wsRef.current = null;
       clearTimers();
       setLatencyMs(null);
-      setConnectionHint((prev) => prev || 'REFUSED');
       if (shouldConnectRef.current) {
         setStatus('reconnecting');
         scheduleReconnect();
@@ -278,23 +259,6 @@ export function usePcBridge({
 
     return () => clearInterval(retryInterval);
   }, [isAccessEnabled]);
-
-  const isUsbMode = String(address || '').replace(/\s+/g, '').includes('127.0.0.1:8765');
-
-  const toggleUsbMode = useCallback(() => {
-    const nextAddr = isUsbMode
-      ? wifiAddressRef.current || DEFAULT_BRIDGE_ADDRESS
-      : 'ws://127.0.0.1:8765';
-    addressRef.current = nextAddr;
-    setAddress(nextAddr);
-    setConnectionHint(null);
-    manualDisconnectRef.current = false;
-    shouldConnectRef.current = true;
-    attemptRef.current = 0;
-    if (isAccessEnabledRef.current) {
-      openConnection();
-    }
-  }, [isUsbMode, openConnection]);
 
   const sendRaw = useCallback((payload) => {
     const sock = wsRef.current;
@@ -425,10 +389,7 @@ export function usePcBridge({
     address,
     setAddress: updateAddress,
     status,
-    connectionHint,
     isConnected: status === 'connected',
-    isUsbMode,
-    toggleUsbMode,
     latencyMs,
     lastPayload,
     lastPayloadRef,

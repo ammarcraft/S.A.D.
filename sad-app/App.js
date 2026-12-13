@@ -648,9 +648,6 @@ function SadAppShell() {
                 address={bridge.address}
                 onChangeAddress={bridge.setAddress}
                 bridgeStatus={bridge.status}
-                connectionHint={bridge.connectionHint}
-                isUsbMode={bridge.isUsbMode}
-                onToggleUsb={bridge.toggleUsbMode}
                 latencyMs={bridge.latencyMs}
                 onToggleConnect={bridge.toggleConnection}
                 activeMode={activeMode}
