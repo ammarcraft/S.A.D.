@@ -3,6 +3,8 @@ import base64
 import json
 import os
 import re
+import subprocess
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -18,6 +20,132 @@ try:
     WHISPER_AVAILABLE = True
 except Exception:
     WHISPER_AVAILABLE = False
+
+try:
+    import speech_recognition as sr
+    SR_AVAILABLE = True
+except Exception:
+    SR_AVAILABLE = False
+
+_WHISPER_MODEL = None
+_WHISPER_LOCK = threading.Lock()
+
+
+def get_whisper_model():
+    global _WHISPER_MODEL
+    if not WHISPER_AVAILABLE:
+        return None
+    with _WHISPER_LOCK:
+        if _WHISPER_MODEL is None:
+            _WHISPER_MODEL = WhisperModel("tiny.en", device="cpu", compute_type="int8")
+        return _WHISPER_MODEL
+
+
+def match_voice_command(text: str) -> str:
+    low = (text or "").strip().lower()
+    if not low:
+        return ""
+    if "switch pc" in low or "air mouse" in low or "mouse mode" in low:
+        return "SWITCH_PC"
+    if "guard" in low or "shield" in low:
+        return "GUARD_MODE"
+    if "teleport" in low:
+        return "TELEPORT"
+    if "click" in low:
+        return "CLICK"
+    if "lock" in low:
+        return "LOCK"
+    return ""
+
+
+def _convert_to_wav_if_needed(src_path: str) -> str:
+    if src_path.lower().endswith(".wav"):
+        return src_path
+    wav_path = os.path.splitext(src_path)[0] + ".wav"
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", src_path, "-ar", "16000", "-ac", "1", wav_path],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=6,
+            check=True,
+        )
+        if os.path.exists(wav_path):
+            return wav_path
+    except Exception:
+        pass
+    return ""
+
+
+def transcribe_voice_clip(audio_bytes: bytes, fmt: str = "m4a"):
+    if not audio_bytes:
+        return "", False
+    ext = re.sub(r"[^a-zA-Z0-9]", "", fmt or "m4a") or "m4a"
+    fd, src_path = tempfile.mkstemp(prefix="sad_voice_", suffix=f".{ext}")
+    wav_path = ""
+    transcript = ""
+    backend_ran = False
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(audio_bytes)
+
+        # 1. faster_whisper (handles m4a/mp4/wav directly if PyAV/ffmpeg available)
+        if WHISPER_AVAILABLE:
+            try:
+                model = get_whisper_model()
+                if model is not None:
+                    backend_ran = True
+                    segs, _ = model.transcribe(src_path, beam_size=1, language="en")
+                    transcript = " ".join(s.text.strip() for s in segs).strip()
+            except Exception:
+                pass
+
+        # 2. speech_recognition fallback (WAV / ffmpeg converted)
+        if not transcript and SR_AVAILABLE:
+            wav_path = _convert_to_wav_if_needed(src_path)
+            if wav_path:
+                try:
+                    backend_ran = True
+                    rec = sr.Recognizer()
+                    with sr.AudioFile(wav_path) as source:
+                        audio_data = rec.record(source)
+                    transcript = rec.recognize_google(audio_data).strip()
+                except Exception:
+                    pass
+
+        # 3. Windows SAPI System.Speech fallback (if WAV available on Windows)
+        if not transcript and os.name == "nt":
+            if not wav_path:
+                wav_path = _convert_to_wav_if_needed(src_path)
+            if wav_path:
+                try:
+                    backend_ran = True
+                    ps_cmd = (
+                        "Add-Type -AssemblyName System.Speech; "
+                        "$r = New-Object System.Speech.Recognition.SpeechRecognitionEngine; "
+                        "$g = New-Object System.Speech.Recognition.DictationGrammar; "
+                        "$r.LoadGrammar($g); "
+                        f"$r.SetInputToWaveFile('{wav_path}'); "
+                        "$res = $r.Recognize(); "
+                        "if ($res) { Write-Output $res.Text }"
+                    )
+                    out = subprocess.check_output(
+                        ["powershell", "-NoProfile", "-Command", ps_cmd],
+                        stderr=subprocess.DEVNULL,
+                        timeout=6,
+                    )
+                    transcript = out.decode("utf-8", errors="ignore").strip()
+                except Exception:
+                    pass
+
+        return transcript, backend_ran
+    finally:
+        for p in (src_path, wav_path):
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
 
 mouse = MouseController()
 keyboard = KeyboardController()
@@ -991,6 +1119,38 @@ async def handle_client(websocket):
 
             if action == "PING":
                 await websocket.send(json.dumps({"type": "PONG", "t": data.get("t")}))
+
+            elif action == "VOICE_COMMAND_AUDIO" or data.get("type") == "VOICE_COMMAND_AUDIO":
+                b64_audio = data.get("audio_base64", "")
+                fmt = data.get("format", "m4a")
+                transcript = ""
+                matched_cmd = ""
+                backend_ok = False
+                if b64_audio:
+                    try:
+                        raw_bytes = base64.b64decode(b64_audio.split(",")[-1])
+                        transcript, backend_ok = await asyncio.to_thread(transcribe_voice_clip, raw_bytes, fmt)
+                        matched_cmd = match_voice_command(transcript)
+                    except Exception:
+                        transcript = ""
+                        matched_cmd = ""
+
+                if matched_cmd == "CLICK":
+                    mouse.click(Button.left, 1)
+
+                ts = datetime.now().strftime("%H:%M:%S")
+                res_payload = {
+                    "type": "VOICE_COMMAND_RESULT",
+                    "matched": bool(matched_cmd),
+                    "command": matched_cmd,
+                    "transcript": transcript,
+                    "available": backend_ok,
+                    "ts": ts,
+                }
+                await websocket.send(json.dumps(res_payload))
+                await broadcast(res_payload)
+                if matched_cmd:
+                    await emit_log("VOICE_CMD", f'"{transcript}" -> {matched_cmd}', "PASS", alert=True)
 
             elif action == "RUN_SELF_TEST":
                 await run_backend_self_tests()

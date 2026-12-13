@@ -63,6 +63,7 @@ function SadAppShell() {
   const [activeMode, setActiveMode] = useState(MODES[0]); // 01 GUARD default
   const [sensitivity, setSensitivity] = useState(0.65);
   const [airCursor, setAirCursor] = useState(null);
+  const [handDetected, setHandDetected] = useState(false);
   const airCursorRef = useRef(null);
   const lastCursorUiAtRef = useRef(0);
   const [lastGestureLabel, setLastGestureLabel] = useState(null);
@@ -73,6 +74,7 @@ function SadAppShell() {
   const [voiceActive, setVoiceActive] = useState(false);
   const [lastHeardPhrase, setLastHeardPhrase] = useState('');
   const [lastTriggeredCmd, setLastTriggeredCmd] = useState(null);
+  const voiceFallbackTimerRef = useRef(null);
 
   // Eclipse Floating Orb Alert state (Calls, Notifications, Knock! Knock!)
   const [eclipseAlert, setEclipseAlert] = useState(null);
@@ -110,6 +112,7 @@ function SadAppShell() {
       mounted = false;
       if (gestureClearTimerRef.current) clearTimeout(gestureClearTimerRef.current);
       if (ackTimerRef.current) clearTimeout(ackTimerRef.current);
+      if (voiceFallbackTimerRef.current) clearTimeout(voiceFallbackTimerRef.current);
     };
   }, []);
 
@@ -194,12 +197,28 @@ function SadAppShell() {
     }
   }, []);
 
+  const executeVoiceCommandRef = useRef(null);
+
+  const handleVoiceResult = useCallback((msg) => {
+    if (!msg) return;
+    if (voiceFallbackTimerRef.current) {
+      clearTimeout(voiceFallbackTimerRef.current);
+      voiceFallbackTimerRef.current = null;
+    }
+    if (msg.matched && msg.command && executeVoiceCommandRef.current) {
+      executeVoiceCommandRef.current(msg.command, msg.transcript || msg.command);
+    } else if (msg.transcript) {
+      setLastHeardPhrase(msg.transcript);
+    }
+  }, []);
+
   const bridge = usePcBridge({
     isAccessEnabled,
     accessChangeSeq,
     onConnected: handleBridgeConnected,
     onUsersList: handleUsersListFromPc,
     onSensitivityUpdate: (val) => setSensitivity(val),
+    onVoiceResult: handleVoiceResult,
   });
   bridgeRef.current = bridge;
 
@@ -254,10 +273,61 @@ function SadAppShell() {
     [isAccessEnabled, bridge.sendAction, activeUser, logSecurityEvent]
   );
 
+  const resolveLocalVoiceCadence = useCallback(
+    (clip) => {
+      const syl = clip?.syllableCount || 1;
+      if (syl === 1) {
+        return activeMode.id === 'PC_MOUSE'
+          ? { cmd: 'CLICK', label: 'click (cadence)' }
+          : { cmd: 'GUARD_MODE', label: 'guard (cadence)' };
+      }
+      if (syl === 2) {
+        return activeMode.id === 'PC_MOUSE'
+          ? { cmd: 'GUARD_MODE', label: 'guard (cadence)' }
+          : { cmd: 'SWITCH_PC', label: 'switch pc (cadence)' };
+      }
+      return { cmd: 'TELEPORT', label: 'teleport (cadence)' };
+    },
+    [activeMode.id]
+  );
+
+  const handleVoiceClipReady = useCallback(
+    (clip) => {
+      if (!isAccessEnabled || !voiceEnabled || !clip) return;
+      setLastHeardPhrase('LISTENING CLIP (1.8s)...');
+
+      if (voiceFallbackTimerRef.current) {
+        clearTimeout(voiceFallbackTimerRef.current);
+      }
+
+      const sent =
+        clip.audioBase64 &&
+        bridge.isConnected &&
+        bridge.sendAction({
+          type: 'VOICE_COMMAND_AUDIO',
+          action: 'VOICE_COMMAND_AUDIO',
+          audio_base64: clip.audioBase64,
+          format: clip.format || 'm4a',
+        });
+
+      const waitMs = sent ? 1400 : 80;
+      voiceFallbackTimerRef.current = setTimeout(() => {
+        voiceFallbackTimerRef.current = null;
+        const fallback = resolveLocalVoiceCadence(clip);
+        if (executeVoiceCommandRef.current) {
+          executeVoiceCommandRef.current(fallback.cmd, fallback.label);
+        }
+      }, waitMs);
+    },
+    [isAccessEnabled, voiceEnabled, bridge.isConnected, bridge.sendAction, resolveLocalVoiceCadence]
+  );
+
   const soundRadar = useSoundRadar({
     onKnockDetected: handleKnockDetected,
+    onVoiceClipReady: handleVoiceClipReady,
     isAccessEnabled,
     paused: !activeUser,
+    voiceEnabled,
   });
 
   // Sync real incoming Calls & Notifications from useRealCommsBridge -> Eclipse Orb flare
@@ -346,6 +416,9 @@ function SadAppShell() {
         setActiveMode(MODES[0]);
       } else if (cmd === 'TELEPORT') {
         setActiveMode(MODES[2]);
+      } else if (cmd === 'LOCK') {
+        setActiveMode(MODES[0]);
+        privacy.cyclePeekAwaySimulation();
       } else if (cmd === 'CLICK' && perms.airMouse !== false) {
         bridge.sendAction({ action: 'CLICK' });
       } else if (cmd === 'TAB_NEXT' && perms.airMouse !== false) {
@@ -354,8 +427,9 @@ function SadAppShell() {
         bridge.sendAction({ action: 'TAB_PREV' });
       }
     },
-    [bridge.sendAction]
+    [bridge.sendAction, privacy]
   );
+  executeVoiceCommandRef.current = executeVoiceCommand;
 
   const handleCreateAccount = useCallback(
     async (newUser, enrolledPacket, syncThumbPhotos) => {
@@ -465,6 +539,16 @@ function SadAppShell() {
         return;
       }
 
+      if (msg.type === 'HAND_FRAME') {
+        setHandDetected((prev) => (prev ? prev : true));
+        return;
+      }
+
+      if (msg.type === 'HAND_LOST') {
+        setHandDetected((prev) => (prev ? false : prev));
+        return;
+      }
+
       if (msg.type === 'GUARD_TELEMETRY') {
         privacy.handleVisorFaceCount(msg.faceCount ?? 1);
         return;
@@ -540,6 +624,8 @@ function SadAppShell() {
     : activeMode.id === 'PC_MOUSE'
     ? lastGestureLabel
       ? `AIR // ${lastGestureLabel}`
+      : !handDetected
+      ? 'NO HAND'
       : airCursor
       ? `AIR // ${airCursor.x.toFixed(2)}, ${airCursor.y.toFixed(2)}`
       : `AIR MOUSE // ${sensitivity.toFixed(2)}x`
@@ -583,6 +669,9 @@ function SadAppShell() {
                 address={bridge.address}
                 onChangeAddress={bridge.setAddress}
                 bridgeStatus={bridge.status}
+                connectionHint={bridge.connectionHint}
+                isUsbMode={bridge.isUsbMode}
+                onToggleUsb={bridge.toggleUsbMode}
                 latencyMs={bridge.latencyMs}
                 onToggleConnect={bridge.toggleConnection}
                 activeMode={activeMode}
@@ -629,7 +718,7 @@ function SadAppShell() {
                 onToggleGaze={() => privacy.setGazeFacingLaptop((v) => !v)}
                 voiceEnabled={voiceEnabled}
                 voiceAvailable={voiceAvailable}
-                voiceActive={voiceActive}
+                voiceActive={voiceActive || soundRadar.isMicListening || soundRadar.voiceCapturing}
                 lastHeardPhrase={lastHeardPhrase}
                 lastTriggeredCmd={lastTriggeredCmd}
                 onToggleVoice={() => setVoiceEnabled((v) => !v)}
