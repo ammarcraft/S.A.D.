@@ -16,10 +16,16 @@ const RECORDER_OPTIONS = {
 
 /**
  * ANC Headphone Sound Radar using local expo-audio metering.
- * Detects sharp room knocks or voice call-outs purely on-device and triggers
- * a subtle double-pulse vibration ([0, 75, 55, 75]) + "Knock! Knock!" HUD alert.
+ * - Pauses Audio.Recording completely while BiometricGateway is active (paused=true)
+ *   or when Master Privacy Switch is OFF (isAccessEnabled=false) to preserve 60 FPS
+ *   and prevent camera/microphone contention on the main thread.
+ * - Stores live dB ticks in useRef and throttles React UI updates to ~300ms.
  */
-export function useSoundRadar({ onKnockDetected, isAccessEnabled = false }) {
+export function useSoundRadar({
+  onKnockDetected,
+  isAccessEnabled = false,
+  paused = false,
+}) {
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [dbLevel, setDbLevel] = useState(-60);
@@ -28,21 +34,26 @@ export function useSoundRadar({ onKnockDetected, isAccessEnabled = false }) {
   const [lastTriggerSource, setLastTriggerSource] = useState(null);
 
   const baselineDbRef = useRef(-48);
+  const dbLevelRef = useRef(-60);
+  const normalizedLevelRef = useRef(0);
+  const lastUiSyncAtRef = useRef(0);
+  const lastCommittedDbRef = useRef(-60);
   const lastKnockTimeRef = useRef(0);
   const bannerTimerRef = useRef(null);
   const onKnockRef = useRef(onKnockDetected);
-  const isAccessRef = useRef(Boolean(isAccessEnabled));
-  isAccessRef.current = Boolean(isAccessEnabled);
+
+  const canRunAudioRef = useRef(Boolean(isAccessEnabled) && !Boolean(paused));
+  canRunAudioRef.current = Boolean(isAccessEnabled) && !Boolean(paused);
 
   useEffect(() => {
     onKnockRef.current = onKnockDetected;
   }, [onKnockDetected]);
 
   const recorder = useAudioRecorder(RECORDER_OPTIONS);
-  const recorderState = useAudioRecorderState(recorder, 100);
+  const recorderState = useAudioRecorderState(recorder, 220);
 
   const fireKnockAlert = useCallback((source = 'LIVE MIC') => {
-    if (!isAccessRef.current) return;
+    if (!canRunAudioRef.current) return;
     const now = Date.now();
     if (now - lastKnockTimeRef.current < 2200 && source === 'LIVE MIC') {
       return;
@@ -51,7 +62,6 @@ export function useSoundRadar({ onKnockDetected, isAccessEnabled = false }) {
     setLastTriggerSource(source);
     setKnockAlertActive(true);
 
-    // Subtle, gentle double-tap vibration for Knock! Knock! alert
     try {
       Vibration.vibrate([0, 80, 60, 80]);
     } catch (_vErr) {}
@@ -68,13 +78,13 @@ export function useSoundRadar({ onKnockDetected, isAccessEnabled = false }) {
   }, []);
 
   const startRadar = useCallback(async () => {
-    if (!isAccessRef.current) {
+    if (!canRunAudioRef.current) {
       return false;
     }
     try {
       const perm = await requestRecordingPermissionsAsync();
       setPermissionGranted(Boolean(perm?.granted));
-      if (!perm?.granted) {
+      if (!perm?.granted || !canRunAudioRef.current) {
         return false;
       }
 
@@ -84,6 +94,7 @@ export function useSoundRadar({ onKnockDetected, isAccessEnabled = false }) {
         interruptionMode: 'mixWithOthers',
       });
 
+      if (!canRunAudioRef.current) return false;
       if (!recorder.isRecording) {
         await recorder.prepareToRecordAsync(RECORDER_OPTIONS);
         recorder.record();
@@ -98,6 +109,9 @@ export function useSoundRadar({ onKnockDetected, isAccessEnabled = false }) {
 
   const stopRadar = useCallback(async () => {
     setRadarEnabled(false);
+    dbLevelRef.current = -60;
+    normalizedLevelRef.current = 0;
+    lastCommittedDbRef.current = -60;
     setDbLevel(-60);
     setNormalizedLevel(0);
     try {
@@ -115,33 +129,44 @@ export function useSoundRadar({ onKnockDetected, isAccessEnabled = false }) {
     }
   }, [radarEnabled, startRadar, stopRadar]);
 
-  // Hard cut-off: stop microphone Audio.Recording completely whenever Privacy Lock is engaged
+  // Hard cut-off / pause while BiometricGateway is active or Privacy Lock is ON
   useEffect(() => {
-    if (!isAccessEnabled) {
+    if (!isAccessEnabled || paused) {
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
       setKnockAlertActive(false);
       stopRadar();
     }
-  }, [isAccessEnabled, stopRadar]);
+  }, [isAccessEnabled, paused, stopRadar]);
 
-  // Process local dBFS metering frames for transient knock or voice call-out spikes
+  // Process metering ticks inside refs and throttle React state updates
   useEffect(() => {
-    if (!isAccessEnabled || !radarEnabled || !recorderState.isRecording) return;
+    if (!isAccessEnabled || paused || !radarEnabled || !recorderState.isRecording) return;
     if (typeof recorderState.metering !== 'number') return;
 
     const db = Math.max(-90, Math.min(0, recorderState.metering));
-    setDbLevel(Math.round(db));
-
+    const roundedDb = Math.round(db);
     const norm = Math.max(0, Math.min(1, (db + 60) / 55));
-    setNormalizedLevel(norm);
+
+    dbLevelRef.current = roundedDb;
+    normalizedLevelRef.current = norm;
 
     const delta = db - baselineDbRef.current;
     if (db > -28 || (delta > 12 && db > -44)) {
       fireKnockAlert('LIVE MIC');
     }
-
     baselineDbRef.current = baselineDbRef.current * 0.92 + db * 0.08;
-  }, [isAccessEnabled, radarEnabled, recorderState.isRecording, recorderState.metering, fireKnockAlert]);
+
+    const now = Date.now();
+    if (
+      now - lastUiSyncAtRef.current >= 300 &&
+      Math.abs(roundedDb - lastCommittedDbRef.current) >= 2
+    ) {
+      lastUiSyncAtRef.current = now;
+      lastCommittedDbRef.current = roundedDb;
+      setDbLevel(roundedDb);
+      setNormalizedLevel(norm);
+    }
+  }, [isAccessEnabled, paused, radarEnabled, recorderState.isRecording, recorderState.metering, fireKnockAlert]);
 
   useEffect(() => {
     return () => {
@@ -157,7 +182,9 @@ export function useSoundRadar({ onKnockDetected, isAccessEnabled = false }) {
     isRecording: recorderState.isRecording,
     permissionGranted,
     dbLevel,
+    dbLevelRef,
     normalizedLevel,
+    normalizedLevelRef,
     knockAlertActive,
     lastTriggerSource,
     toggleRadar,

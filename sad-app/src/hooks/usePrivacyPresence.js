@@ -28,12 +28,11 @@ export function usePrivacyPresence({
   const cascadeFps = activeMode.fps;
 
   useEffect(() => {
-    const intervalMs = Math.max(50, Math.round(1000 / cascadeFps));
     const timer = setInterval(() => {
       setFrameTick((t) => (t + 1) % 1000);
-    }, intervalMs);
+    }, 750);
     return () => clearInterval(timer);
-  }, [cascadeFps]);
+  }, []);
 
   const fireBreach = useCallback((reason) => {
     setBreachReason((prev) => {

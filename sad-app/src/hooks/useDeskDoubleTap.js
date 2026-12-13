@@ -15,6 +15,9 @@ export function useDeskDoubleTap({ enabled = true, onDoubleTap }) {
   const avgXRef = useRef(0);
   const avgYRef = useRef(0);
   const avgZRef = useRef(-1);
+  const zDeltaRef = useRef(0);
+  const lastUiSyncAtRef = useRef(0);
+  const lastCommittedZRef = useRef(0);
   const firstTapAtRef = useRef(0);
   const cooldownUntilRef = useRef(0);
   const resetTimerRef = useRef(null);
@@ -64,9 +67,18 @@ export function useDeskDoubleTap({ enabled = true, onDoubleTap }) {
           avgYRef.current = avgYRef.current * 0.85 + y * 0.15;
           avgZRef.current = avgZRef.current * 0.85 + z * 0.15;
 
-          setZDelta(Number(hpZ.toFixed(2)));
-
+          const roundedZ = Number(hpZ.toFixed(2));
+          zDeltaRef.current = roundedZ;
           const now = Date.now();
+          if (
+            now - lastUiSyncAtRef.current >= 350 &&
+            Math.abs(roundedZ - lastCommittedZRef.current) >= 0.04
+          ) {
+            lastUiSyncAtRef.current = now;
+            lastCommittedZRef.current = roundedZ;
+            setZDelta(roundedZ);
+          }
+
           if (now < cooldownUntilRef.current) return;
 
           // Typing produces small Z chatter (< 0.18g); picking up phone has large lateral X/Y.

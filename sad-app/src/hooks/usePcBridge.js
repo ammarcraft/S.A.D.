@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_BRIDGE_ADDRESS } from '../constants/theme';
+import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
+
+const HIGH_FREQ_ACTIONS = new Set(['CURSOR', 'SCROLL']);
 
 /**
  * WebSocket PC Bridge client synced with pc_agent.py (ws://192.168.1.248:8765).
@@ -28,6 +31,8 @@ export function usePcBridge({
   const isAccessEnabledRef = useRef(Boolean(isAccessEnabled));
   isAccessEnabledRef.current = Boolean(isAccessEnabled);
   const lastHandledSeqRef = useRef(0);
+  const lastPayloadRef = useRef(null);
+  const lastPayloadUiAtRef = useRef(0);
 
   const onConnectedRef = useRef(onConnected);
   onConnectedRef.current = onConnected;
@@ -204,10 +209,21 @@ export function usePcBridge({
 
   const sendAction = useCallback(
     (payload, options = {}) => {
-      if (!isAccessEnabledRef.current) {
+      if (!isAccessEnabledRef.current || !payload) {
         return false;
       }
-      setLastPayload({ ...payload, ts: Date.now() });
+      const stamped = { ...payload, ts: Date.now() };
+      lastPayloadRef.current = stamped;
+
+      // Never trigger React root state re-renders on 60fps CURSOR / SCROLL telemetry
+      if (!HIGH_FREQ_ACTIONS.has(payload.action)) {
+        const now = Date.now();
+        if (now - lastPayloadUiAtRef.current >= 220) {
+          lastPayloadUiAtRef.current = now;
+          setLastPayload(stamped);
+        }
+      }
+
       if (sendRaw(payload)) {
         return true;
       }
@@ -255,8 +271,17 @@ export function usePcBridge({
   }, [accessChangeSeq, isAccessEnabled, sendRaw]);
 
   const syncUserToPc = useCallback(
-    (userProfile, options = { queueIfDisconnected: true }) => {
-      if (!userProfile) return false;
+    async (userProfile, options = { queueIfDisconnected: true }) => {
+      if (!userProfile || !isAccessEnabledRef.current) return false;
+      const [avatarPhoto, faceGlassesPhoto, faceBarePhoto, leftIndexPhoto, rightIndexPhoto] =
+        await Promise.all([
+          readPhotoUriAsDataUrl(userProfile.avatarPhoto),
+          readPhotoUriAsDataUrl(userProfile.faceGlassesPhoto),
+          readPhotoUriAsDataUrl(userProfile.faceBarePhoto),
+          readPhotoUriAsDataUrl(userProfile.leftIndexPhoto),
+          readPhotoUriAsDataUrl(userProfile.rightIndexPhoto),
+        ]);
+
       return sendAction(
         {
           action: 'SYNC_USER',
@@ -265,11 +290,11 @@ export function usePcBridge({
             name: userProfile.name,
             role: userProfile.role || 'OPERATOR',
             avatarIcon: userProfile.avatarIcon || '⚡',
-            avatarPhoto: userProfile.avatarPhoto || '',
-            faceGlassesPhoto: userProfile.faceGlassesPhoto || '',
-            faceBarePhoto: userProfile.faceBarePhoto || '',
-            leftIndexPhoto: userProfile.leftIndexPhoto || '',
-            rightIndexPhoto: userProfile.rightIndexPhoto || '',
+            avatarPhoto,
+            faceGlassesPhoto,
+            faceBarePhoto,
+            leftIndexPhoto,
+            rightIndexPhoto,
             permissions: userProfile.permissions || {
               airMouse: true,
               teleport: true,
@@ -300,6 +325,7 @@ export function usePcBridge({
     isConnected: status === 'connected',
     latencyMs,
     lastPayload,
+    lastPayloadRef,
     connect,
     disconnect,
     toggleConnection,
