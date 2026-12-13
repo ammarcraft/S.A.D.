@@ -18,7 +18,9 @@
         "READ_PHONE_STATE",
         "READ_CALL_LOG",
         "READ_CONTACTS",
-        "BIND_NOTIFICATION_LISTENER_SERVICE"
+        "BIND_NOTIFICATION_LISTENER_SERVICE",
+        "SYSTEM_ALERT_WINDOW",
+        "FOREGROUND_SERVICE"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#13161C",
@@ -33,7 +35,8 @@
     "plugins": [
       "expo-audio",
       "expo-font",
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withEclipseOverlay"
     ]
   }
 }
