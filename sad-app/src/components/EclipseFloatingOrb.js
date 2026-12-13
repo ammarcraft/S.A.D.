@@ -66,7 +66,7 @@ function resolveSectorFromAngle(deg, side) {
  * semi-circular radial dial and Hold-Slide-Release selector mechanics.
  * Built strictly with View, Animated, PanResponder, Text, and Vibration.
  */
-export default function EclipseFloatingOrb({
+function EclipseFloatingOrb({
   hasAlert = false,
   alertId = null,
   privacyLocked = false,
@@ -649,6 +649,9 @@ export default function EclipseFloatingOrb({
     </View>
   );
 }
+
+const MemoizedEclipseFloatingOrb = React.memo(EclipseFloatingOrb);
+export default MemoizedEclipseFloatingOrb;
 
 const styles = StyleSheet.create({
   rootLayer: {
