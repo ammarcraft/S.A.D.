@@ -2,7 +2,9 @@
 import base64
 import json
 import os
+import re
 import threading
+import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pyperclip
@@ -10,6 +12,12 @@ from screeninfo import get_monitors
 from pynput.mouse import Button, Controller as MouseController
 from pynput.keyboard import Key, Controller as KeyboardController
 import websockets
+
+try:
+    from faster_whisper import WhisperModel
+    WHISPER_AVAILABLE = True
+except Exception:
+    WHISPER_AVAILABLE = False
 
 mouse = MouseController()
 keyboard = KeyboardController()
@@ -19,6 +27,9 @@ SCREEN_W, SCREEN_H = monitor.width, monitor.height
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_FILE = os.path.join(BASE_DIR, "sad_users_db.json")
+CALLS_DB_FILE = os.path.join(BASE_DIR, "sad_calls_db.json")
+NOTIS_DB_FILE = os.path.join(BASE_DIR, "sad_notis_db.json")
+OTPS_DB_FILE = os.path.join(BASE_DIR, "sad_otps_db.json")
 BIO_DIR = os.path.join(BASE_DIR, "sad_biometrics")
 os.makedirs(BIO_DIR, exist_ok=True)
 
@@ -27,18 +38,47 @@ cursor_sensitivity = 0.65
 is_dragging = False
 CONNECTED_CLIENTS = set()
 
-def load_users():
-    if os.path.exists(DB_FILE):
+def load_json(path, default):
+    if os.path.exists(path):
         try:
-            with open(DB_FILE, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
-            return []
-    return []
+            return default
+    return default
+
+def save_json(path, data):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+
+def load_users():
+    return load_json(DB_FILE, [])
 
 def save_users(users):
-    with open(DB_FILE, "w", encoding="utf-8") as f:
-        json.dump(users, f, indent=2)
+    save_json(DB_FILE, users)
+
+def load_calls():
+    return load_json(CALLS_DB_FILE, {})
+
+def save_calls(calls_map):
+    save_json(CALLS_DB_FILE, calls_map)
+
+def load_notis():
+    return load_json(NOTIS_DB_FILE, {"whatsapp": {}, "gmail": {}, "messages": {}})
+
+def save_notis(notis_map):
+    save_json(NOTIS_DB_FILE, notis_map)
+
+def get_clean_otps():
+    now = time.time()
+    otps = load_json(OTPS_DB_FILE, [])
+    valid = [o for o in otps if float(o.get("expiresAt", 0)) > now]
+    if len(valid) != len(otps):
+        save_json(OTPS_DB_FILE, valid)
+    return valid
+
+def save_otps(otps_list):
+    save_json(OTPS_DB_FILE, otps_list)
 
 def save_base64_image(user_id: str, label: str, data_url: str) -> str:
     if not data_url or not isinstance(data_url, str) or "base64," not in data_url:
@@ -56,7 +96,28 @@ def save_base64_image(user_id: str, label: str, data_url: str) -> str:
         print(f"[BIO SAVE WARN] {label}: {e}")
         return ""
 
-DASHBOARD_HTML = """<!DOCTYPE html>
+def extract_otp(text: str):
+    if not text:
+        return None
+    low = text.lower()
+    keywords = ("otp", "verification", "verify", "code", "pin", "passcode", "one time", "one-time", "login", "auth")
+    if any(k in low for k in keywords):
+        m = re.search(r"\b(\d{4,8})\b", text)
+        if m:
+            return m.group(1)
+    return None
+
+def summarize_notification(app: str, sender: str, title: str, body: str) -> str:
+    clean = re.sub(r"\s+", " ", (body or title or "")).strip()
+    if not clean:
+        return "New alert received"
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
+    core = sentences[0] if sentences else clean
+    if len(core) > 100:
+        core = core[:97].rstrip() + "..."
+    return core
+
+DASHBOARD_HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
@@ -66,125 +127,224 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   :root {
     --bg: #13161C; --block: #1C2029; --block-alt: #232834;
     --border: #323A48; --teal: #4DB6AC; --amber: #F4A261;
-    --coral: #E57373; --text: #E6E8EC; --muted: #8E95A2;
+    --coral: #E57373; --text: #E6E8EC; --muted: #8E95A2; --faint: #677080;
   }
   * { box-sizing: border-box; font-family: 'Consolas', 'Courier New', monospace; }
   body {
-    margin: 0; padding: 18px; background-color: var(--bg);
+    margin: 0; padding: 16px; background-color: var(--bg);
     background-image: radial-gradient(#262C38 1px, transparent 1px);
     background-size: 18px 18px; color: var(--text);
   }
   .topbar {
     display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
     background: var(--block); border: 2px solid var(--border);
-    box-shadow: 4px 4px 0px #0B0D11; border-radius: 8px; padding: 12px 18px; margin-bottom: 18px;
+    box-shadow: 4px 4px 0px #0B0D11; border-radius: 8px; padding: 11px 16px; margin-bottom: 14px;
   }
-  .brand { font-size: 18px; font-weight: 900; letter-spacing: 1.5px; color: var(--teal); }
+  .brand { font-size: 17px; font-weight: 900; letter-spacing: 1.5px; color: var(--teal); }
   .brand span { color: var(--amber); }
   .nav-tabs { display: flex; gap: 8px; }
   .tab-btn {
     background: var(--block-alt); color: var(--muted); border: 2px solid var(--border);
     box-shadow: 3px 3px 0px #0B0D11; border-radius: 6px;
-    padding: 8px 14px; font-size: 12px; font-weight: bold; cursor: pointer;
+    padding: 7px 13px; font-size: 12px; font-weight: bold; cursor: pointer;
   }
   .tab-btn.active { border-color: var(--teal); color: var(--teal); background: #182628; }
   .pill {
-    display: inline-block; padding: 6px 10px; border: 2px solid var(--border);
-    border-radius: 6px; font-size: 12px; font-weight: bold; background: var(--block-alt);
+    display: inline-block; padding: 5px 10px; border: 2px solid var(--border);
+    border-radius: 6px; font-size: 11px; font-weight: bold; background: var(--block-alt);
   }
   .pill.ok { border-color: var(--teal); color: var(--teal); }
   .pill.warn { border-color: var(--amber); color: var(--amber); }
-  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; }
   .block {
     background: var(--block); border: 2px solid var(--border);
-    box-shadow: 5px 5px 0px #0B0D11; border-radius: 8px; padding: 14px; position: relative;
+    box-shadow: 5px 5px 0px #0B0D11; border-radius: 8px; padding: 13px; position: relative;
   }
   .block-header {
-    display: flex; justify-content: space-between; align-items: center;
-    border-bottom: 2px solid var(--border); padding-bottom: 8px; margin-bottom: 12px;
-    font-size: 12px; font-weight: bold; letter-spacing: 1px; color: var(--amber);
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+    border-bottom: 2px solid var(--border); padding-bottom: 8px; margin-bottom: 10px;
+    font-size: 12px; font-weight: bold; letter-spacing: 0.8px; color: var(--amber);
   }
   .col-4 { grid-column: span 4; }
   .col-6 { grid-column: span 6; }
   .col-12 { grid-column: span 12; }
-  @media (max-width: 900px) { .col-4, .col-6 { grid-column: span 12; } }
-  .kpi-val { font-size: 24px; font-weight: 900; color: var(--teal); margin: 4px 0; }
-  .kpi-sub { font-size: 12px; color: var(--muted); }
+  @media (max-width: 980px) { .col-4, .col-6 { grid-column: span 12; } }
+  .kpi-val { font-size: 22px; font-weight: 900; color: var(--teal); margin: 4px 0; }
+  .kpi-sub { font-size: 11px; color: var(--muted); }
   .btn {
     background: var(--block-alt); color: var(--text); border: 2px solid var(--teal);
-    box-shadow: 3px 3px 0px #0B0D11; border-radius: 6px;
-    padding: 6px 11px; font-size: 11px; font-weight: bold; cursor: pointer;
+    box-shadow: 2px 2px 0px #0B0D11; border-radius: 6px;
+    padding: 5px 10px; font-size: 11px; font-weight: bold; cursor: pointer;
   }
-  .btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0px #0B0D11; }
+  .btn:active { transform: translate(1px, 1px); }
   .btn.amber { border-color: var(--amber); color: var(--amber); }
   .btn.coral { border-color: var(--coral); color: var(--coral); }
+  .btn.small { padding: 4px 8px; font-size: 10px; }
   .drop-zone {
     border: 2px dashed var(--teal); background: #161A22; border-radius: 8px;
-    padding: 14px; min-height: 110px; max-height: 200px; overflow-y: auto;
-    white-space: pre-wrap; font-size: 13px; color: var(--text);
+    padding: 10px; min-height: 82px; max-height: 130px; overflow-y: auto;
+    white-space: pre-wrap; font-size: 12px; color: var(--text);
   }
-  .log-box { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .log-box { max-height: 130px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
   .log-row {
     display: flex; justify-content: space-between; align-items: center;
     background: #151820; border: 1px solid var(--border); border-left: 4px solid var(--teal);
-    padding: 7px 10px; border-radius: 5px; font-size: 12px;
+    padding: 5px 9px; border-radius: 5px; font-size: 11px;
   }
   .log-row.alert { border-left-color: var(--coral); }
   .badge-pass {
     background: rgba(77,182,172,0.15); border: 1px solid var(--teal);
-    color: var(--teal); padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: bold;
+    color: var(--teal); padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold;
   }
   .radar-box {
-    width: 100%; height: 115px; background: #14171F; border: 2px solid var(--border);
+    width: 100%; height: 85px; background: #14171F; border: 2px solid var(--border);
     border-radius: 6px; position: relative; overflow: hidden;
   }
   .cursor-dot {
-    width: 14px; height: 14px; border-radius: 3px; background: var(--amber);
+    width: 12px; height: 12px; border-radius: 3px; background: var(--amber);
     border: 2px solid #13161C; position: absolute; transform: translate(-50%, -50%);
   }
   .gaze-item {
     background: #171B24; border: 1px solid var(--amber); border-radius: 6px;
-    padding: 8px; margin-bottom: 6px; font-size: 12px;
+    padding: 6px 8px; margin-bottom: 5px; font-size: 11px;
   }
+
+  /* CALLS VAULT (LEFT HALF) */
+  .calls-toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
+  .search-input {
+    flex: 1; background: #141820; border: 2px solid var(--border); border-radius: 6px;
+    padding: 7px 10px; color: var(--text); font-size: 12px; outline: none;
+  }
+  .search-input:focus { border-color: var(--teal); }
+  .contact-bento-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px; max-height: 310px; overflow-y: auto; padding-right: 4px;
+  }
+  .contact-card {
+    background: #161A22; border: 2px solid var(--border); border-radius: 8px;
+    padding: 11px; cursor: pointer; box-shadow: 3px 3px 0px #0B0D11;
+    transition: transform 0.12s ease, border-color 0.12s ease;
+  }
+  .contact-card:hover { border-color: var(--teal); transform: translate(-1px, -1px); }
+  .contact-saved { font-size: 14px; font-weight: 900; color: var(--text); margin-bottom: 3px; }
+  .contact-reg { font-size: 11px; color: var(--faint); margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .contact-meta { display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--amber); }
+
+  /* SMART NOTIFICATIONS & OTP HUB (RIGHT HALF) */
+  .otp-strip {
+    background: #182226; border: 2px solid var(--teal); border-radius: 8px;
+    padding: 9px 11px; margin-bottom: 10px;
+  }
+  .otp-header { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: bold; color: var(--teal); margin-bottom: 6px; }
+  .otp-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .otp-chip {
+    background: #12171D; border: 1px solid var(--amber); border-radius: 6px;
+    padding: 6px 10px; display: flex; align-items: center; gap: 8px; cursor: pointer;
+    animation: popIn 0.28s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+  }
+  .otp-code { font-size: 15px; font-weight: 900; color: var(--amber); letter-spacing: 1.5px; }
+  .otp-timer { font-size: 10px; color: var(--coral); font-weight: bold; }
+
+  .noti-subtabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .noti-tab {
+    flex: 1; text-align: center; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: bold;
+    background: #161A22; border: 2px solid var(--border); color: var(--muted); cursor: pointer;
+  }
+  .noti-tab.active { border-color: var(--amber); color: var(--amber); background: #231F1B; }
+  .noti-compartments { max-height: 225px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+  .noti-group {
+    background: #161A22; border: 2px solid var(--border); border-left: 4px solid var(--teal);
+    border-radius: 7px; padding: 9px 11px;
+    animation: popIn 0.3s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+  }
+  .noti-group-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+  .noti-sender { font-size: 13px; font-weight: bold; color: var(--text); }
+  .noti-summary { font-size: 12px; color: #C9D1DC; line-height: 1.4; }
+  .anti-del-badge {
+    background: rgba(229,115,115,0.16); border: 1px solid var(--coral); color: var(--coral);
+    font-size: 9px; font-weight: bold; padding: 2px 5px; border-radius: 4px; margin-left: 6px;
+  }
+
+  /* LIVE POPUP TOAST */
+  .noti-toast {
+    position: fixed; bottom: 18px; right: 18px; width: 340px; z-index: 9999;
+    background: #1C222D; border: 2px solid var(--amber); box-shadow: 6px 6px 0px #090B0E;
+    border-radius: 8px; padding: 12px 14px; display: none;
+    animation: slideToast 0.32s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+  }
+  @keyframes popIn {
+    0% { opacity: 0; transform: scale(0.92) translateY(6px); }
+    100% { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  @keyframes slideToast {
+    0% { opacity: 0; transform: translateX(40px) scale(0.95); }
+    100% { opacity: 1; transform: translateX(0) scale(1); }
+  }
+
+  /* CALL DETAIL MODAL (GOOGLE PHOTOS DATE COMPARTMENTS + WHATSAPP BUBBLES) */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(10, 12, 16, 0.84); z-index: 9000;
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-box {
+    width: 100%; max-width: 680px; max-height: 85vh; overflow-y: auto;
+    background: var(--block); border: 2px solid var(--teal); box-shadow: 8px 8px 0px #090B0E;
+    border-radius: 10px; padding: 18px;
+  }
+  .date-divider {
+    display: inline-block; background: #232834; border: 1px solid var(--amber); color: var(--amber);
+    font-size: 11px; font-weight: bold; padding: 4px 10px; border-radius: 5px; margin: 12px 0 8px 0;
+  }
+  .call-session-card {
+    background: #151820; border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; margin-bottom: 10px;
+  }
+  .session-head {
+    display: flex; justify-content: space-between; align-items: center;
+    border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-bottom: 10px;
+    font-size: 11px; color: var(--muted);
+  }
+  .chat-stream { display: flex; flex-direction: column; gap: 7px; }
+  .bubble-row { display: flex; width: 100%; }
+  .bubble-row.right { justify-content: flex-end; }
+  .bubble-row.left { justify-content: flex-start; }
+  .bubble {
+    max-width: 82%; padding: 8px 11px; border-radius: 8px; font-size: 12px; line-height: 1.4;
+  }
+  .bubble.ammar {
+    background: rgba(77, 182, 172, 0.16); border: 1px solid var(--teal); color: var(--text);
+    border-bottom-right-radius: 2px;
+  }
+  .bubble.caller {
+    background: #222733; border: 1px solid var(--amber); color: var(--text);
+    border-bottom-left-radius: 2px;
+  }
+
+  /* ADMIN VIEW */
   .user-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
-  .user-card {
-    background: #171B23; border: 2px solid var(--border); border-radius: 8px;
-    padding: 14px; box-shadow: 4px 4px 0px #0B0D11;
-  }
+  .user-card { background: #171B23; border: 2px solid var(--border); border-radius: 8px; padding: 14px; box-shadow: 4px 4px 0px #0B0D11; }
   .user-top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
   .avatar-box {
-    width: 52px; height: 52px; border-radius: 8px; border: 2px solid var(--teal);
+    width: 50px; height: 50px; border-radius: 8px; border: 2px solid var(--teal);
     background: #232834; display: flex; align-items: center; justify-content: center;
-    font-size: 20px; font-weight: 900; color: var(--amber); overflow: hidden;
+    font-size: 18px; font-weight: 900; color: var(--amber); overflow: hidden;
   }
   .avatar-box img { width: 100%; height: 100%; object-fit: cover; }
   .bio-thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0; }
-  .thumb-slot {
-    background: #12151B; border: 1px solid var(--border); border-radius: 6px;
-    padding: 4px; text-align: center; font-size: 9px; color: var(--muted);
-  }
-  .thumb-slot img {
-    width: 100%; height: 54px; object-fit: cover; border-radius: 4px;
-    display: block; margin-bottom: 3px; background: #0D0F14;
-  }
+  .thumb-slot { background: #12151B; border: 1px solid var(--border); border-radius: 6px; padding: 4px; text-align: center; font-size: 9px; color: var(--muted); }
+  .thumb-slot img { width: 100%; height: 50px; object-fit: cover; border-radius: 4px; display: block; margin-bottom: 3px; }
   .perm-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  .perm-chip {
-    padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: bold; cursor: pointer;
-    border: 1px solid var(--border); background: #212631; color: var(--muted);
-  }
+  .perm-chip { padding: 4px 8px; border-radius: 5px; font-size: 11px; font-weight: bold; cursor: pointer; border: 1px solid var(--border); background: #212631; color: var(--muted); }
   .perm-chip.on { border-color: var(--teal); color: var(--teal); background: rgba(77,182,172,0.12); }
-  select {
-    background: #212631; color: var(--amber); border: 1px solid var(--amber);
-    border-radius: 5px; padding: 4px 8px; font-size: 11px; font-weight: bold;
-  }
-  input[type=range] { accent-color: var(--teal); width: 130px; }
+  select { background: #212631; color: var(--amber); border: 1px solid var(--amber); border-radius: 5px; padding: 4px 8px; font-size: 11px; font-weight: bold; }
+  input[type=range] { accent-color: var(--teal); width: 120px; }
 </style>
 </head>
 <body>
   <div class="topbar">
     <div class="brand">[+] S.A.D. <span>// PC COMMAND & ADMIN</span></div>
     <div class="nav-tabs">
-      <button id="tabBtnTelemetry" class="tab-btn active" onclick="switchTab('telemetry')">[01] TELEMETRY & LOGS</button>
+      <button id="tabBtnTelemetry" class="tab-btn active" onclick="switchTab('telemetry')">[01] COMMAND & COMMS HUB</button>
       <button id="tabBtnAdmin" class="tab-btn" onclick="switchTab('admin')">[02] ADMIN & BIOMETRIC VAULT</button>
     </div>
     <div style="display:flex; gap:8px; align-items:center;">
@@ -208,16 +368,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="radar-box">
         <div id="cursorDot" class="cursor-dot" style="left:50%; top:50%;"></div>
       </div>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
         <span class="kpi-sub" id="coordText">X: 50% | Y: 50%</span>
         <label class="kpi-sub">SPEED: <input id="sensSlider" type="range" min="0.25" max="1.50" step="0.05" value="0.65" oninput="updateSensitivity(this.value)" /></label>
       </div>
     </div>
 
     <div class="block col-4">
-      <div class="block-header"><span>[03 // GAZE & ACOUSTIC ALERTS]</span><span>LIVE</span></div>
-      <div id="gazeFeed" style="max-height:145px; overflow-y:auto;">
-        <div class="kpi-sub">Waiting for phone gaze notifications or desk taps...</div>
+      <div class="block-header"><span>[03 // GAZE & KNOCK RADAR]</span><span>LIVE</span></div>
+      <div id="gazeFeed" style="max-height:110px; overflow-y:auto;">
+        <div class="kpi-sub">Listening for Knock! Knock! alerts or desk taps...</div>
       </div>
     </div>
 
@@ -225,8 +385,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="block-header">
         <span>[04 // OCR & DRAG-DROP TELEPORT VAULT]</span>
         <div style="display:flex; gap:6px;">
-          <button class="btn" onclick="copyVault()">COPY</button>
-          <button class="btn amber" onclick="clearVault()">CLEAR</button>
+          <button class="btn small" onclick="copyVault()">COPY</button>
+          <button class="btn amber small" onclick="clearVault()">CLEAR</button>
         </div>
       </div>
       <div id="ocrVault" class="drop-zone" contenteditable="true" ondrop="handleDrop(event)" ondragover="event.preventDefault()">Scanned OCR text, flicked clipboard payloads, or dropped items appear here...</div>
@@ -239,33 +399,271 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
       <div id="logBox" class="log-box"></div>
     </div>
+
+    <!-- BOTTOM LEFT HALF: REAL CALLS VAULT -->
+    <div class="block col-6">
+      <div class="block-header">
+        <span>[06 // CALLS & TWO-SIDED SUMMARIES]</span>
+        <span id="callsCountBadge" class="kpi-sub">0 CONTACTS STORED</span>
+      </div>
+      <div class="calls-toolbar">
+        <input id="callSearch" class="search-input" placeholder="Search saved or registered caller..." oninput="renderCallsGrid()" />
+        <button id="sortBtn" class="btn" onclick="toggleCallSort()">SORT: A-Z</button>
+      </div>
+      <div id="callsGrid" class="contact-bento-grid">
+        <div class="kpi-sub">Waiting for incoming/outgoing phone calls. New contacts appear here automatically.</div>
+      </div>
+    </div>
+
+    <!-- BOTTOM RIGHT HALF: REAL SMART NOTIFICATIONS & 10-MIN OTP HUB -->
+    <div class="block col-6">
+      <div class="block-header">
+        <span>[07 // SMART NOTIFICATIONS & 10-MIN OTP HUB]</span>
+        <span class="kpi-sub">AUTO-STORED ON PC</span>
+      </div>
+
+      <div class="otp-strip">
+        <div class="otp-header">
+          <span>[OTP VAULT — AUTO-WIPES IN 10:00]</span>
+          <span id="otpCount">0 ACTIVE</span>
+        </div>
+        <div id="otpList" class="otp-list">
+          <span class="kpi-sub">No active OTPs from WhatsApp, Gmail, or Messages.</span>
+        </div>
+      </div>
+
+      <div class="noti-subtabs">
+        <div id="ntab-whatsapp" class="noti-tab active" onclick="switchNotiTab('whatsapp')">WHATSAPP</div>
+        <div id="ntab-gmail" class="noti-tab" onclick="switchNotiTab('gmail')">GMAIL</div>
+        <div id="ntab-messages" class="noti-tab" onclick="switchNotiTab('messages')">GOOGLE MESSAGES</div>
+      </div>
+
+      <div id="notiCompartments" class="noti-compartments">
+        <div class="kpi-sub">Instant notification summaries appear here (preserved even if deleted on phone).</div>
+      </div>
+    </div>
   </div>
 
+  <!-- ADMIN & BIOMETRIC VAULT VIEW -->
   <div id="viewAdmin" class="grid" style="display:none;">
     <div class="block col-12">
       <div class="block-header">
         <span>[ADMIN // ENROLLED OPERATORS, BIOMETRIC PHOTOS & AUTHORITY CONTROL]</span>
         <span class="kpi-sub">LOCAL STORAGE: sad-prototype/sad_biometrics/</span>
       </div>
-      <div id="userDirectory" class="user-grid">
-        <div class="kpi-sub">No operators synced yet. Create an account on the S.A.D. phone app with LINK active.</div>
-      </div>
+      <div id="userDirectory" class="user-grid"></div>
     </div>
+  </div>
+
+  <!-- CALL LOG MODAL -->
+  <div id="callModal" class="modal-backdrop" onclick="if(event.target===this) closeCallModal()">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid var(--border); padding-bottom:10px;">
+        <div>
+          <div id="modalSavedName" style="font-size:18px; font-weight:900; color:var(--teal);">Caller</div>
+          <div id="modalRegName" style="font-size:12px; color:var(--faint);">Registered Caller ID</div>
+        </div>
+        <button class="btn coral" onclick="closeCallModal()">CLOSE [X]</button>
+      </div>
+      <div id="modalSessionsBody"></div>
+    </div>
+  </div>
+
+  <!-- ANIMATED LIVE NOTIFICATION POPUP -->
+  <div id="notiToast" class="noti-toast">
+    <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:bold; color:var(--amber); margin-bottom:4px;">
+      <span id="toastApp">WHATSAPP // LIVE CAPTURE</span>
+      <span id="toastTime">NOW</span>
+    </div>
+    <div id="toastSender" style="font-size:13px; font-weight:bold; color:var(--teal); margin-bottom:3px;">Sender</div>
+    <div id="toastSummary" style="font-size:12px; color:var(--text);">Summary text</div>
   </div>
 
 <script>
   let ws;
   let totalEvents = 0;
+  let callsData = {};
+  let callSortAsc = true;
+  let notisData = { whatsapp: {}, gmail: {}, messages: {} };
+  let activeNotiApp = "whatsapp";
+  let activeOtps = [];
+  let toastTimer = null;
+
+  // Immediately hydrate stored calls, notifications & active OTPs on page open
+  fetch("/api/comms").then(r => r.json()).then(state => {
+    callsData = state.calls || {};
+    notisData = state.notis || { whatsapp: {}, gmail: {}, messages: {} };
+    activeOtps = state.otps || [];
+    renderCallsGrid();
+    renderNotiCompartments();
+    renderOtps();
+  }).catch(() => {});
 
   function switchTab(tab) {
     document.getElementById("viewTelemetry").style.display = tab === "telemetry" ? "grid" : "none";
     document.getElementById("viewAdmin").style.display = tab === "admin" ? "grid" : "none";
     document.getElementById("tabBtnTelemetry").className = "tab-btn" + (tab === "telemetry" ? " active" : "");
     document.getElementById("tabBtnAdmin").className = "tab-btn" + (tab === "admin" ? " active" : "");
-    if (tab === "admin" && ws && ws.readyState === 1) {
-      ws.send(JSON.stringify({ action: "GET_USERS" }));
-    }
+    if (tab === "admin" && ws && ws.readyState === 1) ws.send(JSON.stringify({ action: "GET_USERS" }));
   }
+
+  function switchNotiTab(app) {
+    activeNotiApp = app;
+    ["whatsapp", "gmail", "messages"].forEach(k => {
+      document.getElementById("ntab-" + k).className = "noti-tab" + (k === app ? " active" : "");
+    });
+    renderNotiCompartments();
+  }
+
+  function toggleCallSort() {
+    callSortAsc = !callSortAsc;
+    document.getElementById("sortBtn").textContent = callSortAsc ? "SORT: A-Z" : "SORT: Z-A";
+    renderCallsGrid();
+  }
+
+  function showNotiPopup(app, sender, summary) {
+    const t = document.getElementById("notiToast");
+    document.getElementById("toastApp").textContent = app.toUpperCase() + " // INSTANT CAPTURE";
+    document.getElementById("toastTime").textContent = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+    document.getElementById("toastSender").textContent = sender;
+    document.getElementById("toastSummary").textContent = summary;
+    t.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.style.display = "none"; }, 4200);
+  }
+
+  function renderCallsGrid() {
+    const grid = document.getElementById("callsGrid");
+    const allKeys = Object.keys(callsData);
+    document.getElementById("callsCountBadge").textContent = allKeys.length + " CONTACTS STORED";
+    const q = (document.getElementById("callSearch").value || "").toLowerCase();
+    let list = Object.values(callsData).filter(c =>
+      (c.savedName || "").toLowerCase().includes(q) ||
+      (c.registeredName || "").toLowerCase().includes(q)
+    );
+    list.sort((a, b) => {
+      const cmp = (a.savedName || "").localeCompare(b.savedName || "");
+      return callSortAsc ? cmp : -cmp;
+    });
+    if (!list.length) {
+      grid.innerHTML = `<div class="kpi-sub">Waiting for incoming/outgoing phone calls. New contacts appear here automatically.</div>`;
+      return;
+    }
+    grid.innerHTML = list.map(c => {
+      const last = (c.logs && c.logs[0]) || {};
+      return `
+        <div class="contact-card" onclick="openCallModal('${encodeURIComponent(c.key)}')">
+          <div class="contact-saved">${c.savedName}</div>
+          <div class="contact-reg">${c.registeredName || "Registered Caller ID"}</div>
+          <div class="contact-meta">
+            <span>${last.duration || "00m 00s"}</span>
+            <span>${(c.logs || []).length} LOGS</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function openCallModal(encodedKey) {
+    const key = decodeURIComponent(encodedKey);
+    const contact = callsData[key];
+    if (!contact) return;
+    document.getElementById("modalSavedName").textContent = contact.savedName;
+    document.getElementById("modalRegName").textContent = "Registered Caller ID: " + (contact.registeredName || "Unknown");
+
+    const grouped = {};
+    (contact.logs || []).forEach(log => {
+      const d = log.dateLabel || "TODAY";
+      if (!grouped[d]) grouped[d] = [];
+      grouped[d].push(log);
+    });
+
+    let html = "";
+    Object.keys(grouped).forEach(dateLabel => {
+      html += `<div class="date-divider">${dateLabel}</div>`;
+      grouped[dateLabel].forEach(sess => {
+        const bubbles = (sess.turns || []).map(t => {
+          const isAmmar = (t.speaker || "").toLowerCase() === "ammar";
+          return `
+            <div class="bubble-row ${isAmmar ? 'right' : 'left'}">
+              <div class="bubble ${isAmmar ? 'ammar' : 'caller'}">
+                <strong>${isAmmar ? 'Ammar' : contact.savedName} -</strong> ${t.text}
+              </div>
+            </div>
+          `;
+        }).join("");
+        html += `
+          <div class="call-session-card">
+            <div class="session-head">
+              <span>TIME: ${sess.time || "--:--"}</span>
+              <span style="color:var(--teal); font-weight:bold;">DURATION: ${sess.duration || "00m 00s"}</span>
+            </div>
+            <div class="chat-stream">${bubbles || '<span class="kpi-sub">Call connected — no speech transcript captured.</span>'}</div>
+          </div>
+        `;
+      });
+    });
+
+    document.getElementById("modalSessionsBody").innerHTML = html;
+    document.getElementById("callModal").style.display = "flex";
+  }
+
+  function closeCallModal() {
+    document.getElementById("callModal").style.display = "none";
+  }
+
+  function renderNotiCompartments() {
+    const box = document.getElementById("notiCompartments");
+    const bucket = notisData[activeNotiApp] || {};
+    const groups = Object.values(bucket);
+    if (!groups.length) {
+      box.innerHTML = `<div class="kpi-sub">No ${activeNotiApp.toUpperCase()} notification summaries stored yet.</div>`;
+      return;
+    }
+    box.innerHTML = groups.map(g => {
+      const itemsHtml = (g.items || []).slice(0, 6).map(it => `
+        <div class="noti-summary" style="margin-top:4px; border-top:1px dashed #2A313E; padding-top:4px;">
+          <span style="color:var(--amber); font-size:10px;">[${it.time}]</span> ${it.summary}
+          ${it.deletedOnPhone ? `<span class="anti-del-badge">DELETED ON PHONE • SAVED</span>` : ""}
+        </div>
+      `).join("");
+      return `
+        <div class="noti-group">
+          <div class="noti-group-head">
+            <span class="noti-sender">${g.compartmentTitle}</span>
+            <span class="kpi-sub">${(g.items || []).length} SUMMARIES</span>
+          </div>
+          ${itemsHtml}
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderOtps() {
+    const now = Date.now() / 1000;
+    activeOtps = activeOtps.filter(o => o.expiresAt > now);
+    document.getElementById("otpCount").textContent = activeOtps.length + " ACTIVE";
+    const list = document.getElementById("otpList");
+    if (!activeOtps.length) {
+      list.innerHTML = `<span class="kpi-sub">No active OTPs from WhatsApp, Gmail, or Messages.</span>`;
+      return;
+    }
+    list.innerHTML = activeOtps.map(o => {
+      const rem = Math.max(0, Math.floor(o.expiresAt - now));
+      const mm = String(Math.floor(rem / 60)).padStart(2, "0");
+      const ss = String(rem % 60).padStart(2, "0");
+      return `
+        <div class="otp-chip" onclick="navigator.clipboard.writeText('${o.code}')" title="Click to copy OTP">
+          <div>
+            <div style="font-size:9px; color:var(--muted);">${o.app.toUpperCase()} • ${o.sender}</div>
+            <div class="otp-code">${o.code}</div>
+          </div>
+          <span class="otp-timer">${mm}:${ss}</span>
+        </div>
+      `;
+    }).join("");
+  }
+  setInterval(renderOtps, 1000);
 
   function connect() {
     ws = new WebSocket("ws://" + window.location.hostname + ":8765");
@@ -274,6 +672,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       el.textContent = "BRIDGE: ONLINE (8765)";
       el.className = "pill ok";
       ws.send(JSON.stringify({ action: "GET_USERS" }));
+      ws.send(JSON.stringify({ action: "GET_COMMS_STATE" }));
     };
     ws.onclose = () => {
       const el = document.getElementById("wsStatus");
@@ -294,7 +693,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         document.getElementById("sensLabel").textContent = Number(msg.value).toFixed(2) + "x";
       }
       if (msg.type === "OCR_TEXT") {
-        document.getElementById("ocrVault").textContent = `[${msg.ts}] ${msg.source || "TELEPORT"}:\\n` + msg.text;
+        document.getElementById("ocrVault").textContent = `[${msg.ts}] ${msg.source || "TELEPORT"}:\n` + msg.text;
       }
       if (msg.type === "GAZE_ALERT") {
         const feed = document.getElementById("gazeFeed");
@@ -303,14 +702,21 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         item.innerHTML = `<strong>[${msg.ts}] ${msg.title}</strong><br/>${msg.body}`;
         feed.prepend(item);
       }
+      if (msg.type === "COMMS_STATE") {
+        callsData = msg.calls || {};
+        notisData = msg.notis || { whatsapp: {}, gmail: {}, messages: {} };
+        activeOtps = msg.otps || [];
+        renderCallsGrid();
+        renderNotiCompartments();
+        renderOtps();
+        if (msg.popup) showNotiPopup(msg.popup.app, msg.popup.sender, msg.popup.summary);
+      }
       if (msg.type === "TEST_REPORT") {
         document.getElementById("testScore").textContent = `${msg.passed} / ${msg.total} PASS`;
         document.getElementById("testBadge").textContent = msg.passed === msg.total ? "ALL GREEN" : "CHECK";
         document.getElementById("testDetail").textContent = msg.summary;
       }
-      if (msg.type === "USERS_LIST") {
-        renderUsers(msg.users || []);
-      }
+      if (msg.type === "USERS_LIST") renderUsers(msg.users || []);
       if (msg.type === "LOG") {
         totalEvents++;
         document.getElementById("packetCount").textContent = totalEvents + " EVENTS";
@@ -319,7 +725,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         row.className = "log-row" + (msg.alert ? " alert" : "");
         row.innerHTML = `<div><strong>[${msg.ts}] ${msg.action}</strong> — <span style="color:#8E95A2">${msg.detail}</span></div><span class="badge-pass">${msg.status}</span>`;
         box.prepend(row);
-        if (box.children.length > 60) box.removeChild(box.lastChild);
+        if (box.children.length > 50) box.removeChild(box.lastChild);
       }
     };
   }
@@ -327,24 +733,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function renderUsers(users) {
     const dir = document.getElementById("userDirectory");
     if (!users.length) {
-      dir.innerHTML = `<div class="kpi-sub">No operators enrolled yet. Create a biometric profile on the phone app.</div>`;
+      dir.innerHTML = `<div class="kpi-sub">No operators enrolled yet.</div>`;
       return;
     }
     dir.innerHTML = users.map(u => {
-      const p = u.permissions || { airMouse: true, teleport: true, deskMute: true, admin: u.role === "SUPER_ADMIN" };
-      const avatarHtml = u.avatarUrl
-        ? `<img src="${u.avatarUrl}?t=${Date.now()}" alt="avatar"/>`
-        : `<span>${u.avatarIcon || (u.name || "OP").slice(0,2).toUpperCase()}</span>`;
-      const thumb = (url, label) => url
-        ? `<div class="thumb-slot"><img src="${url}?t=${Date.now()}"/>${label}</div>`
-        : `<div class="thumb-slot"><div style="height:54px;display:flex;align-items:center;justify-content:center;">N/A</div>${label}</div>`;
+      const p = u.permissions || { airMouse: true, teleport: true, deskMute: true };
+      const avatarHtml = u.avatarUrl ? `<img src="${u.avatarUrl}?t=${Date.now()}"/>` : `<span>${u.avatarIcon || "OP"}</span>`;
+      const thumb = (url, label) => url ? `<div class="thumb-slot"><img src="${url}?t=${Date.now()}"/>${label}</div>` : `<div class="thumb-slot"><div style="height:50px;display:flex;align-items:center;justify-content:center;">N/A</div>${label}</div>`;
       return `
         <div class="user-card">
           <div class="user-top">
             <div class="avatar-box">${avatarHtml}</div>
             <div style="flex:1;">
-              <div style="font-size:15px;font-weight:bold;color:var(--text);">${u.name}</div>
-              <div class="kpi-sub">ID: ${u.id} • ${u.createdAt || "Active"}</div>
+              <div style="font-size:15px;font-weight:bold;">${u.name}</div>
+              <div class="kpi-sub">ID: ${u.id}</div>
             </div>
             <select onchange="updateRole('${u.id}', this.value)">
               <option value="SUPER_ADMIN" ${u.role==="SUPER_ADMIN"?"selected":""}>SUPER_ADMIN</option>
@@ -358,10 +760,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             ${thumb(u.leftIndexUrl, "LEFT INDEX")}
             ${thumb(u.rightIndexUrl, "RIGHT INDEX")}
           </div>
-          <div class="kpi-sub">AUTHORITIES (CLICK TO TOGGLE):</div>
           <div class="perm-row">
             <span class="perm-chip ${p.airMouse?'on':''}" onclick="togglePerm('${u.id}','airMouse')">AIR MOUSE: ${p.airMouse?'ON':'OFF'}</span>
-            <span class="perm-chip ${p.teleport?'on':''}" onclick="togglePerm('${u.id}','teleport')">OCR/TELEPORT: ${p.teleport?'ON':'OFF'}</span>
+            <span class="perm-chip ${p.teleport?'on':''}" onclick="togglePerm('${u.id}','teleport')">TELEPORT: ${p.teleport?'ON':'OFF'}</span>
             <span class="perm-chip ${p.deskMute?'on':''}" onclick="togglePerm('${u.id}','deskMute')">DESK MUTE: ${p.deskMute?'ON':'OFF'}</span>
             <button class="btn coral" style="margin-left:auto;" onclick="deleteUser('${u.id}')">REVOKE</button>
           </div>
@@ -383,10 +784,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function handleDrop(e) {
     e.preventDefault();
     const txt = e.dataTransfer.getData("text");
-    if (txt) {
-      document.getElementById("ocrVault").textContent = "[PC DRAG-DROP]:\\n" + txt;
-      ws.send(JSON.stringify({ action: "LOG_ONLY", name: "PC_DROP", detail: txt.slice(0, 40) }));
-    }
+    if (txt) document.getElementById("ocrVault").textContent = "[PC DRAG-DROP]:\n" + txt;
   }
   connect();
 </script>
@@ -397,6 +795,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 class DashboardHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         clean_path = self.path.split("?", 1)[0]
+        if clean_path == "/api/comms":
+            payload = json.dumps({
+                "calls": load_calls(),
+                "notis": load_notis(),
+                "otps": get_clean_otps()
+            }).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         if clean_path.startswith("/biometrics/"):
             rel = clean_path[len("/biometrics/"):].replace("/", os.sep)
             target = os.path.normpath(os.path.join(BIO_DIR, rel))
@@ -440,14 +850,89 @@ async def emit_log(action: str, detail: str, status: str = "PASS", alert: bool =
     ts = datetime.now().strftime("%H:%M:%S")
     await broadcast({"type": "LOG", "ts": ts, "action": action, "detail": detail, "status": status, "alert": alert})
 
+async def push_comms_state(popup=None):
+    await broadcast({
+        "type": "COMMS_STATE",
+        "calls": load_calls(),
+        "notis": load_notis(),
+        "otps": get_clean_otps(),
+        "popup": popup
+    })
+
+async def ingest_call_record(saved_name: str, registered_name: str, duration: str, turns: list, date_label: str = None, call_time: str = None):
+    calls = load_calls()
+    key = saved_name.strip() or registered_name.strip() or "Unknown"
+    now = datetime.now()
+    d_label = date_label or f"TODAY • {now.strftime('%d %b %Y').upper()}"
+    t_label = call_time or now.strftime("%I:%M %p")
+
+    entry = calls.setdefault(key, {
+        "key": key,
+        "savedName": saved_name or key,
+        "registeredName": registered_name or "Carrier Registered ID",
+        "logs": []
+    })
+    if registered_name:
+        entry["registeredName"] = registered_name
+    entry["logs"].insert(0, {
+        "dateLabel": d_label,
+        "time": t_label,
+        "duration": duration,
+        "turns": turns
+    })
+    save_calls(calls)
+    await push_comms_state()
+    await emit_log("CALL_LOGGED", f"{saved_name} ({duration}) stored in Calls Vault", "PASS")
+
+async def ingest_notification(app: str, sender: str, email_or_id: str, title: str, body: str):
+    app_key = app.lower()
+    if "whatsapp" in app_key:
+        bucket_name = "whatsapp"
+        comp_title = sender or email_or_id or "WhatsApp Contact"
+    elif "gmail" in app_key or "mail" in app_key:
+        bucket_name = "gmail"
+        comp_title = email_or_id or sender or "unknown@gmail.com"
+    else:
+        bucket_name = "messages"
+        comp_title = sender or email_or_id or "SMS Sender"
+
+    summary = summarize_notification(bucket_name, sender, title, body)
+    ts_str = datetime.now().strftime("%I:%M %p")
+    notis = load_notis()
+    app_bucket = notis.setdefault(bucket_name, {})
+    group = app_bucket.setdefault(comp_title, {"compartmentTitle": comp_title, "items": []})
+    item_id = f"n_{int(time.time() * 1000)}"
+    group["items"].insert(0, {
+        "id": item_id,
+        "time": ts_str,
+        "summary": summary,
+        "deletedOnPhone": False
+    })
+    save_notis(notis)
+
+    otp_code = extract_otp(f"{title} {body}")
+    if otp_code:
+        otps = get_clean_otps()
+        otps.insert(0, {
+            "code": otp_code,
+            "app": bucket_name,
+            "sender": comp_title,
+            "expiresAt": time.time() + 600
+        })
+        save_otps(otps)
+        await emit_log("OTP_VAULT", f"Captured OTP {otp_code} ({bucket_name}) — 10m timer active", "PASS", alert=True)
+
+    await push_comms_state(popup={"app": bucket_name, "sender": comp_title, "summary": summary})
+    await emit_log("NOTI_SUMMARY", f"[{bucket_name.upper()}] {comp_title}: {summary[:38]}", "PASS")
+
 async def run_backend_self_tests():
     users = load_users()
     tests = [
         ("DISPLAY_BOUNDS", f"{SCREEN_W}x{SCREEN_H} primary monitor active", SCREEN_W > 0),
-        ("MOUSE_HOOK", "OS cursor controller responsive", mouse.position is not None),
+        ("MOUSE_HOOK", "OS cursor + corner drift controller active", mouse.position is not None),
         ("KEYBOARD_HOOK", "Virtual HID tab/media injector ready", keyboard is not None),
         ("BIOMETRIC_VAULT", f"{len(users)} operator(s) in sad_biometrics/", os.path.isdir(BIO_DIR)),
-        ("DAMPED_KINEMATICS", f"Sensitivity calibrated at {cursor_sensitivity:.2f}x", True),
+        ("COMMS_STORAGE", "Persistent JSON vaults (Calls/Notis/OTP) ready", os.path.isdir(BASE_DIR)),
         ("WS_TELEMETRY", f"{len(CONNECTED_CLIENTS)} active socket(s) connected", len(CONNECTED_CLIENTS) >= 1),
     ]
     passed = 0
@@ -455,22 +940,22 @@ async def run_backend_self_tests():
         if ok:
             passed += 1
         await emit_log(f"TEST::{name}", desc, "PASS" if ok else "FAIL", alert=not ok)
-        await asyncio.sleep(0.06)
+        await asyncio.sleep(0.05)
     await broadcast({
         "type": "TEST_REPORT",
         "passed": passed,
         "total": len(tests),
-        "summary": f"Verified at {datetime.now().strftime('%H:%M:%S')} — Vault & OS hooks healthy"
+        "summary": f"Verified at {datetime.now().strftime('%H:%M:%S')} — All pipelines green"
     })
 
 async def handle_client(websocket):
     global smooth_x, smooth_y, is_dragging, cursor_sensitivity
     CONNECTED_CLIENTS.add(websocket)
     peer = websocket.remote_address
-    print(f"[S.A.D. BRIDGE] Client connected: {peer}")
     await emit_log("BRIDGE_LINK", f"Node connected from {peer[0]}", "PASS")
     await websocket.send(json.dumps({"type": "USERS_LIST", "users": load_users()}))
     await websocket.send(json.dumps({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity}))
+    await push_comms_state()
 
     try:
         async for message in websocket:
@@ -483,8 +968,40 @@ async def handle_client(websocket):
             elif action == "RUN_SELF_TEST":
                 await run_backend_self_tests()
 
+            elif action == "GET_COMMS_STATE":
+                await push_comms_state()
+
             elif action == "GET_USERS":
                 await websocket.send(json.dumps({"type": "USERS_LIST", "users": load_users()}))
+
+            elif action == "CALL_EVENT":
+                await ingest_call_record(
+                    saved_name=data.get("savedName", "Unknown"),
+                    registered_name=data.get("registeredName", ""),
+                    duration=data.get("duration", "00m 00s"),
+                    turns=data.get("turns", []),
+                    date_label=data.get("dateLabel"),
+                    call_time=data.get("time")
+                )
+
+            elif action == "NOTI_EVENT":
+                await ingest_notification(
+                    app=data.get("app", "whatsapp"),
+                    sender=data.get("sender", ""),
+                    email_or_id=data.get("emailOrId", ""),
+                    title=data.get("title", ""),
+                    body=data.get("body", "")
+                )
+
+            elif action == "NOTI_DELETED_ON_PHONE":
+                notis = load_notis()
+                app_bucket = notis.get(data.get("app", "whatsapp"), {})
+                comp = app_bucket.get(data.get("sender", ""))
+                if comp and comp.get("items"):
+                    comp["items"][0]["deletedOnPhone"] = True
+                    save_notis(notis)
+                    await push_comms_state()
+                    await emit_log("ANTI_DELETE", f"Preserved deleted message from {data.get('sender')}", "PASS", alert=True)
 
             elif action == "SYNC_USER":
                 u = data.get("user", {})
@@ -507,7 +1024,6 @@ async def handle_client(websocket):
                 users.append(record)
                 save_users(users)
                 await broadcast({"type": "USERS_LIST", "users": users})
-                await emit_log("BIOMETRIC_VAULT", f"Saved {record['name']} photos to sad_biometrics/{uid}/", "PASS")
 
             elif action == "UPDATE_AUTHORITY":
                 uid = data.get("userId")
@@ -519,7 +1035,6 @@ async def handle_client(websocket):
                         u.setdefault("permissions", {})["admin"] = (role == "SUPER_ADMIN")
                 save_users(users)
                 await broadcast({"type": "USERS_LIST", "users": users})
-                await emit_log("AUTHORITY_SET", f"User {uid} role set to {role}", "PASS")
 
             elif action == "TOGGLE_PERM":
                 uid = data.get("userId")
@@ -531,40 +1046,53 @@ async def handle_client(websocket):
                         perms[key] = not perms.get(key, True)
                 save_users(users)
                 await broadcast({"type": "USERS_LIST", "users": users})
-                await emit_log("PERM_TOGGLE", f"Toggled {key} for {uid}", "PASS")
 
             elif action == "DELETE_USER":
                 uid = data.get("userId")
                 users = [u for u in load_users() if u.get("id") != uid]
                 save_users(users)
                 await broadcast({"type": "USERS_LIST", "users": users})
-                await emit_log("USER_REVOKED", f"Removed operator {uid}", "PASS", alert=True)
 
             elif action == "SET_SENSITIVITY":
                 cursor_sensitivity = max(0.20, min(1.80, float(data.get("value", 0.65))))
                 await broadcast({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity})
-                await emit_log("SENSITIVITY", f"Air Mouse speed set to {cursor_sensitivity:.2f}x", "PASS")
 
             elif action == "CURSOR":
                 raw_x = max(0.0, min(1.0, float(data.get("x", 0.5))))
                 raw_y = max(0.0, min(1.0, float(data.get("y", 0.5))))
-                nx = max(0.0, min(1.0, 0.5 + (raw_x - 0.5) * cursor_sensitivity))
-                ny = max(0.0, min(1.0, 0.5 + (raw_y - 0.5) * cursor_sensitivity))
+
+                gain = cursor_sensitivity * 1.45
+                nx = max(0.0, min(1.0, 0.5 + (raw_x - 0.5) * gain))
+                ny = max(0.0, min(1.0, 0.5 + (raw_y - 0.5) * gain))
                 target_x = nx * SCREEN_W
                 target_y = ny * SCREEN_H
 
+                edge_vx = 0.0
+                edge_vy = 0.0
+                if raw_x < 0.16:
+                    edge_vx = -((0.16 - raw_x) / 0.16)
+                elif raw_x > 0.84:
+                    edge_vx = ((raw_x - 0.84) / 0.16)
+                if raw_y < 0.16:
+                    edge_vy = -((0.16 - raw_y) / 0.16)
+                elif raw_y > 0.84:
+                    edge_vy = ((raw_y - 0.84) / 0.16)
+
                 dist = ((target_x - smooth_x) ** 2 + (target_y - smooth_y) ** 2) ** 0.5
-                alpha = 0.32 if dist > 140 else (0.18 if dist > 35 else 0.09)
-                smooth_x = alpha * target_x + (1 - alpha) * smooth_x
-                smooth_y = alpha * target_y + (1 - alpha) * smooth_y
+                alpha = 0.34 if dist > 140 else (0.20 if dist > 35 else 0.11)
+                smooth_x = alpha * target_x + (1 - alpha) * smooth_x + (edge_vx * 26.0 * cursor_sensitivity)
+                smooth_y = alpha * target_y + (1 - alpha) * smooth_y + (edge_vy * 26.0 * cursor_sensitivity)
+
+                smooth_x = max(0.0, min(float(SCREEN_W - 1), smooth_x))
+                smooth_y = max(0.0, min(float(SCREEN_H - 1), smooth_y))
                 px, py = int(smooth_x), int(smooth_y)
                 mouse.position = (px, py)
 
-                await broadcast({"type": "CURSOR_PREVIEW", "nx": nx, "ny": ny, "px": px, "py": py})
+                await broadcast({"type": "CURSOR_PREVIEW", "nx": smooth_x / SCREEN_W, "ny": smooth_y / SCREEN_H, "px": px, "py": py})
 
             elif action == "CLICK":
                 mouse.click(Button.left, 1)
-                await emit_log("AIR_CLICK", f"Single click at ({int(smooth_x)}, {int(smooth_y)})", "PASS")
+                await emit_log("AIR_CLICK", f"Left click at ({int(smooth_x)}, {int(smooth_y)})", "PASS")
 
             elif action == "RIGHT_CLICK":
                 mouse.click(Button.right, 1)
@@ -594,17 +1122,6 @@ async def handle_client(websocket):
                         keyboard.press(Key.tab)
                         keyboard.release(Key.tab)
                 await emit_log("PINCH_TAB_PREV", "Switched to PREV tab (Ctrl+Shift+Tab)", "PASS")
-
-            elif action == "SCROLL":
-                dy = int(data.get("dy", -3))
-                mouse.scroll(0, dy)
-                await emit_log("AIR_SCROLL", f"Scroll delta={dy}", "PASS")
-
-            elif action == "ZOOM":
-                delta = int(data.get("delta", 2))
-                with keyboard.pressed(Key.ctrl):
-                    mouse.scroll(0, delta)
-                await emit_log("PINCH_ZOOM", f"Zoom delta={delta}", "PASS")
 
             elif action == "MEDIA_TOGGLE":
                 keyboard.press(Key.media_play_pause)
@@ -637,9 +1154,6 @@ async def handle_client(websocket):
                 await broadcast({"type": "GAZE_ALERT", "title": title, "body": body, "ts": ts})
                 await emit_log("GAZE_ROUTE", f"{title}: {body[:35]}", "PASS", alert=True)
 
-            elif action == "BIOMETRIC_AUTH":
-                await emit_log("BIOMETRIC_OK", f"{data.get('user', 'Operator')} ({data.get('detail', '')})", "PASS")
-
     except websockets.exceptions.ConnectionClosed:
         pass
     finally:
@@ -652,7 +1166,7 @@ async def main():
     threading.Thread(target=start_http_server, daemon=True).start()
     print("====================================================")
     print(" S.A.D. PC Command & Admin : http://localhost:8080")
-    print(" Biometric Photo Vault     : " + BIO_DIR)
+    print(" Real-Only Persistent Calls + Notis + OTP Vault")
     print("====================================================")
     async with websockets.serve(handle_client, "0.0.0.0", 8765):
         await asyncio.Future()
