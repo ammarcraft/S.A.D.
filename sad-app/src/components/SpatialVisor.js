@@ -266,7 +266,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           }
           return;
         }
-        handStreakRef.current += 1;
+        handStreakRef.current = msg.confirmed ? 3 : handStreakRef.current + 1;
         if (handStreakRef.current < 3) {
           return;
         }
@@ -278,6 +278,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
         if (onMessageRef.current) {
           onMessageRef.current({
             type: 'HAND_FRAME',
+            confirmed: true,
             landmarks: msg.landmarks,
             pinchActive: Boolean(msg.pinchActive),
           });

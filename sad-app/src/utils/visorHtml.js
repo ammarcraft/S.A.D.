@@ -932,6 +932,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
             }
             postToRN({
               type: 'HAND_FRAME',
+              confirmed: true,
               landmarks: packed,
               pinchActive: Boolean(handInfo.pinchIndexDist < 0.058),
               faceBox,
