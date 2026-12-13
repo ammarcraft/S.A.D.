@@ -14,9 +14,11 @@ export function usePcBridge({
   onConnected,
   onUsersList,
   onSensitivityUpdate,
+  onVoiceResult,
 } = {}) {
   const [address, setAddress] = useState(DEFAULT_BRIDGE_ADDRESS);
   const [status, setStatus] = useState('disconnected'); // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
+  const [connectionHint, setConnectionHint] = useState(null); // null | 'TIMEOUT' | 'REFUSED' | 'INVALID_URL'
   const [latencyMs, setLatencyMs] = useState(null);
   const [lastPayload, setLastPayload] = useState(null);
 
@@ -24,7 +26,9 @@ export function usePcBridge({
   const shouldConnectRef = useRef(false);
   const reconnectTimerRef = useRef(null);
   const heartbeatTimerRef = useRef(null);
+  const connectTimeoutRef = useRef(null);
   const addressRef = useRef(address);
+  const wifiAddressRef = useRef(DEFAULT_BRIDGE_ADDRESS);
   const attemptRef = useRef(0);
   const openConnectionRef = useRef(null);
   const pendingQueueRef = useRef([]);
@@ -44,9 +48,15 @@ export function usePcBridge({
   onUsersListRef.current = onUsersList;
   const onSensitivityRef = useRef(onSensitivityUpdate);
   onSensitivityRef.current = onSensitivityUpdate;
+  const onVoiceResultRef = useRef(onVoiceResult);
+  onVoiceResultRef.current = onVoiceResult;
 
   useEffect(() => {
     addressRef.current = address;
+    const stripped = String(address || '').replace(/\s+/g, '').replace(/^ws:\/+/i, '');
+    if (stripped && !stripped.startsWith('127.0.0.1')) {
+      wifiAddressRef.current = stripped;
+    }
   }, [address]);
 
   const clearTimers = useCallback(() => {
@@ -57,6 +67,10 @@ export function usePcBridge({
     if (heartbeatTimerRef.current) {
       clearInterval(heartbeatTimerRef.current);
       heartbeatTimerRef.current = null;
+    }
+    if (connectTimeoutRef.current) {
+      clearTimeout(connectTimeoutRef.current);
+      connectTimeoutRef.current = null;
     }
   }, []);
 
@@ -81,7 +95,7 @@ export function usePcBridge({
       if (shouldConnectRef.current && openConnectionRef.current) {
         openConnectionRef.current();
       }
-    }, 3000);
+    }, 2500);
   }, []);
 
   const openConnection = useCallback(() => {
@@ -89,19 +103,24 @@ export function usePcBridge({
     closeSocketOnly();
     lastAttemptAtRef.current = Date.now();
 
-    const cleanHost = addressRef.current.trim().replace(/^ws:\/\//i, '');
-    if (!cleanHost) {
+    const rawUrl = String(addressRef.current || '').trim();
+    const compact = rawUrl.replace(/\s+/g, '');
+    const withScheme = /^ws:/i.test(compact) ? compact : `ws://${compact}`;
+    const cleanUrl = withScheme.replace(/\s+/g, '').replace(/^ws:\/+/i, 'ws://');
+
+    if (!/^ws:\/\/[a-zA-Z0-9._-]+(:\d{1,5})?(\/.*)?$/.test(cleanUrl)) {
+      setConnectionHint('INVALID_URL');
       setStatus('disconnected');
       return;
     }
 
-    const url = `ws://${cleanHost}`;
     setStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting');
 
     let socket;
     try {
-      socket = new WebSocket(url);
+      socket = new WebSocket(cleanUrl);
     } catch (_err) {
+      setConnectionHint('INVALID_URL');
       setStatus('reconnecting');
       scheduleReconnect();
       return;
@@ -109,9 +128,23 @@ export function usePcBridge({
 
     wsRef.current = socket;
 
+    connectTimeoutRef.current = setTimeout(() => {
+      if (wsRef.current === socket && socket.readyState === WebSocket.CONNECTING) {
+        setConnectionHint('TIMEOUT');
+        try {
+          socket.close();
+        } catch (_e) {}
+      }
+    }, 2300);
+
     socket.onopen = () => {
       if (wsRef.current !== socket) return;
+      if (connectTimeoutRef.current) {
+        clearTimeout(connectTimeoutRef.current);
+        connectTimeoutRef.current = null;
+      }
       attemptRef.current = 0;
+      setConnectionHint(null);
       setStatus('connected');
 
       if (pendingQueueRef.current.length > 0) {
@@ -151,17 +184,30 @@ export function usePcBridge({
           if (onUsersListRef.current) onUsersListRef.current(msg.users);
         } else if (msg.type === 'SENSITIVITY_UPDATE' && typeof msg.value === 'number') {
           if (onSensitivityRef.current) onSensitivityRef.current(msg.value);
+        } else if (msg.type === 'VOICE_COMMAND_RESULT') {
+          if (onVoiceResultRef.current) onVoiceResultRef.current(msg);
         }
       } catch (_err) {}
     };
 
-    socket.onerror = () => {};
+    socket.onerror = (err) => {
+      if (wsRef.current !== socket) return;
+      const em = String(err?.message || '').toLowerCase();
+      if (em.includes('refused') || em.includes('econnrefused')) {
+        setConnectionHint('REFUSED');
+      } else if (em.includes('timed out') || em.includes('timeout')) {
+        setConnectionHint('TIMEOUT');
+      } else if (em.includes('syntax') || em.includes('invalid')) {
+        setConnectionHint('INVALID_URL');
+      }
+    };
 
     socket.onclose = () => {
       if (wsRef.current !== socket) return;
       wsRef.current = null;
       clearTimers();
       setLatencyMs(null);
+      setConnectionHint((prev) => prev || 'REFUSED');
       if (shouldConnectRef.current) {
         setStatus('reconnecting');
         scheduleReconnect();
@@ -201,7 +247,7 @@ export function usePcBridge({
     }
   }, [status, connect, disconnect]);
 
-  // Auto-retry WebSocket every 3000ms whenever isAccessEnabled is true and status is WAIT or disconnected
+  // Auto-retry WebSocket every 2500ms while disconnected whenever isAccessEnabled is true
   useEffect(() => {
     if (!isAccessEnabled) {
       return;
@@ -218,16 +264,33 @@ export function usePcBridge({
       const isOpen = sock && sock.readyState === WebSocket.OPEN;
       if (isOpen || statusRef.current === 'connected') return;
 
-      if (Date.now() - lastAttemptAtRef.current >= 2800) {
+      if (Date.now() - lastAttemptAtRef.current >= 2350) {
         shouldConnectRef.current = true;
         if (openConnectionRef.current) {
           openConnectionRef.current();
         }
       }
-    }, 3000);
+    }, 2500);
 
     return () => clearInterval(retryInterval);
   }, [isAccessEnabled]);
+
+  const isUsbMode = String(address || '').replace(/\s+/g, '').includes('127.0.0.1:8765');
+
+  const toggleUsbMode = useCallback(() => {
+    const nextAddr = isUsbMode
+      ? wifiAddressRef.current || DEFAULT_BRIDGE_ADDRESS
+      : '127.0.0.1:8765';
+    addressRef.current = nextAddr;
+    setAddress(nextAddr);
+    setConnectionHint(null);
+    manualDisconnectRef.current = false;
+    shouldConnectRef.current = true;
+    attemptRef.current = 0;
+    if (isAccessEnabledRef.current) {
+      openConnection();
+    }
+  }, [isUsbMode, openConnection]);
 
   const sendRaw = useCallback((payload) => {
     const sock = wsRef.current;
@@ -358,7 +421,10 @@ export function usePcBridge({
     address,
     setAddress,
     status,
+    connectionHint,
     isConnected: status === 'connected',
+    isUsbMode,
+    toggleUsbMode,
     latencyMs,
     lastPayload,
     lastPayloadRef,
