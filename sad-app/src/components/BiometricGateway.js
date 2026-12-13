@@ -16,24 +16,28 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { AVATAR_PRESETS, COLORS } from '../constants/theme';
+import HandSkeletonOverlay from './HandSkeletonOverlay';
 import { SegmentedBar, TacticalBlock } from './TacticalBlock';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useReliableCameraPermission } from '../hooks/useReliableCameraPermission';
 import {
-  extractSignatureFromPhotoUri,
-  matchFaceFraming,
-  matchIndexFraming,
+  extractMultiZoneFingerprint,
+  matchFaceAgainstOperator,
+  matchHandWithFaceBlock,
 } from '../utils/biometricMath';
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 
-const AUTO_VERIFY_INTERVAL_MS = 600;
+const STAGE1_REQUIRED_STREAK = 3;
+const STAGE1_MIN_CONFIDENCE = 0.78;
+const STAGE2_REQUIRED_STREAK = 2;
+const STAGE2_MIN_CONFIDENCE = 0.75;
+const AUTO_SCAN_INTERVAL_MS = 1000;
 
 /**
- * Spatial Biometric Auth System ("S.A.D. // BIOMETRIC GATEWAY").
- * - Uses native CameraView (animateShutter={false}) + takePictureAsync({ quality: 0.5 }).
- * - Never runs background auto-capture on the [CREATE ACCOUNT] tab.
- * - Falls back directly to photo.uri if FileSystem.copyAsync is restricted on Android.
- * - Smooth 1000ms Stage 1 -> Stage 2 verification + [VERIFY NOW] in [LOGIN].
+ * Strict Real Dual-State Spatial Biometric Gateway ("S.A.D. // BIOMETRIC GATEWAY").
+ * - Enrollment uses base64: true (quality: 0.3) multi-zone fingerprinting.
+ * - Stage 1/2 requires >=78% match across 3 consecutive scans; <60% shows red mismatch alert.
+ * - Stage 2/2 explicitly blocks face-only unlock and requires >=75% hand match across 2 scans.
  */
 function BiometricGateway({
   users,
@@ -53,30 +57,37 @@ function BiometricGateway({
   const [facing, setFacing] = useState('front');
   const [isCameraReady, setIsCameraReady] = useState(false);
   const [captureError, setCaptureError] = useState(null);
+  const [visorRect, setVisorRect] = useState({ w: 320, h: 220 });
 
   const cameraRef = useRef(null);
   const isCapturingRef = useRef(false);
   const verifyTimerRef = useRef(null);
   const stageCooldownUntilRef = useRef(0);
+  const faceMatchStreakRef = useRef(0);
+  const handMatchStreakRef = useRef(0);
   const mountedRef = useRef(true);
 
   const [isCapturing, setIsCapturing] = useState(false);
 
   // LOGIN state
-  const [selectedUserId, setSelectedUserId] = useState(users[0]?.id || null);
+  const [selectedUserId, setSelectedUserId] = useState(
+    () => (users.find((u) => u.role === 'SUPER_ADMIN') || users[0])?.id || null
+  );
   const [loginStage, setLoginStage] = useState('FACE'); // 'FACE' | 'INDEX'
   const [verifiedEyewearBadge, setVerifiedEyewearBadge] = useState(null);
   const [eyewearState, setEyewearState] = useState('BARE_FACE');
   const [loginFeedback, setLoginFeedback] = useState(
-    'ALIGN FACE OR TAP [VERIFY NOW]'
+    'STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 1000ms)'
   );
   const [matchConfidence, setMatchConfidence] = useState(0);
+  const [accessDeniedAlert, setAccessDeniedAlert] = useState(false);
+  const [stage2HandDetected, setStage2HandDetected] = useState(false);
 
   // CREATE ACCOUNT 2-Step Wizard state
-  const [enrollStep, setEnrollStep] = useState(1); // 1 = Face, 2 = L/R Index Hand Sign
+  const [enrollStep, setEnrollStep] = useState(1);
   const [nameInput, setNameInput] = useState('');
   const [isAdminRole, setIsAdminRole] = useState(users.length === 0);
-  const [handChoice, setHandChoice] = useState('Right'); // 'Left' | 'Right'
+  const [handChoice, setHandChoice] = useState('Right');
 
   const [bareFaceUri, setBareFaceUri] = useState('');
   const [faceBareSig, setFaceBareSig] = useState(null);
@@ -96,7 +107,7 @@ function BiometricGateway({
     };
   }, []);
 
-  // Automatically default to CREATE ACCOUNT if empty; auto-select primary enrolled operator for LOGIN
+  // Auto-default to CREATE ACCOUNT when empty; auto-select primary SUPER_ADMIN operator in LOGIN
   useEffect(() => {
     if (users.length === 0) {
       setTab('CREATE');
@@ -130,20 +141,31 @@ function BiometricGateway({
     }
   }, [requestOrOpenSettings]);
 
-  const handleSwitchTab = useCallback((nextTab) => {
-    Haptics.selectionAsync().catch(() => {});
-    setCaptureError(null);
-    setIsCameraReady(false);
-    setTab(nextTab);
-    if (nextTab === 'LOGIN') {
-      setLoginStage('FACE');
-      setVerifiedEyewearBadge(null);
-      setMatchConfidence(0);
-      setLoginFeedback('ALIGN FACE OR TAP [VERIFY NOW]');
-    } else {
-      setEnrollStep(1);
-    }
+  const resetVerifyProgress = useCallback(() => {
+    faceMatchStreakRef.current = 0;
+    handMatchStreakRef.current = 0;
+    setMatchConfidence(0);
+    setAccessDeniedAlert(false);
+    setStage2HandDetected(false);
   }, []);
+
+  const handleSwitchTab = useCallback(
+    (nextTab) => {
+      Haptics.selectionAsync().catch(() => {});
+      setCaptureError(null);
+      setIsCameraReady(false);
+      setTab(nextTab);
+      resetVerifyProgress();
+      if (nextTab === 'LOGIN') {
+        setLoginStage('FACE');
+        setVerifiedEyewearBadge(null);
+        setLoginFeedback('STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 1000ms)');
+      } else {
+        setEnrollStep(1);
+      }
+    },
+    [resetVerifyProgress]
+  );
 
   const handleToggleFacing = useCallback(() => {
     Haptics.selectionAsync().catch(() => {});
@@ -154,7 +176,6 @@ function BiometricGateway({
 
   const selectedProfile = users.find((u) => u.id === selectedUserId) || users[0] || null;
 
-  // Save URI safely: try copying to documentDirectory, falling back directly to photo.uri
   const persistPhotoSafe = useCallback(async (rawUri) => {
     let savedUri = rawUri;
     if (FileSystem.documentDirectory) {
@@ -169,7 +190,7 @@ function BiometricGateway({
     return savedUri;
   }, []);
 
-  // Enrollment capture: NO background loop competes on [CREATE ACCOUNT], reliable Android Camera2 call
+  // Enrollment capture: base64: true (quality: 0.3) -> multi-zone fingerprint
   const handleCaptureEnrollment = useCallback(
     async (slot) => {
       if ((slot === 'BARE_FACE' || slot === 'GLASSES_FACE') && !nameInput.trim()) {
@@ -189,50 +210,49 @@ function BiometricGateway({
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
       try {
-        const photo = await cameraRef.current.takePictureAsync({ quality: 0.5 });
-        if (!photo?.uri) {
-          throw new Error('takePictureAsync returned an empty photo URI.');
+        const photo = await cameraRef.current.takePictureAsync({
+          quality: 0.3,
+          base64: true,
+        });
+        if (!photo?.uri || !photo?.base64) {
+          throw new Error('Camera capture returned empty base64 data.');
         }
 
-        const savedUri = await persistPhotoSafe(photo.uri);
         const tagMap = {
           BARE_FACE: 'FB',
           GLASSES_FACE: 'FG',
-          LEFT_INDEX: 'LI',
-          RIGHT_INDEX: 'RI',
+          LEFT_INDEX: 'HAND',
+          RIGHT_INDEX: 'HAND',
         };
         const tag = tagMap[slot] || 'CAP';
-        const sig = await extractSignatureFromPhotoUri(
-          savedUri,
+        const fp = extractMultiZoneFingerprint(
+          photo.base64,
           photo.width || 0,
           photo.height || 0,
           tag
-        ).catch(() => ({
-          tag,
-          bins: [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125],
-          lumaBalance: 0.25,
-          byteLen: 4096,
-          aspect: 0.75,
-          capturedAt: Date.now(),
-          hash: `${tag}-${Date.now().toString(16).slice(-6).toUpperCase()}`,
-        }));
+        );
+        if (!fp) {
+          throw new Error('Could not compute multi-zone biometric fingerprint.');
+        }
 
+        const savedUri = await persistPhotoSafe(photo.uri);
         if (!mountedRef.current) return;
+
         setCaptureError(null);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 
         if (slot === 'BARE_FACE') {
           setBareFaceUri(savedUri);
-          setFaceBareSig(sig);
+          setFaceBareSig(fp);
         } else if (slot === 'GLASSES_FACE') {
           setFaceGlassesUri(savedUri);
-          setFaceGlassesSig(sig);
+          setFaceGlassesSig(fp);
         } else if (slot === 'LEFT_INDEX') {
           setLeftIndexUri(savedUri);
-          setLeftIndexSig(sig);
+          setLeftIndexSig(fp);
         } else if (slot === 'RIGHT_INDEX') {
           setRightIndexUri(savedUri);
-          setRightIndexSig(sig);
+          setRightIndexSig(fp);
         }
       } catch (err) {
         if (mountedRef.current) {
@@ -254,7 +274,7 @@ function BiometricGateway({
       return;
     }
     if (!bareFaceUri || !faceBareSig) {
-      setCaptureError('Face enrollment photo is required before saving.');
+      setCaptureError('Bare Face enrollment photo is required before saving.');
       return;
     }
     if ((!leftIndexUri || !leftIndexSig) && (!rightIndexUri || !rightIndexSig)) {
@@ -311,9 +331,11 @@ function BiometricGateway({
         hasGlassesTemplate: Boolean(faceGlassesSig),
         hasLeftIndex: Boolean(leftIndexSig),
         hasRightIndex: Boolean(rightIndexSig),
-        faceHash: faceBareSig.hash,
-        leftIndexHash: leftIndexSig?.hash || '',
-        rightIndexHash: rightIndexSig?.hash || '',
+        centerFaceHash: faceBareSig.centerFaceHash,
+        eyeBandContrast: faceBareSig.eyeBandContrast,
+        skinRatio: faceBareSig.skinRatio,
+        aspectEnergy: faceBareSig.aspectEnergy,
+        handEdgeSignature: (rightIndexSig || leftIndexSig)?.handEdgeSignature || '',
         createdAt: newUser.createdAt,
       };
 
@@ -364,7 +386,7 @@ function BiometricGateway({
     onCreateAccount,
   ]);
 
-  // Lighting-tolerant Stage 1 -> Stage 2 verification on [LOGIN] tab ONLY
+  // Strict 2-Stage Hands-Free Verification (1000ms auto-scan, zero click needed)
   const verifyLoginStage = useCallback(
     async (isManual = false) => {
       if (
@@ -389,67 +411,108 @@ function BiometricGateway({
 
       let tempUri = '';
       try {
-        const photo = await cameraRef.current.takePictureAsync({ quality: 0.5 });
-        if (!photo?.uri) {
-          throw new Error('takePictureAsync returned an empty login frame.');
+        const photo = await cameraRef.current.takePictureAsync({
+          quality: 0.3,
+          base64: true,
+        });
+        if (!photo?.base64) {
+          throw new Error('Camera returned empty biometric scan frame.');
         }
-        tempUri = photo.uri;
+        tempUri = photo.uri || '';
 
-        const loginTag = loginStage === 'FACE' ? 'LF' : 'LI';
-        const sig = await extractSignatureFromPhotoUri(
-          tempUri,
+        const fp = extractMultiZoneFingerprint(
+          photo.base64,
           photo.width || 0,
           photo.height || 0,
-          loginTag
-        ).catch(() => ({
-          tag: loginTag,
-          bins: [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125],
-          lumaBalance: 0.25,
-          byteLen: 4096,
-          aspect: 0.75,
-          capturedAt: Date.now(),
-          hash: 'FALLBACK',
-        }));
-
-        if (!mountedRef.current) return;
+          loginStage === 'FACE' ? 'LF' : 'HAND'
+        );
+        if (!mountedRef.current || !fp) return;
 
         if (loginStage === 'FACE') {
-          const threshold = isManual ? 0.35 : 0.42;
-          const res = matchFaceFraming(sig, selectedProfile, threshold);
+          const res = matchFaceAgainstOperator(fp, selectedProfile, STAGE1_MIN_CONFIDENCE);
+          const pct = Math.round((res.confidence || 0) * 100);
           setMatchConfidence(res.confidence || 0);
 
           if (res.matched) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-            setVerifiedEyewearBadge(res.badge);
-            setEyewearState(res.eyewearState);
-            setLoginStage('INDEX');
-            stageCooldownUntilRef.current = Date.now() + 850;
-            setLoginFeedback(
-              `${res.badge} (${Math.round(res.confidence * 100)}%) -> SHOW HAND SIGN`
-            );
+            faceMatchStreakRef.current += 1;
+            setAccessDeniedAlert(false);
+
+            if (faceMatchStreakRef.current >= STAGE1_REQUIRED_STREAK) {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+              setVerifiedEyewearBadge(res.badge);
+              setEyewearState(res.eyewearState);
+              setLoginStage('INDEX');
+              faceMatchStreakRef.current = 0;
+              handMatchStreakRef.current = 0;
+              stageCooldownUntilRef.current = Date.now() + 900;
+              setLoginFeedback(
+                `${res.badge} (${pct}%) -> STAGE 2/2: RAISE ENROLLED HAND SIGN`
+              );
+            } else {
+              Haptics.selectionAsync().catch(() => {});
+              setLoginFeedback(
+                `FACE LOCKING ${faceMatchStreakRef.current}/${STAGE1_REQUIRED_STREAK} (${pct}%)`
+              );
+            }
           } else {
-            setLoginFeedback(
-              `STAGE 1 FACE: ${Math.round((res.confidence || 0) * 100)}% — HANDS-FREE SCANNING...`
-            );
+            faceMatchStreakRef.current = 0;
+            if (pct < 60) {
+              setAccessDeniedAlert(true);
+              setLoginFeedback(`ACCESS DENIED — FACE MISMATCH (${pct}%)`);
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+              onLogSecurityEvent({
+                type: 'LOGIN_FAILED',
+                userName: selectedProfile.name,
+                detail: `Stage 1 face mismatch (${pct}%)`,
+              });
+            } else {
+              setAccessDeniedAlert(false);
+              setLoginFeedback(`STAGE 1 FACE: ${pct}% (NEED 78% • 0/${STAGE1_REQUIRED_STREAK})`);
+            }
           }
         } else if (loginStage === 'INDEX') {
-          const threshold = isManual ? 0.35 : 0.42;
-          const res = matchIndexFraming(sig, selectedProfile, threshold);
+          const res = matchHandWithFaceBlock(fp, selectedProfile, STAGE2_MIN_CONFIDENCE);
+          const pct = Math.round((res.confidence || 0) * 100);
           setMatchConfidence(res.confidence || 0);
 
-          if (res.matched) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-            const eventType =
-              eyewearState === 'WITH_GLASSES' ? 'LOGIN_WITH_GLASSES' : 'LOGIN_BARE_FACE';
+          if (res.faceOnlyBlocked) {
+            handMatchStreakRef.current = 0;
+            setStage2HandDetected(false);
+            setAccessDeniedAlert(true);
+            setLoginFeedback('STAGE 2/2 LOCKED — RAISE ENROLLED HAND SIGN (FACE ALONE BLOCKED)');
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
             onLogSecurityEvent({
-              type: eventType,
+              type: 'LOGIN_FAILED',
               userName: selectedProfile.name,
-              detail: `${verifiedEyewearBadge || 'FACE OK'} + ${res.hand.toUpperCase()} INDEX (${Math.round(res.confidence * 100)}%)`,
+              detail: 'Stage 2 face-only unlock blocked',
             });
-            onLoginSuccess(selectedProfile, eyewearState);
+          } else if (res.matched) {
+            handMatchStreakRef.current += 1;
+            setAccessDeniedAlert(false);
+            setStage2HandDetected(true);
+
+            if (handMatchStreakRef.current >= STAGE2_REQUIRED_STREAK) {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+              const eventType =
+                eyewearState === 'WITH_GLASSES' ? 'LOGIN_WITH_GLASSES' : 'LOGIN_BARE_FACE';
+              onLogSecurityEvent({
+                type: eventType,
+                userName: selectedProfile.name,
+                detail: `${verifiedEyewearBadge || 'FACE OK'} + ${res.hand.toUpperCase()} HAND (${pct}%)`,
+              });
+              onLoginSuccess(selectedProfile, eyewearState);
+            } else {
+              Haptics.selectionAsync().catch(() => {});
+              setLoginFeedback(
+                `HAND SIGN LOCKING ${handMatchStreakRef.current}/${STAGE2_REQUIRED_STREAK} (${pct}%)`
+              );
+            }
           } else {
+            handMatchStreakRef.current = 0;
+            setAccessDeniedAlert(false);
+            setStage2HandDetected(pct >= 62);
             setLoginFeedback(
-              `STAGE 2 HAND: ${Math.round((res.confidence || 0) * 100)}% — HANDS-FREE SCANNING...`
+              `STAGE 2 HAND: ${pct}% (NEED 75% • 0/${STAGE2_REQUIRED_STREAK})`
             );
           }
         }
@@ -482,7 +545,7 @@ function BiometricGateway({
     ]
   );
 
-  // Hands-free auto verification (~1.2s per stage) ONLY on [LOGIN] when isCameraReady === true
+  // Strict 1000ms auto-scan interval on [LOGIN] tab (never on [CREATE ACCOUNT])
   useEffect(() => {
     if (verifyTimerRef.current) {
       clearInterval(verifyTimerRef.current);
@@ -499,20 +562,13 @@ function BiometricGateway({
       return;
     }
 
-    const firstShotTimer = setTimeout(() => {
-      if (!isCapturingRef.current) {
-        verifyLoginStage(false);
-      }
-    }, 450);
-
     verifyTimerRef.current = setInterval(() => {
       if (!isCapturingRef.current) {
         verifyLoginStage(false);
       }
-    }, AUTO_VERIFY_INTERVAL_MS);
+    }, AUTO_SCAN_INTERVAL_MS);
 
     return () => {
-      clearTimeout(firstShotTimer);
       if (verifyTimerRef.current) {
         clearInterval(verifyTimerRef.current);
         verifyTimerRef.current = null;
@@ -529,16 +585,21 @@ function BiometricGateway({
     ? 'CAMERA ACCESS REQUIRED'
     : !isCameraReady
     ? 'INITIALIZING CAMERA...'
+    : accessDeniedAlert
+    ? loginStage === 'FACE'
+      ? 'ACCESS DENIED // MISMATCH'
+      : 'STAGE 2 LOCKED // RAISE HAND'
     : tab === 'LOGIN'
     ? verifiedEyewearBadge ||
       (loginStage === 'FACE'
-        ? 'STAGE 1/2 // FACE MATCH'
-        : 'STAGE 2/2 // HAND SIGN MATCH')
+        ? `STAGE 1/2 // FACE (${faceMatchStreakRef.current}/3)`
+        : `STAGE 2/2 // HAND (${handMatchStreakRef.current}/2)`)
     : enrollStep === 1
     ? 'STEP 1 // FACE ENROLLMENT'
     : `STEP 2 // ${handChoice.toUpperCase()} INDEX SIGN`;
 
   const topInset = Platform.OS === 'android' ? RNStatusBar.currentHeight || 24 : 44;
+  const bracketColor = accessDeniedAlert ? '#E57373' : '#22d3ee';
 
   return (
     <View style={[styles.root, { paddingTop: topInset }]}>
@@ -592,9 +653,17 @@ function BiometricGateway({
       <View style={styles.visorWrap}>
         <View style={styles.visorShadow} pointerEvents="none" />
         <View
+          onLayout={(e) => {
+            setVisorRect({
+              w: e.nativeEvent.layout.width,
+              h: e.nativeEvent.layout.height,
+            });
+          }}
           style={[
             styles.visorShell,
-            (!isAccessEnabled || captureError) && { borderColor: COLORS.alert },
+            (!isAccessEnabled || captureError || accessDeniedAlert) && {
+              borderColor: COLORS.alert,
+            },
           ]}
         >
           {!isAccessEnabled ? (
@@ -603,7 +672,7 @@ function BiometricGateway({
                 [+] PRIVACY LOCK // CAMERA OFF
               </Text>
               <Text style={styles.permSub}>
-                Enable PHONE ACCESS above to power on biometric camera optics.
+                Enable PHONE ACCESS in Settings or below to power on camera optics.
               </Text>
               <TouchableOpacity
                 activeOpacity={0.82}
@@ -617,7 +686,7 @@ function BiometricGateway({
             <View style={styles.permCard}>
               <Text style={styles.permTitle}>[+] CAMERA ACCESS REQUIRED</Text>
               <Text style={styles.permSub}>
-                Grant camera access for face & index hand sign capture.
+                Grant camera access for face & index hand sign verification.
               </Text>
               <TouchableOpacity
                 activeOpacity={0.82}
@@ -638,21 +707,43 @@ function BiometricGateway({
             />
           )}
 
-          {/* Reticle Corners */}
-          <View pointerEvents="none" style={styles.reticleFrame}>
-            <View style={[styles.corner, styles.cornerTL]} />
-            <View style={[styles.corner, styles.cornerTR]} />
-            <View style={[styles.corner, styles.cornerBL]} />
-            <View style={[styles.corner, styles.cornerBR]} />
-          </View>
+          {/* Stage 1 & Stage 2 Cyan/Red Face Brackets */}
+          {isAccessEnabled && hasPermission && isCameraReady && (
+            <View pointerEvents="none" style={styles.reticleFrame}>
+              <View style={[styles.corner, styles.cornerTL, { borderColor: bracketColor }]} />
+              <View style={[styles.corner, styles.cornerTR, { borderColor: bracketColor }]} />
+              <View style={[styles.corner, styles.cornerBL, { borderColor: bracketColor }]} />
+              <View style={[styles.corner, styles.cornerBR, { borderColor: bracketColor }]} />
+            </View>
+          )}
+
+          {/* Stage 2 Classic 21-Point Teal/Orange Hand Skeleton when hand enters frame */}
+          {tab === 'LOGIN' &&
+            loginStage === 'INDEX' &&
+            stage2HandDetected &&
+            isAccessEnabled &&
+            hasPermission &&
+            isCameraReady && (
+              <HandSkeletonOverlay
+                width={visorRect.w}
+                height={visorRect.h}
+                handDetected={true}
+                showFaceBrackets={false}
+              />
+            )}
 
           <View pointerEvents="box-none" style={styles.visorOverlayTop}>
-            <View style={styles.visorBadgePill}>
+            <View
+              style={[
+                styles.visorBadgePill,
+                accessDeniedAlert && { borderColor: COLORS.alert },
+              ]}
+            >
               <View
                 style={[
                   styles.visorDot,
                   {
-                    backgroundColor: !isAccessEnabled
+                    backgroundColor: !isAccessEnabled || accessDeniedAlert
                       ? COLORS.alert
                       : isCameraReady
                       ? COLORS.accent
@@ -660,11 +751,19 @@ function BiometricGateway({
                   },
                 ]}
               />
-              <Text numberOfLines={1} style={styles.visorBadgeText}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.visorBadgeText,
+                  accessDeniedAlert && { color: COLORS.alert },
+                ]}
+              >
                 {visorBadge}
               </Text>
             </View>
+          </View>
 
+          {isAccessEnabled && hasPermission && (
             <TouchableOpacity
               activeOpacity={0.8}
               onPress={handleToggleFacing}
@@ -672,13 +771,24 @@ function BiometricGateway({
             >
               <Text style={styles.facingText}>[CAM: {facing.toUpperCase()}]</Text>
             </TouchableOpacity>
-          </View>
+          )}
 
           {tab === 'LOGIN' && selectedProfile && isAccessEnabled && hasPermission && (
-            <View pointerEvents="none" style={styles.confidencePill}>
-              <Text style={styles.confidenceText}>
+            <View
+              pointerEvents="none"
+              style={[
+                styles.confidencePill,
+                accessDeniedAlert && { borderColor: COLORS.alert },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.confidenceText,
+                  accessDeniedAlert && { color: COLORS.alert },
+                ]}
+              >
                 {isCameraReady
-                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • HANDS-FREE AUTO`
+                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • AUTO 1000ms`
                   : 'INITIALIZING CAMERA...'}
               </Text>
             </View>
@@ -686,7 +796,6 @@ function BiometricGateway({
         </View>
       </View>
 
-      {/* Visible Red Error Alert Banner whenever takePictureAsync or any operation throws */}
       {captureError && (
         <View style={styles.errorBanner}>
           <View style={styles.errorTextWrap}>
@@ -720,7 +829,7 @@ function BiometricGateway({
               </TouchableOpacity>
             </TacticalBlock>
           ) : (
-            <TacticalBlock padding={12}>
+            <TacticalBlock borderColor={accessDeniedAlert ? COLORS.alert : COLORS.border} padding={12}>
               <Text style={styles.sectionLabel}>ENROLLED REAL OPERATORS</Text>
               <View style={styles.operatorList}>
                 {users.map((u) => {
@@ -737,8 +846,8 @@ function BiometricGateway({
                           setSelectedUserId(u.id);
                           setLoginStage('FACE');
                           setVerifiedEyewearBadge(null);
-                          setMatchConfidence(0);
-                          setLoginFeedback('ALIGN FACE OR TAP [VERIFY NOW]');
+                          resetVerifyProgress();
+                          setLoginFeedback('STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 1000ms)');
                         }}
                         style={styles.operatorSelectArea}
                       >
@@ -773,17 +882,40 @@ function BiometricGateway({
                 })}
               </View>
 
-              <View style={styles.statusBox}>
-                <Text style={styles.statusMain}>
+              <View
+                style={[
+                  styles.statusBox,
+                  accessDeniedAlert && { borderColor: COLORS.alert, backgroundColor: '#251518' },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.statusMain,
+                    accessDeniedAlert && { color: COLORS.alert },
+                  ]}
+                >
                   {loginStage === 'FACE'
-                    ? 'STAGE 1/2 // FACE MATCH'
-                    : 'STAGE 2/2 // HAND SIGN MATCH'}
+                    ? `STAGE 1/2 // FACE VERIFICATION (>=78% • ${faceMatchStreakRef.current}/3)`
+                    : `STAGE 2/2 // HAND SIGN VERIFICATION (>=75% • ${handMatchStreakRef.current}/2)`}
                 </Text>
-                <Text style={styles.statusSub}>{loginFeedback}</Text>
+                <Text
+                  style={[
+                    styles.statusSub,
+                    accessDeniedAlert && { color: COLORS.alert, fontWeight: '800' },
+                  ]}
+                >
+                  {loginFeedback}
+                </Text>
                 <View style={{ marginTop: 6 }}>
                   <SegmentedBar
                     progress={matchConfidence}
-                    color={loginStage === 'FACE' ? COLORS.accent : COLORS.amber}
+                    color={
+                      accessDeniedAlert
+                        ? COLORS.alert
+                        : loginStage === 'FACE'
+                        ? COLORS.accent
+                        : COLORS.amber
+                    }
                     label={`${Math.round(matchConfidence * 100)}%`}
                   />
                 </View>
@@ -803,8 +935,8 @@ function BiometricGateway({
                   {!isCameraReady
                     ? 'INITIALIZING CAMERA...'
                     : isCapturing
-                    ? 'VERIFYING...'
-                    : `[VERIFY NOW] (${loginStage === 'FACE' ? 'STAGE 1/2' : 'STAGE 2/2'})`}
+                    ? 'SCANNING...'
+                    : `[SCAN NOW] (${loginStage === 'FACE' ? 'STAGE 1/2' : 'STAGE 2/2'})`}
                 </Text>
               </TouchableOpacity>
             </TacticalBlock>
@@ -872,10 +1004,10 @@ function BiometricGateway({
                     <Image source={{ uri: bareFaceUri }} style={styles.previewThumbLg} />
                     <View style={styles.previewMetaCol}>
                       <Text style={styles.previewTitle}>
-                        BARE FACE (REQ) ({faceBareSig?.hash || 'OK'})
+                        BARE FACE ({faceBareSig?.centerFaceHash || 'OK'})
                       </Text>
                       <Text style={styles.previewSub}>
-                        Captured cleanly. Retake or confirm to proceed to Step 2.
+                        EYE:{faceBareSig?.eyeBandContrast?.toFixed(2)} | SKIN:{faceBareSig?.skinRatio?.toFixed(2)}
                       </Text>
                       <View style={styles.previewBtnRow}>
                         <TouchableOpacity
@@ -891,7 +1023,7 @@ function BiometricGateway({
                           activeOpacity={0.82}
                           onPress={() => {
                             if (!nameInput.trim()) {
-                              setCaptureError('Please enter your Operator Name before continuing.');
+                              setCaptureError('Please enter Operator Name first');
                               return;
                             }
                             Haptics.selectionAsync().catch(() => {});
@@ -907,7 +1039,6 @@ function BiometricGateway({
                   </View>
                 )}
 
-                {/* Optional Glasses Face Template */}
                 <View style={styles.optRow}>
                   {faceGlassesUri ? (
                     <Image source={{ uri: faceGlassesUri }} style={styles.optThumb} />
@@ -926,7 +1057,7 @@ function BiometricGateway({
                       {!isCameraReady
                         ? 'INITIALIZING CAMERA...'
                         : faceGlassesUri
-                        ? `RETAKE GLASSES (${faceGlassesSig?.hash || 'OK'})`
+                        ? `RETAKE GLASSES (${faceGlassesSig?.centerFaceHash || 'OK'})`
                         : 'CAPTURE GLASSES (OPT)'}
                     </Text>
                   </TouchableOpacity>
@@ -934,7 +1065,6 @@ function BiometricGateway({
               </View>
             ) : (
               <View style={styles.stepBody}>
-                {/* L / R Index Hand Selector */}
                 <View style={styles.handToggleRow}>
                   {['Left', 'Right'].map((side) => {
                     const selected = handChoice === side;
@@ -991,10 +1121,10 @@ function BiometricGateway({
                     <Image source={{ uri: activeHandUri }} style={styles.previewThumbLg} />
                     <View style={styles.previewMetaCol}>
                       <Text style={styles.previewTitle}>
-                        {handChoice.toUpperCase()} INDEX CAPTURED
+                        {handChoice.toUpperCase()} ({(handChoice === 'Left' ? leftIndexSig : rightIndexSig)?.handEdgeSignature || 'OK'})
                       </Text>
                       <Text style={styles.previewSub}>
-                        Ready to save operator account and sync to PC vault.
+                        Multi-zone edge signature ready. Save to vault.
                       </Text>
                       <View style={styles.previewBtnRow}>
                         <TouchableOpacity
@@ -1060,6 +1190,13 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 8,
   },
+  headerTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
   headerGearBtn: {
     width: 28,
     height: 26,
@@ -1069,13 +1206,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  headerTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontFamily: 'monospace',
-    fontWeight: '900',
-    letterSpacing: 0.8,
   },
   tabBar: {
     width: '94%',
@@ -1166,18 +1296,18 @@ const styles = StyleSheet.create({
   },
   reticleFrame: {
     ...StyleSheet.absoluteFillObject,
-    margin: 24,
+    margin: 26,
   },
   corner: {
     position: 'absolute',
     width: 18,
     height: 18,
-    borderColor: COLORS.accent,
+    borderColor: '#22d3ee',
   },
-  cornerTL: { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 },
-  cornerTR: { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 },
-  cornerBL: { bottom: 0, left: 0, borderBottomWidth: 2, borderLeftWidth: 2 },
-  cornerBR: { bottom: 0, right: 0, borderBottomWidth: 2, borderRightWidth: 2 },
+  cornerTL: { top: 0, left: 0, borderTopWidth: 2.5, borderLeftWidth: 2.5 },
+  cornerTR: { top: 0, right: 0, borderTopWidth: 2.5, borderRightWidth: 2.5 },
+  cornerBL: { bottom: 0, left: 0, borderBottomWidth: 2.5, borderLeftWidth: 2.5 },
+  cornerBR: { bottom: 0, right: 0, borderBottomWidth: 2.5, borderRightWidth: 2.5 },
   visorOverlayTop: {
     position: 'absolute',
     top: 8,
@@ -1185,8 +1315,6 @@ const styles = StyleSheet.create({
     right: 8,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
   },
   visorBadgePill: {
     flexDirection: 'row',
@@ -1198,7 +1326,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    maxWidth: '64%',
+    maxWidth: '72%',
   },
   visorDot: {
     width: 7,
@@ -1212,6 +1340,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   facingPill: {
+    position: 'absolute',
+    bottom: 8,
+    right: 8,
     backgroundColor: 'rgba(28, 32, 41, 0.92)',
     borderWidth: 1.5,
     borderColor: COLORS.amber,
@@ -1396,7 +1527,7 @@ const styles = StyleSheet.create({
   },
   statusMain: {
     color: COLORS.amber,
-    fontSize: 10.5,
+    fontSize: 10,
     fontFamily: 'monospace',
     fontWeight: '900',
   },
