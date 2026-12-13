@@ -481,23 +481,6 @@ export default function App() {
 
   const topInset = Platform.OS === 'android' ? RNStatusBar.currentHeight || 24 : 44;
 
-  if (!activeUser) {
-    return (
-      <View style={styles.root}>
-        <StatusBar style="light" backgroundColor={COLORS.bg} />
-        <BiometricGateway
-          users={users}
-          initialTab={gatewayTab}
-          hasCameraPermission={hasCameraPermission}
-          onRequestCameraPermission={requestBothPermissions}
-          onCreateAccount={handleCreateAccount}
-          onLoginSuccess={handleLoginSuccess}
-          onLogSecurityEvent={logSecurityEvent}
-        />
-      </View>
-    );
-  }
-
   const visorStatusBadge = currentModeLocked
     ? '[AUTHORITY LOCKED BY PC ADMIN]'
     : activeMode.id === 'GUARD'
@@ -516,98 +499,136 @@ export default function App() {
     <View style={styles.root}>
       <StatusBar style="light" backgroundColor={COLORS.bg} />
 
-      <BlurTargetView
-        ref={blurTargetRef}
-        style={[styles.hudStage, { paddingTop: topInset }]}
-      >
-        <TopBridgeBar
-          activeUser={activeUser}
-          eyewearTag={eyewearTag}
-          onOpenAdmin={() => setAdminOpen(true)}
-          onLogout={handleLogout}
-          address={bridge.address}
-          onChangeAddress={bridge.setAddress}
-          bridgeStatus={bridge.status}
-          latencyMs={bridge.latencyMs}
-          onToggleConnect={bridge.toggleConnection}
-          activeMode={activeMode}
-          frameTick={privacy.frameTick}
-          isShieldActive={privacy.isShieldActive}
-        />
-
-        <SoundRadarBanner
-          visible={soundRadar.knockAlertActive}
-          source={soundRadar.lastTriggerSource}
-        />
-
-        <SpatialVisor
-          mode={activeMode.id}
-          fps={activeMode.fps}
-          authActive={false}
-          authHighlightIndex={false}
-          voiceEnabled={voiceEnabled}
-          sensitivity={sensitivity}
+      {!activeUser ? (
+        <BiometricGateway
+          users={users}
+          initialTab={gatewayTab}
           hasCameraPermission={hasCameraPermission}
-          isShieldActive={privacy.isShieldActive || currentModeLocked}
-          authorityLocked={currentModeLocked}
-          statusBadgeText={visorStatusBadge}
-          onVisorMessage={handleVisorMessage}
-          onSendAction={bridge.sendAction}
-        >
-          <DeskDoubleTapWave triggerId={deskTap.waveTriggerId} />
-        </SpatialVisor>
-
-        <ModeSegmentBar activeMode={activeMode} onSelectMode={setActiveMode} />
-
-        <ModeActionDeck
-          activeMode={activeMode}
-          activeUser={activeUser}
-          onSendAction={bridge.sendAction}
-          simIndex={privacy.simIndex}
-          onCyclePeekAway={privacy.cyclePeekAwaySimulation}
-          radarEnabled={soundRadar.radarEnabled}
-          dbLevel={soundRadar.dbLevel}
-          normalizedLevel={soundRadar.normalizedLevel}
-          onToggleRadar={soundRadar.toggleRadar}
-          onTestKnock={soundRadar.triggerTestKnock}
-          sensitivity={sensitivity}
-          onSelectSensitivity={handleSelectSensitivity}
-          airCursor={airCursor}
-          lastGestureLabel={lastGestureLabel}
-          gazeFacingLaptop={privacy.gazeFacingLaptop}
-          onToggleGaze={() => privacy.setGazeFacingLaptop((v) => !v)}
-          voiceEnabled={voiceEnabled}
-          voiceAvailable={voiceAvailable}
-          voiceActive={voiceActive}
-          lastHeardPhrase={lastHeardPhrase}
-          lastTriggeredCmd={lastTriggeredCmd}
-          onToggleVoice={() => setVoiceEnabled((v) => !v)}
-          onManualVoiceCommand={executeVoiceCommand}
-          zDelta={deskTap.zDelta}
-          tapState={deskTap.tapState}
-          onTestDoubleTap={deskTap.simulateDoubleTap}
-          lastPayload={bridge.lastPayload}
+          onRequestCameraPermission={requestBothPermissions}
+          onCreateAccount={handleCreateAccount}
+          onLoginSuccess={handleLoginSuccess}
+          onLogSecurityEvent={logSecurityEvent}
         />
-      </BlurTargetView>
+      ) : (
+        <>
+          <BlurTargetView
+            ref={blurTargetRef}
+            style={[styles.hudStage, { paddingTop: topInset }]}
+          >
+            <TopBridgeBar
+              activeUser={activeUser}
+              eyewearTag={eyewearTag}
+              onOpenAdmin={() => setAdminOpen(true)}
+              onLogout={handleLogout}
+              address={bridge.address}
+              onChangeAddress={bridge.setAddress}
+              bridgeStatus={bridge.status}
+              latencyMs={bridge.latencyMs}
+              onToggleConnect={bridge.toggleConnection}
+              activeMode={activeMode}
+              frameTick={privacy.frameTick}
+              isShieldActive={privacy.isShieldActive}
+            />
 
-      <PrivacyShutterOverlay
-        visible={privacy.isShieldActive}
-        reason={privacy.breachReason}
-        blurTargetRef={blurTargetRef}
-        onClear={privacy.clearBreach}
-      />
+            <SoundRadarBanner
+              visible={soundRadar.knockAlertActive}
+              source={soundRadar.lastTriggerSource}
+            />
 
-      <AdminDashboardModal
-        visible={adminOpen}
-        onClose={() => setAdminOpen(false)}
-        users={users}
-        activeUser={activeUser}
-        securityLogs={securityLogs}
-        bridgeStatus={bridge.status}
-        onDeleteUser={handleDeleteUser}
-        onClearLogs={handleClearLogs}
-        onEnrollNewUser={handleEnrollFromAdmin}
-        onSyncAllToPc={handleSyncAllToPc}
+            <SpatialVisor
+              mode={activeMode.id}
+              fps={activeMode.fps}
+              authActive={false}
+              authHighlightIndex={false}
+              voiceEnabled={voiceEnabled}
+              sensitivity={sensitivity}
+              hasCameraPermission={hasCameraPermission}
+              isShieldActive={privacy.isShieldActive || currentModeLocked}
+              authorityLocked={currentModeLocked}
+              statusBadgeText={visorStatusBadge}
+              onVisorMessage={handleVisorMessage}
+              onSendAction={bridge.sendAction}
+            >
+              <DeskDoubleTapWave triggerId={deskTap.waveTriggerId} />
+            </SpatialVisor>
+
+            <ModeSegmentBar activeMode={activeMode} onSelectMode={setActiveMode} />
+
+            <ModeActionDeck
+              activeMode={activeMode}
+              activeUser={activeUser}
+              onSendAction={bridge.sendAction}
+              simIndex={privacy.simIndex}
+              onCyclePeekAway={privacy.cyclePeekAwaySimulation}
+              radarEnabled={soundRadar.radarEnabled}
+              dbLevel={soundRadar.dbLevel}
+              normalizedLevel={soundRadar.normalizedLevel}
+              onToggleRadar={soundRadar.toggleRadar}
+              onTestKnock={soundRadar.triggerTestKnock}
+              sensitivity={sensitivity}
+              onSelectSensitivity={handleSelectSensitivity}
+              airCursor={airCursor}
+              lastGestureLabel={lastGestureLabel}
+              gazeFacingLaptop={privacy.gazeFacingLaptop}
+              onToggleGaze={() => privacy.setGazeFacingLaptop((v) => !v)}
+              voiceEnabled={voiceEnabled}
+              voiceAvailable={voiceAvailable}
+              voiceActive={voiceActive}
+              lastHeardPhrase={lastHeardPhrase}
+              lastTriggeredCmd={lastTriggeredCmd}
+              onToggleVoice={() => setVoiceEnabled((v) => !v)}
+              onManualVoiceCommand={executeVoiceCommand}
+              zDelta={deskTap.zDelta}
+              tapState={deskTap.tapState}
+              onTestDoubleTap={deskTap.simulateDoubleTap}
+              lastPayload={bridge.lastPayload}
+            />
+          </BlurTargetView>
+
+          <PrivacyShutterOverlay
+            visible={privacy.isShieldActive}
+            reason={privacy.breachReason}
+            blurTargetRef={blurTargetRef}
+            onClear={privacy.clearBreach}
+          />
+
+          <AdminDashboardModal
+            visible={adminOpen}
+            onClose={() => setAdminOpen(false)}
+            users={users}
+            activeUser={activeUser}
+            securityLogs={securityLogs}
+            bridgeStatus={bridge.status}
+            onDeleteUser={handleDeleteUser}
+            onClearLogs={handleClearLogs}
+            onEnrollNewUser={handleEnrollFromAdmin}
+            onSyncAllToPc={handleSyncAllToPc}
+          />
+        </>
+      )}
+
+      {/* Acknowledged Alert Toast from Eclipse Radial ALERT Sector */}
+      {ackAlertCard && (
+        <View style={[styles.ackCard, { top: topInset + 10 }]}>
+          <View style={styles.ackHead}>
+            <Text style={styles.ackTitle}>{ackAlertCard.title}</Text>
+            <TouchableOpacity onPress={() => setAckAlertCard(null)}>
+              <Text style={styles.ackDismiss}>[OK]</Text>
+            </TouchableOpacity>
+          </View>
+          <Text numberOfLines={2} style={styles.ackBody}>
+            {ackAlertCard.body}
+          </Text>
+        </View>
+      )}
+
+      {/* Root-Level Eclipse Floating Bubble + Omniverse Radial Ring */}
+      <EclipseFloatingOrb
+        hasAlert={Boolean(eclipseAlert)}
+        alertId={eclipseAlert?.id || null}
+        onSelectMouse={handleOrbSelectMouse}
+        onSelectProfile={handleOrbSelectProfile}
+        onSelectAlert={handleOrbSelectAlert}
       />
     </View>
   );
@@ -623,5 +644,43 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
     justifyContent: 'space-between',
     paddingBottom: 36,
+  },
+  ackCard: {
+    position: 'absolute',
+    left: '6%',
+    right: '6%',
+    zIndex: 85,
+    backgroundColor: COLORS.block,
+    borderWidth: 2,
+    borderColor: '#FF6D00',
+    borderRadius: 8,
+    padding: 12,
+    gap: 4,
+    shadowColor: COLORS.shadow,
+    shadowOffset: { width: 4, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+  },
+  ackHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  ackTitle: {
+    color: '#FF6D00',
+    fontSize: 11,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  ackDismiss: {
+    color: COLORS.accent,
+    fontSize: 10,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  ackBody: {
+    color: COLORS.textPrimary,
+    fontSize: 10.5,
+    fontFamily: 'monospace',
   },
 });
