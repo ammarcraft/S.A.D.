@@ -12,17 +12,14 @@
     },
     "android": {
       "permissions": [
-        "CAMERA",
-        "RECORD_AUDIO",
-        "VIBRATE",
-        "READ_PHONE_STATE",
-        "READ_CALL_LOG",
-        "READ_CONTACTS",
-        "BIND_NOTIFICATION_LISTENER_SERVICE",
-        "SYSTEM_ALERT_WINDOW",
-        "FOREGROUND_SERVICE",
+        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.VIBRATE",
+        "android.permission.READ_PHONE_STATE",
+        "android.permission.READ_CALL_LOG",
+        "android.permission.READ_CONTACTS",
+        "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ],
