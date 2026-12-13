@@ -34,7 +34,9 @@ BIO_DIR = os.path.join(BASE_DIR, "sad_biometrics")
 os.makedirs(BIO_DIR, exist_ok=True)
 
 smooth_x, smooth_y = SCREEN_W / 2, SCREEN_H / 2
-cursor_sensitivity = 0.65
+last_raw_x, last_raw_y = 0.5, 0.5
+last_cursor_ts = 0.0
+cursor_sensitivity = 0.70
 is_dragging = False
 CONNECTED_CLIENTS = set()
 
@@ -281,7 +283,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     100% { opacity: 1; transform: translateX(0) scale(1); }
   }
 
-  /* CALL DETAIL MODAL (GOOGLE PHOTOS DATE COMPARTMENTS + WHATSAPP BUBBLES) */
+  /* CALL DETAIL MODAL */
   .modal-backdrop {
     position: fixed; inset: 0; background: rgba(10, 12, 16, 0.84); z-index: 9000;
     display: none; align-items: center; justify-content: center; padding: 20px;
@@ -363,14 +365,14 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <div class="block col-4">
       <div class="block-header">
         <span>[02 // AIR MOUSE & SENSITIVITY]</span>
-        <span id="sensLabel">0.65x</span>
+        <span id="sensLabel">0.70x</span>
       </div>
       <div class="radar-box">
         <div id="cursorDot" class="cursor-dot" style="left:50%; top:50%;"></div>
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
         <span class="kpi-sub" id="coordText">X: 50% | Y: 50%</span>
-        <label class="kpi-sub">SPEED: <input id="sensSlider" type="range" min="0.25" max="1.50" step="0.05" value="0.65" oninput="updateSensitivity(this.value)" /></label>
+        <label class="kpi-sub">SPEED: <input id="sensSlider" type="range" min="0.25" max="1.60" step="0.05" value="0.70" oninput="updateSensitivity(this.value)" /></label>
       </div>
     </div>
 
@@ -469,10 +471,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- ANIMATED LIVE NOTIFICATION POPUP -->
+  <!-- ANIMATED LIVE POPUP TOAST -->
   <div id="notiToast" class="noti-toast">
     <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:bold; color:var(--amber); margin-bottom:4px;">
-      <span id="toastApp">WHATSAPP // LIVE CAPTURE</span>
+      <span id="toastApp">LIVE ALERT</span>
       <span id="toastTime">NOW</span>
     </div>
     <div id="toastSender" style="font-size:13px; font-weight:bold; color:var(--teal); margin-bottom:3px;">Sender</div>
@@ -489,7 +491,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   let activeOtps = [];
   let toastTimer = null;
 
-  // Immediately hydrate stored calls, notifications & active OTPs on page open
   fetch("/api/comms").then(r => r.json()).then(state => {
     callsData = state.calls || {};
     notisData = state.notis || { whatsapp: {}, gmail: {}, messages: {} };
@@ -523,13 +524,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   function showNotiPopup(app, sender, summary) {
     const t = document.getElementById("notiToast");
-    document.getElementById("toastApp").textContent = app.toUpperCase() + " // INSTANT CAPTURE";
+    document.getElementById("toastApp").textContent = app.toUpperCase() + " // LIVE CAPTURE";
     document.getElementById("toastTime").textContent = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
     document.getElementById("toastSender").textContent = sender;
     document.getElementById("toastSummary").textContent = summary;
     t.style.display = "block";
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.style.display = "none"; }, 4200);
+    toastTimer = setTimeout(() => { t.style.display = "none"; }, 4500);
   }
 
   function renderCallsGrid() {
@@ -701,6 +702,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         item.className = "gaze-item";
         item.innerHTML = `<strong>[${msg.ts}] ${msg.title}</strong><br/>${msg.body}`;
         feed.prepend(item);
+        showNotiPopup("SOUND RADAR", msg.title, msg.body);
       }
       if (msg.type === "COMMS_STATE") {
         callsData = msg.calls || {};
@@ -925,11 +927,36 @@ async def ingest_notification(app: str, sender: str, email_or_id: str, title: st
     await push_comms_state(popup={"app": bucket_name, "sender": comp_title, "summary": summary})
     await emit_log("NOTI_SUMMARY", f"[{bucket_name.upper()}] {comp_title}: {summary[:38]}", "PASS")
 
+async def continuous_edge_glide_loop():
+    global smooth_x, smooth_y
+    while True:
+        await asyncio.sleep(0.03)
+        if time.time() - last_cursor_ts > 0.65:
+            continue
+        edge_vx = 0.0
+        edge_vy = 0.0
+        if last_raw_x < 0.24:
+            edge_vx = -((0.24 - last_raw_x) / 0.24)
+        elif last_raw_x > 0.76:
+            edge_vx = ((last_raw_x - 0.76) / 0.24)
+
+        if last_raw_y < 0.24:
+            edge_vy = -((0.24 - last_raw_y) / 0.24)
+        elif last_raw_y > 0.76:
+            edge_vy = ((last_raw_y - 0.76) / 0.24)
+
+        if edge_vx != 0.0 or edge_vy != 0.0:
+            smooth_x = max(0.0, min(float(SCREEN_W - 1), smooth_x + edge_vx * 24.0 * cursor_sensitivity))
+            smooth_y = max(0.0, min(float(SCREEN_H - 1), smooth_y + edge_vy * 24.0 * cursor_sensitivity))
+            px, py = int(smooth_x), int(smooth_y)
+            mouse.position = (px, py)
+            await broadcast({"type": "CURSOR_PREVIEW", "nx": smooth_x / SCREEN_W, "ny": smooth_y / SCREEN_H, "px": px, "py": py})
+
 async def run_backend_self_tests():
     users = load_users()
     tests = [
         ("DISPLAY_BOUNDS", f"{SCREEN_W}x{SCREEN_H} primary monitor active", SCREEN_W > 0),
-        ("MOUSE_HOOK", "OS cursor + corner drift controller active", mouse.position is not None),
+        ("MOUSE_HOOK", "OS cursor + continuous corner glide active", mouse.position is not None),
         ("KEYBOARD_HOOK", "Virtual HID tab/media injector ready", keyboard is not None),
         ("BIOMETRIC_VAULT", f"{len(users)} operator(s) in sad_biometrics/", os.path.isdir(BIO_DIR)),
         ("COMMS_STORAGE", "Persistent JSON vaults (Calls/Notis/OTP) ready", os.path.isdir(BASE_DIR)),
@@ -949,7 +976,7 @@ async def run_backend_self_tests():
     })
 
 async def handle_client(websocket):
-    global smooth_x, smooth_y, is_dragging, cursor_sensitivity
+    global smooth_x, smooth_y, last_raw_x, last_raw_y, last_cursor_ts, is_dragging, cursor_sensitivity
     CONNECTED_CLIENTS.add(websocket)
     peer = websocket.remote_address
     await emit_log("BRIDGE_LINK", f"Node connected from {peer[0]}", "PASS")
@@ -1054,34 +1081,26 @@ async def handle_client(websocket):
                 await broadcast({"type": "USERS_LIST", "users": users})
 
             elif action == "SET_SENSITIVITY":
-                cursor_sensitivity = max(0.20, min(1.80, float(data.get("value", 0.65))))
+                cursor_sensitivity = max(0.20, min(1.80, float(data.get("value", 0.70))))
                 await broadcast({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity})
 
             elif action == "CURSOR":
                 raw_x = max(0.0, min(1.0, float(data.get("x", 0.5))))
                 raw_y = max(0.0, min(1.0, float(data.get("y", 0.5))))
+                last_raw_x = raw_x
+                last_raw_y = raw_y
+                last_cursor_ts = time.time()
 
-                gain = cursor_sensitivity * 1.45
+                gain = cursor_sensitivity * 1.55
                 nx = max(0.0, min(1.0, 0.5 + (raw_x - 0.5) * gain))
                 ny = max(0.0, min(1.0, 0.5 + (raw_y - 0.5) * gain))
                 target_x = nx * SCREEN_W
                 target_y = ny * SCREEN_H
 
-                edge_vx = 0.0
-                edge_vy = 0.0
-                if raw_x < 0.16:
-                    edge_vx = -((0.16 - raw_x) / 0.16)
-                elif raw_x > 0.84:
-                    edge_vx = ((raw_x - 0.84) / 0.16)
-                if raw_y < 0.16:
-                    edge_vy = -((0.16 - raw_y) / 0.16)
-                elif raw_y > 0.84:
-                    edge_vy = ((raw_y - 0.84) / 0.16)
-
                 dist = ((target_x - smooth_x) ** 2 + (target_y - smooth_y) ** 2) ** 0.5
-                alpha = 0.34 if dist > 140 else (0.20 if dist > 35 else 0.11)
-                smooth_x = alpha * target_x + (1 - alpha) * smooth_x + (edge_vx * 26.0 * cursor_sensitivity)
-                smooth_y = alpha * target_y + (1 - alpha) * smooth_y + (edge_vy * 26.0 * cursor_sensitivity)
+                alpha = 0.36 if dist > 140 else (0.22 if dist > 35 else 0.12)
+                smooth_x = alpha * target_x + (1 - alpha) * smooth_x
+                smooth_y = alpha * target_y + (1 - alpha) * smooth_y
 
                 smooth_x = max(0.0, min(float(SCREEN_W - 1), smooth_x))
                 smooth_y = max(0.0, min(float(SCREEN_H - 1), smooth_y))
@@ -1164,9 +1183,10 @@ async def handle_client(websocket):
 
 async def main():
     threading.Thread(target=start_http_server, daemon=True).start()
+    asyncio.create_task(continuous_edge_glide_loop())
     print("====================================================")
     print(" S.A.D. PC Command & Admin : http://localhost:8080")
-    print(" Real-Only Persistent Calls + Notis + OTP Vault")
+    print(" Continuous Edge-Glide + Knock Popup + Comms ACTIVE")
     print("====================================================")
     async with websockets.serve(handle_client, "0.0.0.0", 8765):
         await asyncio.Future()
