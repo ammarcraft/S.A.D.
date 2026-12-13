@@ -17,7 +17,9 @@ import { useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { AVATAR_PRESETS, COLORS } from '../constants/theme';
 import SpatialVisor from './SpatialVisor';
+import PrivacyControlCard from './PrivacyControlCard';
 import { SegmentedBar, TacticalBlock } from './TacticalBlock';
+import { usePrivacy } from '../context/PrivacyContext';
 import {
   buildFaceTemplate,
   buildIndexTemplate,
@@ -39,6 +41,7 @@ export default function BiometricGateway({
   onLoginSuccess,
   onLogSecurityEvent,
 }) {
+  const { isAccessEnabled } = usePrivacy();
   const [permission, requestPermission] = useCameraPermissions();
   const hasPermission = permission?.granted === true;
 
@@ -82,20 +85,27 @@ export default function BiometricGateway({
   const enrollLockRef = useRef(false);
 
   useEffect(() => {
-    if (permission && !permission.granted && permission.canAskAgain && !autoRequestedRef.current) {
+    if (
+      isAccessEnabled &&
+      permission &&
+      !permission.granted &&
+      permission.canAskAgain &&
+      !autoRequestedRef.current
+    ) {
       autoRequestedRef.current = true;
       requestPermission().catch(() => {});
     }
-  }, [permission, requestPermission]);
+  }, [isAccessEnabled, permission, requestPermission]);
 
   useEffect(() => {
+    if (!isAccessEnabled) return;
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         requestPermission().catch(() => {});
       }
     });
     return () => sub.remove();
-  }, [requestPermission]);
+  }, [isAccessEnabled, requestPermission]);
 
   const handleEnableCameraAccess = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -422,6 +432,8 @@ export default function BiometricGateway({
         <Text style={styles.headerTitle}>[+] S.A.D. // BIOMETRIC GATEWAY</Text>
         <Text style={styles.headerSub}>DUAL-STATE EYEWEAR + L/R INDEX + PHOTO VAULT</Text>
       </View>
+
+      <PrivacyControlCard compact style={{ width: '94%', alignSelf: 'center', marginBottom: 6 }} />
 
       <View style={styles.tabBar}>
         <TouchableOpacity

@@ -22,6 +22,7 @@ import { WebView } from 'react-native-webview';
 import * as Haptics from 'expo-haptics';
 import { COLORS } from '../constants/theme';
 import { VISOR_HTML } from '../utils/visorHtml';
+import { usePrivacy } from '../context/PrivacyContext';
 
 /**
  * Hacktoberfest-style Modular Bento "Spatial Tactical Visor".
@@ -50,6 +51,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   },
   ref
 ) {
+  const { isAccessEnabled, setAccessEnabled } = usePrivacy();
   const [permission, requestPermission] = useCameraPermissions();
   const hasPermission = permission?.granted === true;
 
@@ -78,27 +80,35 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const onSendActionRef = useRef(onSendAction);
   onSendActionRef.current = onSendAction;
 
-  // Automatically request camera permission on mount and refresh when AppState returns to 'active'
+  // Automatically request camera permission ONLY when Phone Access is ON
   useEffect(() => {
-    if (permission && !permission.granted && permission.canAskAgain && !autoRequestedRef.current) {
+    if (
+      isAccessEnabled &&
+      permission &&
+      !permission.granted &&
+      permission.canAskAgain &&
+      !autoRequestedRef.current
+    ) {
       autoRequestedRef.current = true;
       requestPermission().catch(() => {});
     }
-  }, [permission, requestPermission]);
+  }, [isAccessEnabled, permission, requestPermission]);
 
   useEffect(() => {
+    if (!isAccessEnabled) return;
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         requestPermission().catch(() => {});
       }
     });
     return () => sub.remove();
-  }, [requestPermission]);
+  }, [isAccessEnabled, requestPermission]);
 
   // Safety timeout: if WebView getUserMedia does not report CAMERA_READY in 2.4s, mount native CameraView
   useEffect(() => {
-    if (!hasPermission) {
+    if (!hasPermission || !isAccessEnabled) {
       setWebCamLive(false);
+      setWebReady(false);
       setUseNativeFallback(false);
       return;
     }
@@ -109,7 +119,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
       }
     }, 2400);
     return () => clearTimeout(timer);
-  }, [hasPermission, webCamLive, useNativeFallback]);
+  }, [hasPermission, isAccessEnabled, webCamLive, useNativeFallback]);
 
   const handleEnableCamera = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -224,8 +234,10 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const touchFallbackResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => mode === 'PC_MOUSE' && !authActive && !authorityLocked,
-        onMoveShouldSetPanResponder: () => mode === 'PC_MOUSE' && !authActive && !authorityLocked,
+        onStartShouldSetPanResponder: () =>
+          isAccessEnabled && mode === 'PC_MOUSE' && !authActive && !authorityLocked,
+        onMoveShouldSetPanResponder: () =>
+          isAccessEnabled && mode === 'PC_MOUSE' && !authActive && !authorityLocked,
         onPanResponderGrant: (evt) => {
           const { locationX, locationY } = evt.nativeEvent;
           touchStartRef.current = { time: Date.now(), x: locationX, y: locationY };
@@ -287,10 +299,26 @@ const SpatialVisor = forwardRef(function SpatialVisor(
         }}
         style={[
           styles.visorShell,
-          isShieldActive && styles.visorShellAlert,
+          (isShieldActive || !isAccessEnabled) && styles.visorShellAlert,
         ]}
       >
-        {!hasPermission ? (
+        {!isAccessEnabled ? (
+          <View style={styles.permCard}>
+            <Text style={[styles.permTitle, { color: COLORS.alert }]}>
+              [+] PRIVACY LOCK // CAMERA PAUSED
+            </Text>
+            <Text style={styles.permSub}>
+              Phone Access is OFF. Camera optics, MediaPipe tracking, and voice listeners are completely shut off.
+            </Text>
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={() => setAccessEnabled(true)}
+              style={styles.enableCamBtn}
+            >
+              <Text style={styles.enableCamText}>[ENABLE PHONE ACCESS]</Text>
+            </TouchableOpacity>
+          </View>
+        ) : !hasPermission ? (
           <View style={styles.permCard}>
             <Text style={styles.permTitle}>[+] CAMERA ACCESS REQUIRED</Text>
             <Text style={styles.permSub}>
@@ -346,7 +374,11 @@ const SpatialVisor = forwardRef(function SpatialVisor(
         )}
 
         {/* Low-Light Touch-Drag Cursor Fallback Layer */}
-        {hasPermission && mode === 'PC_MOUSE' && !authActive && !authorityLocked && (
+        {isAccessEnabled &&
+          hasPermission &&
+          mode === 'PC_MOUSE' &&
+          !authActive &&
+          !authorityLocked && (
           <View style={StyleSheet.absoluteFill} {...touchFallbackResponder.panHandlers}>
             {touchCoords && (
               <Animated.View
