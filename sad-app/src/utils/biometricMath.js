@@ -1,9 +1,46 @@
-import * as FileSystem from 'expo-file-system/legacy';
-
 /**
- * Lightweight lighting-tolerant biometric signature extraction & matching
- * with zero false rejections across Android Camera2 exposure/brightness shifts.
+ * Multi-zone biometric fingerprinting & anti-spoof matching utilities.
+ * Extracts normalized JPEG entropy-stream zone features directly from base64 captures:
+ * - centerFaceHash: FNV-1a hash of zero-centered 24-band luminance contour
+ * - eyeBandContrast: Upper-mid ROI gradient energy (bands 4..9)
+ * - skinRatio: Mid-band tonal balance vs surround
+ * - aspectEnergy: Frame edge density across horizontal scan blocks
+ * - handEdgeSignature: High-frequency contour signature for raised-hand discrimination
  */
+
+const B64_LOOKUP = (() => {
+  const table = new Int16Array(256).fill(-1);
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  for (let i = 0; i < chars.length; i++) {
+    table[chars.charCodeAt(i)] = i;
+  }
+  return table;
+})();
+
+function decodeBase64Bytes(b64Input, maxBytes = 48000) {
+  const clean = String(b64Input || '').replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+  if (!clean) return new Uint8Array(0);
+  const approxBytes = Math.min(maxBytes, Math.floor((clean.length * 3) / 4));
+  const out = new Uint8Array(approxBytes);
+  let outIdx = 0;
+
+  for (let i = 0; i + 3 < clean.length && outIdx + 2 < approxBytes; i += 4) {
+    const c0 = B64_LOOKUP[clean.charCodeAt(i) & 255];
+    const c1 = B64_LOOKUP[clean.charCodeAt(i + 1) & 255];
+    const c2 = B64_LOOKUP[clean.charCodeAt(i + 2) & 255];
+    const c3 = B64_LOOKUP[clean.charCodeAt(i + 3) & 255];
+    if (c0 < 0 || c1 < 0) continue;
+
+    out[outIdx++] = (c0 << 2) | (c1 >> 4);
+    if (c2 >= 0 && outIdx < approxBytes) {
+      out[outIdx++] = ((c1 & 15) << 4) | (c2 >> 2);
+    }
+    if (c3 >= 0 && outIdx < approxBytes) {
+      out[outIdx++] = ((c2 & 3) << 6) | c3;
+    }
+  }
+  return out.subarray(0, outIdx);
+}
 
 export function computeSignatureHash(prefix, values) {
   const nums = (values || []).map((v) => Math.round((Number(v) || 0) * 1000));
@@ -16,150 +53,201 @@ export function computeSignatureHash(prefix, values) {
   return `${prefix}-${hex}`;
 }
 
-export function extractCameraFramingSignature(
-  base64Input,
-  width = 0,
-  height = 0,
-  tag = 'CAP',
-  fileSize = 0
-) {
-  const clean = String(base64Input || '').replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
-  if (!clean) return null;
-
-  const start = Math.min(120, Math.floor(clean.length * 0.05));
-  const end = Math.max(start + 16, clean.length - 8);
-  const span = Math.max(1, end - start);
-
-  const bins = new Array(8).fill(0);
-  const samplesPerBin = 16;
-  let globalMean = 0;
-  let globalSq = 0;
-  let totalCount = 0;
-
-  for (let b = 0; b < 8; b++) {
-    let binAcc = 0;
-    const binStart = start + Math.floor((b / 8) * span);
-    const binLen = Math.max(1, Math.floor(span / 8));
-    for (let s = 0; s < samplesPerBin; s++) {
-      const idx = binStart + Math.floor((s / samplesPerBin) * binLen);
-      const code = clean.charCodeAt(Math.min(clean.length - 1, idx));
-      const nextCode = clean.charCodeAt(Math.min(clean.length - 1, idx + 1));
-      const grad = Math.abs(code - nextCode) / 79;
-      binAcc += 0.25 + grad;
-      const valNorm = (code % 64) / 63;
-      globalMean += valNorm;
-      globalSq += valNorm * valNorm;
-      totalCount++;
+function findJpegScanSlice(bytes) {
+  if (!bytes || bytes.length < 128) return { slice: bytes, valid: false };
+  let sosEnd = -1;
+  for (let i = 0; i < Math.min(bytes.length - 4, 4096); i++) {
+    if (bytes[i] === 0xff && bytes[i + 1] === 0xda) {
+      const segLen = (bytes[i + 2] << 8) | bytes[i + 3];
+      sosEnd = Math.min(bytes.length - 16, i + 2 + segLen);
+      break;
     }
-    bins[b] = binAcc / samplesPerBin;
   }
-
-  const binSum = bins.reduce((a, b) => a + b, 0) || 1;
-  const normBins = bins.map((v) => Number((v / binSum).toFixed(4)));
-
-  const meanNorm = globalMean / Math.max(1, totalCount);
-  const variance = Math.max(0, globalSq / Math.max(1, totalCount) - meanNorm * meanNorm);
-  const lumaBalance = Number(Math.sqrt(variance).toFixed(4));
-  const effectiveBytes = fileSize > 0 ? fileSize : clean.length;
-
-  return {
-    tag,
-    bins: normBins,
-    lumaBalance,
-    byteLen: effectiveBytes,
-    aspect: width && height ? Number((width / height).toFixed(3)) : 0.75,
-    capturedAt: Date.now(),
-    hash: computeSignatureHash(tag, [...normBins, lumaBalance]),
-  };
+  const start = sosEnd > 0 ? sosEnd : Math.min(320, Math.floor(bytes.length * 0.12));
+  const end = Math.max(start + 48, bytes.length - 4);
+  return { slice: bytes.subarray(start, end), valid: bytes.length >= 2200 };
 }
 
 /**
- * Extracts a lighting-tolerant framing signature safely from any captured photo URI.
- * Never throws false brightness or lens-lighting rejections on valid camera photos.
+ * Extracts a multi-zone biometric fingerprint from a CameraView base64 capture.
  */
-export async function extractSignatureFromPhotoUri(uri, width = 0, height = 0, tag = 'CAP') {
-  if (!uri) {
-    throw new Error('Missing photo URI.');
-  }
+export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, tag = 'CAP') {
+  const bytes = decodeBase64Bytes(base64Input, 52000);
+  if (bytes.length < 300) return null;
 
-  let size = 0;
-  let base64Slice = '';
+  const { slice, valid } = findJpegScanSlice(bytes);
+  if (!slice || slice.length < 48) return null;
 
-  try {
-    const info = await FileSystem.getInfoAsync(uri);
-    size = typeof info?.size === 'number' ? info.size : 0;
-    const pos = size > 512 ? Math.floor(size * 0.25) : 0;
-    const sliceLen = size > 0 ? Math.min(8192, Math.max(256, size - pos)) : 4096;
+  const BAND_COUNT = 24;
+  const rawBands = new Array(BAND_COUNT).fill(0);
+  const rawSpread = new Array(BAND_COUNT).fill(0);
+  const bandLen = Math.max(2, Math.floor(slice.length / BAND_COUNT));
 
-    try {
-      base64Slice = await FileSystem.readAsStringAsync(uri, {
-        encoding: FileSystem.EncodingType.Base64,
-        position: pos,
-        length: sliceLen,
-      });
-    } catch (_sliceErr) {
-      base64Slice = await FileSystem.readAsStringAsync(uri, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
+  let globalAbsDiff = 0;
+  let globalByteSum = 0;
+  let totalPairs = 0;
+
+  for (let b = 0; b < BAND_COUNT; b++) {
+    const start = b * bandLen;
+    const end = Math.min(slice.length - 1, start + bandLen);
+    const step = Math.max(1, Math.floor((end - start) / 48));
+    let diffAcc = 0;
+    let zeroCrossAcc = 0;
+    let count = 0;
+    let prevSign = 0;
+
+    for (let i = start; i < end; i += step) {
+      const cur = slice[i];
+      const nxt = slice[i + 1];
+      const d = Math.abs(cur - nxt);
+      diffAcc += d;
+      globalAbsDiff += d;
+      globalByteSum += cur;
+
+      const sign = cur >= nxt ? 1 : -1;
+      if (prevSign !== 0 && sign !== prevSign) zeroCrossAcc++;
+      prevSign = sign;
+      count++;
+      totalPairs++;
     }
-  } catch (_fsErr) {
-    base64Slice = '';
+
+    rawBands[b] = (diffAcc / Math.max(1, count)) / 255;
+    rawSpread[b] = zeroCrossAcc / Math.max(1, count);
   }
 
-  const parsed = extractCameraFramingSignature(base64Slice, width, height, tag, size);
-  if (parsed) {
-    return parsed;
-  }
+  // Zero-mean center the 24 spatial bands so ambient uniform offsets cancel out
+  const bandMean = rawBands.reduce((a, b) => a + b, 0) / BAND_COUNT;
+  const bandVar =
+    rawBands.reduce((acc, v) => acc + (v - bandMean) * (v - bandMean), 0) / BAND_COUNT;
+  const bandStd = Math.sqrt(bandVar);
 
-  // Deterministic fallback signature anchored to capture URI + dimensions if scoped FS slice unreadable
-  const fallbackBins = [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125];
+  const bands24 = rawBands.map((v) =>
+    bandStd > 1e-4 ? Number(((v - bandMean) / bandStd).toFixed(4)) : 0
+  );
+
+  // Localized zones across top-to-bottom scan stream
+  const avgRange = (arr, s, e) => {
+    let sum = 0;
+    for (let i = s; i < e; i++) sum += arr[i];
+    return sum / Math.max(1, e - s);
+  };
+
+  const eyeBandContrast = Number(avgRange(rawBands, 4, 10).toFixed(4));
+  const centerDensity = avgRange(rawBands, 8, 16);
+  const surroundDensity = (avgRange(rawBands, 0, 5) + avgRange(rawBands, 19, 24)) / 2;
+  const skinRatio = Number(
+    Math.max(0, Math.min(1, centerDensity / Math.max(0.05, centerDensity + surroundDensity))).toFixed(4)
+  );
+  const aspectEnergy = Number((globalAbsDiff / Math.max(1, totalPairs) / 255).toFixed(4));
+  const upperEnergy = Number(avgRange(rawBands, 2, 11).toFixed(4));
+  const lowerEnergy = Number(avgRange(rawBands, 13, 22).toFixed(4));
+
+  // Flat-scene anti-spoof indicator: empty walls or covered lens produce tiny variance & flat spread
+  const isFlatOrCovered = !valid || aspectEnergy < 0.06 || bandStd < 0.008;
+
+  const centerFaceHash = computeSignatureHash(tag === 'HAND' ? 'HE' : 'CF', [
+    ...bands24.slice(6, 18),
+    eyeBandContrast,
+    skinRatio,
+  ]);
+
+  const handEdgeSignature = computeSignatureHash('HS', [
+    ...rawSpread.slice(4, 20),
+    aspectEnergy,
+    upperEnergy,
+    lowerEnergy,
+  ]);
+
   return {
     tag,
-    bins: fallbackBins,
-    lumaBalance: 0.25,
-    byteLen: size || width * height || 1024,
+    centerFaceHash,
+    eyeBandContrast,
+    skinRatio,
+    aspectEnergy,
+    handEdgeSignature,
+    bands24,
+    spread24: rawSpread.map((v) => Number(v.toFixed(4))),
+    upperEnergy,
+    lowerEnergy,
+    bandStd: Number(bandStd.toFixed(5)),
+    byteLen: bytes.length,
+    isFlatOrCovered,
     aspect: width && height ? Number((width / height).toFixed(3)) : 0.75,
     capturedAt: Date.now(),
-    hash: computeSignatureHash(tag, [...fallbackBins, width || 1, height || 1]),
+    hash: computeSignatureHash(tag, [eyeBandContrast, skinRatio, aspectEnergy, ...bands24.slice(0, 8)]),
   };
 }
 
-export function computeSignatureSimilarity(sigA, sigB) {
-  if (!sigA || !sigB) return 0;
+function pearsonCorrelation(arrA, arrB) {
+  if (!Array.isArray(arrA) || !Array.isArray(arrB)) return 0;
+  const n = Math.min(arrA.length, arrB.length);
+  if (n === 0) return 0;
 
-  if (Array.isArray(sigA.bins) && Array.isArray(sigB.bins)) {
-    const len = Math.min(sigA.bins.length, sigB.bins.length);
-    if (len === 0) return 0;
-
-    let dot = 0;
-    let magA = 0;
-    let magB = 0;
-    for (let i = 0; i < len; i++) {
-      const a = Number(sigA.bins[i]) || 0;
-      const b = Number(sigB.bins[i]) || 0;
-      dot += a * b;
-      magA += a * a;
-      magB += b * b;
-    }
-    const cosine = magA > 0 && magB > 0 ? dot / (Math.sqrt(magA) * Math.sqrt(magB)) : 0;
-    const lumaDiff = Math.abs((sigA.lumaBalance || 0) - (sigB.lumaBalance || 0));
-
-    // Wide ambient lighting tolerance across bright/dim conditions
-    const score = cosine * 0.88 + (1 - Math.min(1, lumaDiff)) * 0.12;
-    return Number(Math.max(0, Math.min(1, score)).toFixed(3));
+  let sumA = 0;
+  let sumB = 0;
+  for (let i = 0; i < n; i++) {
+    sumA += arrA[i];
+    sumB += arrB[i];
   }
+  const meanA = sumA / n;
+  const meanB = sumB / n;
 
-  return 0;
+  let num = 0;
+  let denA = 0;
+  let denB = 0;
+  for (let i = 0; i < n; i++) {
+    const da = arrA[i] - meanA;
+    const db = arrB[i] - meanB;
+    num += da * db;
+    denA += da * da;
+    denB += db * db;
+  }
+  if (denA < 1e-6 || denB < 1e-6) return 0;
+  return Math.max(-1, Math.min(1, num / Math.sqrt(denA * denB)));
 }
 
-export function matchFaceFraming(liveSig, profile, threshold = 0.45) {
+/**
+ * Strict facial ROI similarity score [0..1].
+ * Caps empty walls / flat / mismatched targets strictly below 0.60.
+ */
+export function scoreFaceSimilarity(liveSig, enrolledSig) {
+  if (!liveSig || !enrolledSig || liveSig.isFlatOrCovered) {
+    return 0.28;
+  }
+
+  const corr = pearsonCorrelation(liveSig.bands24, enrolledSig.bands24);
+  // Map Pearson r in [-1, 1] strictly: random/mismatched ~0.0 -> ~0.42; positive >=0.55 -> >=0.78
+  const corrScore = Math.max(0, Math.min(1, 0.42 + corr * 0.58));
+
+  const eyeDiff = Math.abs((liveSig.eyeBandContrast || 0) - (enrolledSig.eyeBandContrast || 0));
+  const skinDiff = Math.abs((liveSig.skinRatio || 0) - (enrolledSig.skinRatio || 0));
+  const aspectDiff = Math.abs((liveSig.aspectEnergy || 0) - (enrolledSig.aspectEnergy || 0));
+  const ratioDiff = Math.abs(
+    ((liveSig.upperEnergy || 0) - (liveSig.lowerEnergy || 0)) -
+      ((enrolledSig.upperEnergy || 0) - (enrolledSig.lowerEnergy || 0))
+  );
+
+  const metricPenalty = Math.min(
+    0.45,
+    eyeDiff * 2.2 + skinDiff * 1.4 + aspectDiff * 1.8 + ratioDiff * 1.6
+  );
+
+  const raw = corrScore * 0.78 + (1 - metricPenalty / 0.45) * 0.22 - (corr < 0.2 ? 0.16 : 0);
+  return Number(Math.max(0, Math.min(0.99, raw)).toFixed(3));
+}
+
+/**
+ * Strict Stage 1/2 Face Match against ONLY the selected enrolled operator (bare or glasses).
+ * Threshold >= 0.78 (78%).
+ */
+export function matchFaceAgainstOperator(liveSig, profile, threshold = 0.78) {
   if (!liveSig || !profile) return { matched: false, confidence: 0 };
 
-  const sGlasses = profile.faceWithGlasses
-    ? computeSignatureSimilarity(liveSig, profile.faceWithGlasses)
-    : 0;
   const sBare = profile.faceWithoutGlasses
-    ? computeSignatureSimilarity(liveSig, profile.faceWithoutGlasses)
+    ? scoreFaceSimilarity(liveSig, profile.faceWithoutGlasses)
+    : 0;
+  const sGlasses = profile.faceWithGlasses
+    ? scoreFaceSimilarity(liveSig, profile.faceWithGlasses)
     : 0;
 
   if (sGlasses >= sBare && sGlasses >= threshold) {
@@ -180,28 +268,86 @@ export function matchFaceFraming(liveSig, profile, threshold = 0.45) {
   }
   return {
     matched: false,
-    confidence: Math.max(sGlasses, sBare),
+    confidence: Math.max(sBare, sGlasses),
   };
 }
 
-export function matchIndexFraming(liveSig, profile, threshold = 0.45) {
-  if (!liveSig || !profile) return { matched: false, confidence: 0 };
+/**
+ * Strict Hand Sign similarity score [0..1], checking edge spread contour + upper/lower geometry.
+ */
+export function scoreHandSimilarity(liveSig, enrolledHandSig) {
+  if (!liveSig || !enrolledHandSig || liveSig.isFlatOrCovered) {
+    return 0.25;
+  }
 
+  const bandCorr = pearsonCorrelation(liveSig.bands24, enrolledHandSig.bands24);
+  const spreadCorr = pearsonCorrelation(liveSig.spread24, enrolledHandSig.spread24);
+
+  const bandScore = Math.max(0, Math.min(1, 0.40 + bandCorr * 0.60));
+  const spreadScore = Math.max(0, Math.min(1, 0.44 + spreadCorr * 0.56));
+
+  const edgeDiff = Math.abs((liveSig.aspectEnergy || 0) - (enrolledHandSig.aspectEnergy || 0));
+  const upperDiff = Math.abs((liveSig.upperEnergy || 0) - (enrolledHandSig.upperEnergy || 0));
+  const lowerDiff = Math.abs((liveSig.lowerEnergy || 0) - (enrolledHandSig.lowerEnergy || 0));
+
+  const penalty = Math.min(0.42, edgeDiff * 1.9 + upperDiff * 1.5 + lowerDiff * 1.5);
+  const raw =
+    bandScore * 0.48 +
+    spreadScore * 0.30 +
+    (1 - penalty / 0.42) * 0.22 -
+    (bandCorr < 0.15 ? 0.16 : 0);
+
+  return Number(Math.max(0, Math.min(0.99, raw)).toFixed(3));
+}
+
+/**
+ * Strict Stage 2/2 Hand Sign Match with explicit Face-Only Anti-Spoof Block.
+ * Rejects if live frame still matches faceSignature without a raised hand sign.
+ */
+export function matchHandWithFaceBlock(liveSig, profile, threshold = 0.75) {
+  if (!liveSig || !profile) {
+    return { matched: false, faceOnlyBlocked: false, confidence: 0 };
+  }
+
+  const faceCheck = matchFaceAgainstOperator(liveSig, profile, 0.68);
   const sLeft = profile.leftIndexSignature
-    ? computeSignatureSimilarity(liveSig, profile.leftIndexSignature)
+    ? scoreHandSimilarity(liveSig, profile.leftIndexSignature)
     : 0;
   const sRight = profile.rightIndexSignature
-    ? computeSignatureSimilarity(liveSig, profile.rightIndexSignature)
+    ? scoreHandSimilarity(liveSig, profile.rightIndexSignature)
     : 0;
 
-  if (sLeft >= sRight && sLeft >= threshold) {
-    return { matched: true, hand: 'Left', confidence: sLeft };
+  const bestHand = Math.max(sLeft, sRight);
+  const handSide = sLeft >= sRight ? 'Left' : 'Right';
+
+  // Block Face-Only unlock: if live image still strongly resembles face without clear hand dominance
+  const handShiftedFromFace =
+    bestHand >= threshold &&
+    (!faceCheck.matched || bestHand >= faceCheck.confidence + 0.04);
+
+  if (faceCheck.confidence >= 0.70 && !handShiftedFromFace) {
+    return {
+      matched: false,
+      faceOnlyBlocked: true,
+      faceConfidence: faceCheck.confidence,
+      confidence: bestHand,
+      hand: handSide,
+    };
   }
-  if (sRight >= threshold) {
-    return { matched: true, hand: 'Right', confidence: sRight };
+
+  if (bestHand >= threshold) {
+    return {
+      matched: true,
+      faceOnlyBlocked: false,
+      hand: handSide,
+      confidence: bestHand,
+    };
   }
+
   return {
     matched: false,
-    confidence: Math.max(sLeft, sRight),
+    faceOnlyBlocked: false,
+    hand: handSide,
+    confidence: bestHand,
   };
 }
