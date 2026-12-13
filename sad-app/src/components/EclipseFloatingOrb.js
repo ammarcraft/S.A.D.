@@ -5,81 +5,66 @@ import {
   StyleSheet,
   Text,
   useWindowDimensions,
+  Vibration,
   View,
 } from 'react-native';
-import Svg, { Circle, G, Line, Path, Polygon } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { COLORS } from '../constants/theme';
 
-const ORB_SIZE = 58;
-const EDGE_TUCK = 10;
-const RING_SIZE = 240;
-const RING_CENTER = RING_SIZE / 2;
-const R_INNER = 44;
-const R_OUTER = 112;
-const R_TRACK = 82;
+const ORB_SIZE = 60;
+const EDGE_TUCK = 8;
+const DIAL_SIZE = 264;
+const DIAL_CENTER = DIAL_SIZE / 2;
+const WEDGE_RADIUS = 94;
+const POINTER_RADIUS = 72;
 const DEAD_ZONE_RADIUS = 36;
+const HOLD_OPEN_MS = 150;
 
 function normalizeDeg(deg) {
   return ((deg % 360) + 360) % 360;
 }
 
-function polarToXY(cx, cy, r, degTopCW) {
+function polarToOffset(r, degTopCW) {
   const rad = ((degTopCW - 90) * Math.PI) / 180;
   return {
-    x: cx + r * Math.cos(rad),
-    y: cy + r * Math.sin(rad),
+    x: r * Math.cos(rad),
+    y: r * Math.sin(rad),
   };
-}
-
-function buildWedgePath(cx, cy, rInner, rOuter, startDeg, endDeg) {
-  const p1 = polarToXY(cx, cy, rOuter, startDeg);
-  const p2 = polarToXY(cx, cy, rOuter, endDeg);
-  const p3 = polarToXY(cx, cy, rInner, endDeg);
-  const p4 = polarToXY(cx, cy, rInner, startDeg);
-  const largeArc = endDeg - startDeg > 180 ? 1 : 0;
-  return [
-    `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`,
-    `A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`,
-    `L ${p3.x.toFixed(2)} ${p3.y.toFixed(2)}`,
-    `A ${rInner} ${rInner} 0 ${largeArc} 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)}`,
-    'Z',
-  ].join(' ');
 }
 
 function getSectorsForSide(side) {
   if (side === 'left') {
     return [
-      { id: 'MOUSE', label: 'MOUSE', start: 0, end: 60, mid: 30 },
-      { id: 'PROFILE', label: 'PROFILE', start: 60, end: 120, mid: 90 },
-      { id: 'ALERT', label: 'ALERT', start: 120, end: 180, mid: 150 },
+      { id: 'MOUSE', label: 'MOUSE', angle: 36, tilt: '-22deg' },
+      { id: 'PROFILE', label: 'PROFILE', angle: 90, tilt: '0deg' },
+      { id: 'ALERT', label: 'ALERT', angle: 144, tilt: '22deg' },
     ];
   }
   return [
-    { id: 'MOUSE', label: 'MOUSE', start: 300, end: 360, mid: 330 },
-    { id: 'PROFILE', label: 'PROFILE', start: 240, end: 300, mid: 270 },
-    { id: 'ALERT', label: 'ALERT', start: 180, end: 240, mid: 210 },
+    { id: 'MOUSE', label: 'MOUSE', angle: 324, tilt: '22deg' },
+    { id: 'PROFILE', label: 'PROFILE', angle: 270, tilt: '0deg' },
+    { id: 'ALERT', label: 'ALERT', angle: 216, tilt: '-22deg' },
   ];
 }
 
 function resolveSectorFromAngle(deg, side) {
   const d = normalizeDeg(deg);
   if (side === 'left') {
-    if (d >= 340 || d < 60) return 'MOUSE';
-    if (d >= 60 && d < 120) return 'PROFILE';
-    if (d >= 120 && d <= 205) return 'ALERT';
+    if (d >= 340 || d < 63) return 'MOUSE';
+    if (d >= 63 && d < 117) return 'PROFILE';
+    if (d >= 117 && d <= 205) return 'ALERT';
     return null;
   }
-  if (d >= 300 || d < 20) return 'MOUSE';
-  if (d >= 240 && d < 300) return 'PROFILE';
-  if (d >= 155 && d < 240) return 'ALERT';
+  if (d >= 297 || d < 20) return 'MOUSE';
+  if (d >= 243 && d < 297) return 'PROFILE';
+  if (d >= 155 && d < 243) return 'ALERT';
   return null;
 }
 
 /**
- * Interactive "Eclipse Floating Bubble" with Ben 10 Omniverse-style segmented radial ring
- * and Hold-Slide-Release selector mechanics.
- * Rendered at root level of App.js above all screens.
+ * Pure React Native "Eclipse Floating Bubble" with Ben 10 Omniverse-style
+ * semi-circular radial dial and Hold-Slide-Release selector mechanics.
+ * Built strictly with View, Animated, PanResponder, Text, and Vibration.
  */
 export default function EclipseFloatingOrb({
   hasAlert = false,
@@ -91,7 +76,7 @@ export default function EclipseFloatingOrb({
   const { width, height } = useWindowDimensions();
 
   const initialX = Math.max(EDGE_TUCK, width - ORB_SIZE - EDGE_TUCK);
-  const initialY = Math.round(height * 0.42);
+  const initialY = Math.round(height * 0.44);
 
   const orbPos = useRef(new Animated.ValueXY({ x: initialX, y: initialY })).current;
   const currentPosRef = useRef({ x: initialX, y: initialY });
@@ -114,7 +99,7 @@ export default function EclipseFloatingOrb({
     y: initialY + ORB_SIZE / 2,
   });
 
-  // Separate Animated values for native transforms vs color interpolation
+  // Native-driver animations for transforms/opacity; JS-driver for borderColor/backgroundColor
   const ringAnim = useRef(new Animated.Value(0)).current;
   const colorAnim = useRef(new Animated.Value(hasAlert ? 1 : 0)).current;
   const pulseAnim = useRef(new Animated.Value(0)).current;
@@ -132,23 +117,21 @@ export default function EclipseFloatingOrb({
   const onAlertRef = useRef(onSelectAlert);
   onAlertRef.current = onSelectAlert;
 
-  // Keep position clamped on screen dimension changes
   useEffect(() => {
     const x =
       snappedSideRef.current === 'left'
         ? EDGE_TUCK
         : Math.max(EDGE_TUCK, width - ORB_SIZE - EDGE_TUCK);
-    const y = Math.max(64, Math.min(height - ORB_SIZE - 54, currentPosRef.current.y));
+    const y = Math.max(64, Math.min(height - ORB_SIZE - 56, currentPosRef.current.y));
     currentPosRef.current = { x, y };
     orbPos.setValue({ x, y });
     setOrbCenter({ x: x + ORB_SIZE / 2, y: y + ORB_SIZE / 2 });
   }, [width, height, orbPos]);
 
-  // Animate Lunar White <-> Solar-Orange Flare & Pulse Wave on alerts
   useEffect(() => {
     Animated.timing(colorAnim, {
       toValue: hasAlert ? 1 : 0,
-      duration: 280,
+      duration: 260,
       useNativeDriver: false,
     }).start();
 
@@ -156,13 +139,16 @@ export default function EclipseFloatingOrb({
     if (hasAlert) {
       if (alertId && alertId !== lastAlertIdRef.current) {
         lastAlertIdRef.current = alertId;
+        try {
+          Vibration.vibrate([0, 45]);
+        } catch (_e) {}
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       }
       pulseAnim.setValue(0);
       pulseLoop = Animated.loop(
         Animated.timing(pulseAnim, {
           toValue: 1,
-          duration: 1350,
+          duration: 1300,
           useNativeDriver: true,
         })
       );
@@ -200,7 +186,7 @@ export default function EclipseFloatingOrb({
     setPointerAngle(null);
     Animated.timing(ringAnim, {
       toValue: 0,
-      duration: 170,
+      duration: 160,
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (finished) setRingOpen(false);
@@ -254,7 +240,7 @@ export default function EclipseFloatingOrb({
         side === 'left'
           ? EDGE_TUCK
           : Math.max(EDGE_TUCK, width - ORB_SIZE - EDGE_TUCK);
-      const targetY = Math.max(64, Math.min(height - ORB_SIZE - 54, y));
+      const targetY = Math.max(64, Math.min(height - ORB_SIZE - 56, y));
 
       currentPosRef.current = { x: targetX, y: targetY };
       setSnappedSide(side);
@@ -286,7 +272,6 @@ export default function EclipseFloatingOrb({
           isDraggingOrbRef.current = false;
 
           if (ringOpenRef.current) {
-            // Ring already open from tap -> pressing & sliding tracks pointer directly
             isRadialGestureRef.current = true;
             updatePointerFromTouch(pageX, pageY);
           } else {
@@ -297,7 +282,7 @@ export default function EclipseFloatingOrb({
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
                 openRadialRing();
               }
-            }, 180);
+            }, HOLD_OPEN_MS);
           }
         },
         onPanResponderMove: (evt, gs) => {
@@ -335,19 +320,10 @@ export default function EclipseFloatingOrb({
 
           if (isRadialGestureRef.current) {
             const chosen = activeSectorRef.current;
-            const elapsed = Date.now() - grantInfoRef.current.time;
-            const moved = Math.hypot(gs.dx, gs.dy);
-
-            // If user had opened ring by tap and tapped center orb again without sliding -> close
             if (chosen) {
               executeSectorAction(chosen);
-              closeRadialRing();
-            } else if (elapsed < 220 && moved < 10) {
-              closeRadialRing();
-            } else {
-              // Released inside neutral center dead-zone -> cancel without triggering
-              closeRadialRing();
             }
+            closeRadialRing();
             isRadialGestureRef.current = false;
             return;
           }
@@ -358,7 +334,7 @@ export default function EclipseFloatingOrb({
             return;
           }
 
-          // Quick tap (< 180ms) on idle Eclipse orb opens the Omniverse radial ring
+          // Quick tap opens dial without triggering any sector
           Haptics.selectionAsync().catch(() => {});
           openRadialRing();
         },
@@ -389,7 +365,7 @@ export default function EclipseFloatingOrb({
     ]
   );
 
-  // Separate PanResponder on backdrop while ring is open so user can also slide anywhere or tap outside to close
+  // Backdrop responder while dial is open: sliding triggers on unhold, direct taps only close
   const ringBackdropResponder = useMemo(
     () =>
       PanResponder.create({
@@ -397,7 +373,6 @@ export default function EclipseFloatingOrb({
         onMoveShouldSetPanResponder: () => ringOpenRef.current,
         onPanResponderGrant: (evt) => {
           const { pageX, pageY } = evt.nativeEvent;
-          grantInfoRef.current = { pageX, pageY, time: Date.now() };
           updatePointerFromTouch(pageX, pageY);
         },
         onPanResponderMove: (evt) => {
@@ -407,15 +382,11 @@ export default function EclipseFloatingOrb({
         onPanResponderRelease: (_evt, gs) => {
           const moved = Math.hypot(gs.dx, gs.dy);
           const chosen = activeSectorRef.current;
-          // Strictly NO direct tap trigger on wedges: only execute if user slid into a wedge
+          // Strictly NO direct tap trigger on wedges: must slide to select & unhold
           if (chosen && moved > 12) {
             executeSectorAction(chosen);
-            closeRadialRing();
-          } else if (moved <= 12) {
-            closeRadialRing();
-          } else {
-            closeRadialRing();
           }
+          closeRadialRing();
         },
       }),
     [updatePointerFromTouch, executeSectorAction, closeRadialRing]
@@ -427,9 +398,9 @@ export default function EclipseFloatingOrb({
     inputRange: [0, 1],
     outputRange: ['#FFFFFF', '#FF6D00'],
   });
-  const coronaBg = colorAnim.interpolate({
+  const haloBg = colorAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: ['rgba(255, 255, 255, 0.24)', 'rgba(255, 109, 0, 0.44)'],
+    outputRange: ['rgba(255, 255, 255, 0.28)', 'rgba(255, 109, 0, 0.45)'],
   });
 
   const pulseScale = pulseAnim.interpolate({
@@ -443,30 +414,15 @@ export default function EclipseFloatingOrb({
 
   const ringScale = ringAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.22, 1],
+    outputRange: [0.24, 1],
   });
   const ringRotate = ringAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [snappedSide === 'right' ? '-38deg' : '38deg', '0deg'],
+    outputRange: [snappedSide === 'right' ? '-36deg' : '36deg', '0deg'],
   });
 
-  const pointerDotPos =
-    pointerAngle !== null
-      ? polarToXY(RING_CENTER, RING_CENTER, R_TRACK, pointerAngle)
-      : null;
-  const arrowTipPos =
-    pointerAngle !== null
-      ? polarToXY(RING_CENTER, RING_CENTER, R_TRACK - 10, pointerAngle)
-      : null;
-  const arrowLeftPos =
-    pointerAngle !== null
-      ? polarToXY(RING_CENTER, RING_CENTER, R_TRACK - 20, pointerAngle - 7)
-      : null;
-  const arrowRightPos =
-    pointerAngle !== null
-      ? polarToXY(RING_CENTER, RING_CENTER, R_TRACK - 20, pointerAngle + 7)
-      : null;
-
+  const pointerOffset =
+    pointerAngle !== null ? polarToOffset(POINTER_RADIUS, pointerAngle) : null;
   const pointerAccent =
     activeSector === 'ALERT'
       ? '#FF6D00'
@@ -476,134 +432,125 @@ export default function EclipseFloatingOrb({
 
   return (
     <View pointerEvents="box-none" style={styles.rootLayer}>
-      {/* Omniverse Segmented Radial Ring Backdrop & Housing */}
+      {/* Omniverse Semi-Circular Dial Overlay */}
       {ringOpen && (
         <View style={styles.backdrop} {...ringBackdropResponder.panHandlers}>
           <Animated.View
             pointerEvents="none"
             style={[
-              styles.ringContainer,
+              styles.dialContainer,
               {
-                left: orbCenter.x - RING_CENTER,
-                top: orbCenter.y - RING_CENTER,
+                left: orbCenter.x - DIAL_CENTER,
+                top: orbCenter.y - DIAL_CENTER,
                 opacity: ringAnim,
                 transform: [{ scale: ringScale }, { rotate: ringRotate }],
               },
             ]}
           >
-            <Svg width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}>
-              {/* Neutral Center Dead-Zone Ring */}
-              <Circle
-                cx={RING_CENTER}
-                cy={RING_CENTER}
-                r={DEAD_ZONE_RADIUS}
-                fill="rgba(19, 22, 28, 0.68)"
-                stroke={COLORS.border}
-                strokeWidth={1.5}
-                strokeDasharray="4 4"
+            {/* Semi-circular inward dial track shell */}
+            <View
+              style={[
+                styles.semiTrackClip,
+                snappedSide === 'right'
+                  ? { left: 0, alignItems: 'flex-start' }
+                  : { left: DIAL_CENTER, alignItems: 'flex-end' },
+              ]}
+            >
+              <View
+                style={[
+                  styles.semiTrackCircle,
+                  snappedSide === 'right' ? { left: 10 } : { right: 10 },
+                ]}
               />
+            </View>
 
-              {/* 3 Segmented Omniverse Wedges */}
-              <G>
-                {sectors.map((sec) => {
-                  const isTargeted = activeSector === sec.id;
-                  const isAlertWedge = sec.id === 'ALERT';
-                  const activeStroke = isAlertWedge ? '#FF6D00' : COLORS.accent;
-                  const activeFill = isAlertWedge
-                    ? 'rgba(255, 109, 0, 0.28)'
-                    : 'rgba(77, 182, 172, 0.26)';
-                  const passiveStroke =
-                    isAlertWedge && hasAlert ? '#F4A261' : COLORS.border;
-                  const pathD = buildWedgePath(
-                    RING_CENTER,
-                    RING_CENTER,
-                    R_INNER,
-                    R_OUTER,
-                    sec.start + 2,
-                    sec.end - 2
-                  );
+            {/* Center Dead-Zone Indicator */}
+            <View style={styles.deadZoneRing} />
 
-                  return (
-                    <Path
-                      key={sec.id}
-                      d={pathD}
-                      fill={isTargeted ? activeFill : '#13161C'}
-                      stroke={isTargeted ? activeStroke : passiveStroke}
-                      strokeWidth={isTargeted ? 2.5 : 2}
-                    />
-                  );
-                })}
-              </G>
+            {/* Radial Pointer Arrow + Glowing Selector Dot */}
+            {pointerAngle !== null && pointerOffset && (
+              <>
+                <View
+                  style={[
+                    styles.pointerArmPivot,
+                    {
+                      transform: [{ rotate: `${pointerAngle - 90}deg` }],
+                    },
+                  ]}
+                >
+                  <View style={[styles.pointerStem, { backgroundColor: pointerAccent }]} />
+                  <View style={[styles.pointerTip, { borderLeftColor: pointerAccent }]} />
+                </View>
 
-              {/* Radial Pointer Arrow + Glowing Selector Dot */}
-              {pointerDotPos && arrowTipPos && arrowLeftPos && arrowRightPos && (
-                <G>
-                  <Line
-                    x1={RING_CENTER}
-                    y1={RING_CENTER}
-                    x2={arrowTipPos.x}
-                    y2={arrowTipPos.y}
-                    stroke={pointerAccent}
-                    strokeWidth={2.5}
-                    strokeLinecap="round"
-                  />
-                  <Polygon
-                    points={`${arrowTipPos.x},${arrowTipPos.y} ${arrowLeftPos.x},${arrowLeftPos.y} ${arrowRightPos.x},${arrowRightPos.y}`}
-                    fill={pointerAccent}
-                  />
-                  <Circle
-                    cx={pointerDotPos.x}
-                    cy={pointerDotPos.y}
-                    r={10}
-                    fill={
-                      activeSector === 'ALERT'
-                        ? 'rgba(255, 109, 0, 0.28)'
-                        : 'rgba(77, 182, 172, 0.28)'
-                    }
-                  />
-                  <Circle
-                    cx={pointerDotPos.x}
-                    cy={pointerDotPos.y}
-                    r={5.5}
-                    fill={pointerAccent}
-                    stroke="#13161C"
-                    strokeWidth={1.5}
-                  />
-                </G>
-              )}
-            </Svg>
+                <View
+                  style={[
+                    styles.selectorHalo,
+                    {
+                      left: DIAL_CENTER + pointerOffset.x - 11,
+                      top: DIAL_CENTER + pointerOffset.y - 11,
+                      backgroundColor:
+                        activeSector === 'ALERT'
+                          ? 'rgba(255, 109, 0, 0.34)'
+                          : 'rgba(77, 182, 172, 0.34)',
+                    },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.selectorDot,
+                    {
+                      left: DIAL_CENTER + pointerOffset.x - 6,
+                      top: DIAL_CENTER + pointerOffset.y - 6,
+                      backgroundColor: pointerAccent,
+                    },
+                  ]}
+                />
+              </>
+            )}
 
-            {/* Non-interactive Sector Labels positioned cleanly inside each wedge */}
+            {/* 3 Non-Tappable Bento Radial Wedges: MOUSE, PROFILE, ALERT */}
             {sectors.map((sec) => {
-              const isTargeted = activeSector === sec.id;
+              const offset = polarToOffset(WEDGE_RADIUS, sec.angle);
+              const isActive = activeSector === sec.id;
               const isAlertWedge = sec.id === 'ALERT';
-              const labelPos = polarToXY(
-                RING_CENTER,
-                RING_CENTER,
-                (R_INNER + R_OUTER) / 2,
-                sec.mid
-              );
-              const textColor = isTargeted
-                ? isAlertWedge
-                  ? '#FF6D00'
-                  : '#E6E8EC'
-                : isAlertWedge && hasAlert
-                ? '#F4A261'
-                : COLORS.textSecondary;
+              const activeBorder = isAlertWedge ? '#FF6D00' : COLORS.accent;
+              const activeBg = isAlertWedge
+                ? 'rgba(255, 109, 0, 0.28)'
+                : 'rgba(77, 182, 172, 0.25)';
 
               return (
                 <View
                   key={sec.id}
                   pointerEvents="none"
                   style={[
-                    styles.wedgeLabelBox,
+                    styles.wedgeCard,
                     {
-                      left: labelPos.x - 30,
-                      top: labelPos.y - 10,
+                      left: DIAL_CENTER + offset.x - 36,
+                      top: DIAL_CENTER + offset.y - 17,
+                      transform: [{ rotate: sec.tilt }],
+                      borderColor: isActive
+                        ? activeBorder
+                        : isAlertWedge && hasAlert
+                        ? '#F4A261'
+                        : COLORS.border,
+                      backgroundColor: isActive ? activeBg : COLORS.block,
                     },
                   ]}
                 >
-                  <Text style={[styles.wedgeLabel, { color: textColor }]}>
+                  <Text
+                    style={[
+                      styles.wedgeText,
+                      {
+                        color: isActive
+                          ? isAlertWedge
+                            ? '#FF6D00'
+                            : COLORS.accent
+                          : isAlertWedge && hasAlert
+                          ? '#F4A261'
+                          : COLORS.textPrimary,
+                      },
+                    ]}
+                  >
                     {sec.label}
                   </Text>
                 </View>
@@ -613,7 +560,7 @@ export default function EclipseFloatingOrb({
         </View>
       )}
 
-      {/* Movable 58x58 Eclipse Floating Orb */}
+      {/* Movable 60x60 Eclipse Floating Orb */}
       <Animated.View
         style={[
           styles.orbWrapper,
@@ -623,7 +570,6 @@ export default function EclipseFloatingOrb({
         ]}
         {...orbPanResponder.panHandlers}
       >
-        {/* Expanding Solar-Orange Pulse Wave on Alert */}
         {hasAlert && (
           <Animated.View
             pointerEvents="none"
@@ -637,18 +583,17 @@ export default function EclipseFloatingOrb({
           />
         )}
 
-        {/* Soft Corona Halo */}
         <Animated.View
           pointerEvents="none"
-          style={[styles.coronaHalo, { backgroundColor: coronaBg }]}
+          style={[styles.coronaHalo, { backgroundColor: haloBg }]}
         />
 
-        {/* Pitch-Black Core + Crisp 3px Ring */}
         <Animated.View
           style={[
             styles.orbCore,
             {
               borderColor: orbBorderColor,
+              shadowColor: hasAlert ? '#FF6D00' : '#FFFFFF',
             },
           ]}
         >
@@ -657,7 +602,7 @@ export default function EclipseFloatingOrb({
               styles.innerPip,
               {
                 backgroundColor: hasAlert ? '#FF6D00' : '#FFFFFF',
-                opacity: hasAlert ? 0.9 : 0.35,
+                opacity: hasAlert ? 0.95 : 0.45,
               },
             ]}
           />
@@ -670,26 +615,100 @@ export default function EclipseFloatingOrb({
 const styles = StyleSheet.create({
   rootLayer: {
     ...StyleSheet.absoluteFillObject,
-    zIndex: 90,
+    zIndex: 9999,
+    elevation: 9999,
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(11, 13, 17, 0.32)',
+    backgroundColor: 'rgba(11, 13, 17, 0.34)',
   },
-  ringContainer: {
+  dialContainer: {
     position: 'absolute',
-    width: RING_SIZE,
-    height: RING_SIZE,
+    width: DIAL_SIZE,
+    height: DIAL_SIZE,
   },
-  wedgeLabelBox: {
+  semiTrackClip: {
     position: 'absolute',
-    width: 60,
-    height: 20,
+    top: 0,
+    bottom: 0,
+    width: DIAL_CENTER,
+    overflow: 'hidden',
+  },
+  semiTrackCircle: {
+    position: 'absolute',
+    top: 10,
+    width: DIAL_SIZE - 20,
+    height: DIAL_SIZE - 20,
+    borderRadius: (DIAL_SIZE - 20) / 2,
+    backgroundColor: 'rgba(19, 22, 28, 0.88)',
+    borderWidth: 2,
+    borderColor: COLORS.border,
+  },
+  deadZoneRing: {
+    position: 'absolute',
+    left: DIAL_CENTER - DEAD_ZONE_RADIUS,
+    top: DIAL_CENTER - DEAD_ZONE_RADIUS,
+    width: DEAD_ZONE_RADIUS * 2,
+    height: DEAD_ZONE_RADIUS * 2,
+    borderRadius: DEAD_ZONE_RADIUS,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: COLORS.border,
+    backgroundColor: 'rgba(19, 22, 28, 0.55)',
+  },
+  pointerArmPivot: {
+    position: 'absolute',
+    left: DIAL_CENTER,
+    top: DIAL_CENTER - 2,
+    width: POINTER_RADIUS,
+    height: 4,
+    transformOrigin: 'left center',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  pointerStem: {
+    flex: 1,
+    height: 2.5,
+    borderRadius: 2,
+  },
+  pointerTip: {
+    width: 0,
+    height: 0,
+    borderTopWidth: 5,
+    borderBottomWidth: 5,
+    borderLeftWidth: 9,
+    borderTopColor: 'transparent',
+    borderBottomColor: 'transparent',
+  },
+  selectorHalo: {
+    position: 'absolute',
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+  },
+  selectorDot: {
+    position: 'absolute',
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: '#13161C',
+  },
+  wedgeCard: {
+    position: 'absolute',
+    width: 72,
+    height: 34,
+    borderRadius: 8,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#0B0D11',
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
-  wedgeLabel: {
-    fontSize: 9.5,
+  wedgeText: {
+    fontSize: 10,
     fontFamily: 'monospace',
     fontWeight: '900',
     letterSpacing: 0.7,
@@ -703,26 +722,30 @@ const styles = StyleSheet.create({
   },
   pulseWave: {
     position: 'absolute',
-    width: ORB_SIZE + 8,
-    height: ORB_SIZE + 8,
-    borderRadius: (ORB_SIZE + 8) / 2,
-    borderWidth: 2,
+    width: ORB_SIZE + 10,
+    height: ORB_SIZE + 10,
+    borderRadius: (ORB_SIZE + 10) / 2,
+    borderWidth: 2.5,
     borderColor: '#FF6D00',
   },
   coronaHalo: {
     position: 'absolute',
-    width: ORB_SIZE + 12,
-    height: ORB_SIZE + 12,
-    borderRadius: (ORB_SIZE + 12) / 2,
+    width: ORB_SIZE + 14,
+    height: ORB_SIZE + 14,
+    borderRadius: (ORB_SIZE + 14) / 2,
   },
   orbCore: {
     width: ORB_SIZE,
     height: ORB_SIZE,
     borderRadius: ORB_SIZE / 2,
     backgroundColor: '#050608',
-    borderWidth: 3,
+    borderWidth: 3.5,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.85,
+    shadowRadius: 8,
+    elevation: 10,
   },
   innerPip: {
     width: 6,
