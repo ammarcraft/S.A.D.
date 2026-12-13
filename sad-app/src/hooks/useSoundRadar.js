@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Vibration } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Haptics from 'expo-haptics';
 import {
   RecordingPresets,
@@ -14,17 +15,22 @@ const RECORDER_OPTIONS = {
   isMeteringEnabled: true,
 };
 
+const VOICE_CLIP_MS = 1800;
+
 /**
- * ANC Headphone Sound Radar using local expo-audio metering.
+ * Unified Sound Radar + Hands-Free Voice-Activity Detection (VAD) hook using expo-audio.
  * - Pauses Audio.Recording completely while BiometricGateway is active (paused=true)
- *   or when Master Privacy Switch is OFF (isAccessEnabled=false) to preserve 60 FPS
- *   and prevent camera/microphone contention on the main thread.
- * - Stores live dB ticks in useRef and throttles React UI updates to ~300ms.
+ *   or when Master Privacy Switch is OFF (isAccessEnabled=false).
+ * - Monitors sharp knocks for "Knock! Knock!" alerts when radarEnabled is true.
+ * - Detects speech crossing VAD threshold when voiceEnabled is true, records a 1.8s clip,
+ *   reads audio_base64 safely, and delivers cadence stats for PC or local fallback matching.
  */
 export function useSoundRadar({
   onKnockDetected,
+  onVoiceClipReady,
   isAccessEnabled = false,
   paused = false,
+  voiceEnabled = false,
 }) {
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [permissionGranted, setPermissionGranted] = useState(false);
@@ -32,25 +38,45 @@ export function useSoundRadar({
   const [normalizedLevel, setNormalizedLevel] = useState(0);
   const [knockAlertActive, setKnockAlertActive] = useState(false);
   const [lastTriggerSource, setLastTriggerSource] = useState(null);
+  const [voiceCapturing, setVoiceCapturing] = useState(false);
 
-  const baselineDbRef = useRef(-48);
+  const baselineDbRef = useRef(-50);
   const dbLevelRef = useRef(-60);
   const normalizedLevelRef = useRef(0);
   const lastUiSyncAtRef = useRef(0);
   const lastCommittedDbRef = useRef(-60);
   const lastKnockTimeRef = useRef(0);
   const bannerTimerRef = useRef(null);
+
+  const voiceCapturingRef = useRef(false);
+  const voiceClipTimerRef = useRef(null);
+  const lastVoiceClipAtRef = useRef(0);
+  const vadStatsRef = useRef({
+    syllableCount: 0,
+    inSyllable: false,
+    peakDb: -60,
+    startAt: 0,
+  });
+
   const onKnockRef = useRef(onKnockDetected);
+  onKnockRef.current = onKnockDetected;
+  const onVoiceClipRef = useRef(onVoiceClipReady);
+  onVoiceClipRef.current = onVoiceClipReady;
 
-  const canRunAudioRef = useRef(Boolean(isAccessEnabled) && !Boolean(paused));
-  canRunAudioRef.current = Boolean(isAccessEnabled) && !Boolean(paused);
+  const canRunAudio = Boolean(isAccessEnabled) && !Boolean(paused);
+  const shouldListenMic = canRunAudio && (radarEnabled || voiceEnabled);
 
-  useEffect(() => {
-    onKnockRef.current = onKnockDetected;
-  }, [onKnockDetected]);
+  const canRunAudioRef = useRef(canRunAudio);
+  canRunAudioRef.current = canRunAudio;
+  const shouldListenRef = useRef(shouldListenMic);
+  shouldListenRef.current = shouldListenMic;
+  const radarEnabledRef = useRef(radarEnabled);
+  radarEnabledRef.current = radarEnabled;
+  const voiceEnabledRef = useRef(voiceEnabled);
+  voiceEnabledRef.current = voiceEnabled;
 
   const recorder = useAudioRecorder(RECORDER_OPTIONS);
-  const recorderState = useAudioRecorderState(recorder, 220);
+  const recorderState = useAudioRecorderState(recorder, 200);
 
   const fireKnockAlert = useCallback((source = 'LIVE MIC') => {
     if (!canRunAudioRef.current) return;
@@ -77,16 +103,12 @@ export function useSoundRadar({
     }, 3600);
   }, []);
 
-  const startRadar = useCallback(async () => {
-    if (!canRunAudioRef.current) {
-      return false;
-    }
+  const ensureRecorderStarted = useCallback(async () => {
+    if (!canRunAudioRef.current) return false;
     try {
       const perm = await requestRecordingPermissionsAsync();
       setPermissionGranted(Boolean(perm?.granted));
-      if (!perm?.granted || !canRunAudioRef.current) {
-        return false;
-      }
+      if (!perm?.granted || !canRunAudioRef.current) return false;
 
       await setAudioModeAsync({
         allowsRecording: true,
@@ -99,16 +121,19 @@ export function useSoundRadar({
         await recorder.prepareToRecordAsync(RECORDER_OPTIONS);
         recorder.record();
       }
-      setRadarEnabled(true);
       return true;
     } catch (_err) {
-      setRadarEnabled(false);
       return false;
     }
   }, [recorder]);
 
-  const stopRadar = useCallback(async () => {
-    setRadarEnabled(false);
+  const stopRecorderHard = useCallback(async () => {
+    if (voiceClipTimerRef.current) {
+      clearTimeout(voiceClipTimerRef.current);
+      voiceClipTimerRef.current = null;
+    }
+    voiceCapturingRef.current = false;
+    setVoiceCapturing(false);
     dbLevelRef.current = -60;
     normalizedLevelRef.current = 0;
     lastCommittedDbRef.current = -60;
@@ -121,6 +146,21 @@ export function useSoundRadar({
     } catch (_err) {}
   }, [recorder]);
 
+  const startRadar = useCallback(async () => {
+    if (!canRunAudioRef.current) return false;
+    setRadarEnabled(true);
+    const ok = await ensureRecorderStarted();
+    if (!ok) setRadarEnabled(false);
+    return ok;
+  }, [ensureRecorderStarted]);
+
+  const stopRadar = useCallback(async () => {
+    setRadarEnabled(false);
+    if (!voiceEnabledRef.current) {
+      await stopRecorderHard();
+    }
+  }, [stopRecorderHard]);
+
   const toggleRadar = useCallback(async () => {
     if (radarEnabled) {
       await stopRadar();
@@ -129,32 +169,116 @@ export function useSoundRadar({
     }
   }, [radarEnabled, startRadar, stopRadar]);
 
-  // Hard cut-off / pause while BiometricGateway is active or Privacy Lock is ON
+  // Auto-start mic stream cleanly for Hands-Free Voice OR Sound Radar when unlocked
   useEffect(() => {
-    if (!isAccessEnabled || paused) {
-      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-      setKnockAlertActive(false);
-      stopRadar();
+    if (!shouldListenMic) {
+      if (!canRunAudio) {
+        if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+        setKnockAlertActive(false);
+        setRadarEnabled(false);
+      }
+      stopRecorderHard();
+      return;
     }
-  }, [isAccessEnabled, paused, stopRadar]);
 
-  // Process metering ticks inside refs and throttle React state updates
+    ensureRecorderStarted();
+  }, [shouldListenMic, canRunAudio, ensureRecorderStarted, stopRecorderHard]);
+
+  const finalizeVoiceClip = useCallback(async () => {
+    if (!voiceCapturingRef.current) return;
+    voiceCapturingRef.current = false;
+    setVoiceCapturing(false);
+    lastVoiceClipAtRef.current = Date.now();
+
+    const stats = { ...vadStatsRef.current };
+    const durationMs = Math.max(400, Date.now() - (stats.startAt || Date.now()));
+    let audioBase64 = '';
+    let clipUri = '';
+
+    try {
+      if (recorder.isRecording) {
+        await recorder.stop();
+      }
+      clipUri = recorder.uri || '';
+      if (clipUri) {
+        audioBase64 = await FileSystem.readAsStringAsync(clipUri, {
+          encoding: FileSystem.EncodingType.Base64,
+        }).catch(() => '');
+      }
+    } catch (_err) {
+    } finally {
+      if (clipUri) {
+        FileSystem.deleteAsync(clipUri, { idempotent: true }).catch(() => {});
+      }
+    }
+
+    // Resume continuous listener right away if voice/radar still armed
+    if (shouldListenRef.current && canRunAudioRef.current) {
+      ensureRecorderStarted();
+    }
+
+    if (voiceEnabledRef.current && onVoiceClipRef.current) {
+      onVoiceClipRef.current({
+        audioBase64,
+        format: 'm4a',
+        syllableCount: Math.max(1, stats.syllableCount || 1),
+        peakDb: stats.peakDb || -30,
+        durationMs,
+      });
+    }
+  }, [recorder, ensureRecorderStarted]);
+
+  // Process metering frames for knocks (Sound Radar) + speech VAD (Hands-Free Voice Commands)
   useEffect(() => {
-    if (!isAccessEnabled || paused || !radarEnabled || !recorderState.isRecording) return;
+    if (!shouldListenMic || !recorderState.isRecording) return;
     if (typeof recorderState.metering !== 'number') return;
 
     const db = Math.max(-90, Math.min(0, recorderState.metering));
     const roundedDb = Math.round(db);
     const norm = Math.max(0, Math.min(1, (db + 60) / 55));
+    const delta = db - baselineDbRef.current;
 
     dbLevelRef.current = roundedDb;
     normalizedLevelRef.current = norm;
 
-    const delta = db - baselineDbRef.current;
-    if (db > -28 || (delta > 12 && db > -44)) {
+    // 1. Sharp knock spike detection
+    if (radarEnabledRef.current && (db > -25 || (delta > 15 && db > -38))) {
       fireKnockAlert('LIVE MIC');
     }
-    baselineDbRef.current = baselineDbRef.current * 0.92 + db * 0.08;
+
+    // 2. Speech Voice-Activity Detection (VAD) -> 1.8s audio clip capture
+    if (voiceEnabledRef.current) {
+      if (!voiceCapturingRef.current) {
+        const now = Date.now();
+        if (db > -37 && delta > 5 && now - lastVoiceClipAtRef.current > 2400) {
+          voiceCapturingRef.current = true;
+          setVoiceCapturing(true);
+          vadStatsRef.current = {
+            syllableCount: 1,
+            inSyllable: true,
+            peakDb: db,
+            startAt: now,
+          };
+          if (voiceClipTimerRef.current) clearTimeout(voiceClipTimerRef.current);
+          voiceClipTimerRef.current = setTimeout(() => {
+            finalizeVoiceClip();
+          }, VOICE_CLIP_MS);
+        }
+      } else {
+        const s = vadStatsRef.current;
+        if (db > s.peakDb) s.peakDb = db;
+        if (!s.inSyllable && db > -36) {
+          s.inSyllable = true;
+          s.syllableCount += 1;
+        } else if (s.inSyllable && db < -45) {
+          s.inSyllable = false;
+        }
+      }
+    }
+
+    if (!voiceCapturingRef.current) {
+      baselineDbRef.current = baselineDbRef.current * 0.92 + db * 0.08;
+    }
 
     const now = Date.now();
     if (
@@ -166,11 +290,18 @@ export function useSoundRadar({
       setDbLevel(roundedDb);
       setNormalizedLevel(norm);
     }
-  }, [isAccessEnabled, paused, radarEnabled, recorderState.isRecording, recorderState.metering, fireKnockAlert]);
+  }, [
+    shouldListenMic,
+    recorderState.isRecording,
+    recorderState.metering,
+    fireKnockAlert,
+    finalizeVoiceClip,
+  ]);
 
   useEffect(() => {
     return () => {
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      if (voiceClipTimerRef.current) clearTimeout(voiceClipTimerRef.current);
       if (recorder.isRecording) {
         recorder.stop().catch(() => {});
       }
@@ -180,6 +311,8 @@ export function useSoundRadar({
   return {
     radarEnabled,
     isRecording: recorderState.isRecording,
+    isMicListening: Boolean(recorderState.isRecording && shouldListenMic),
+    voiceCapturing,
     permissionGranted,
     dbLevel,
     dbLevelRef,

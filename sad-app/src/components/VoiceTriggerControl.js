@@ -64,7 +64,7 @@ export default function VoiceTriggerControl({
             ? `CMD:${lastTriggeredCmd}`
             : lastHeardPhrase
             ? `"${lastHeardPhrase}"`
-            : 'SAY "SWITCH PC" / "GUARD MODE"'}
+            : 'SAY "SWITCH PC" / "GUARD" / "LOCK"'}
         </Text>
       </View>
 
@@ -72,9 +72,10 @@ export default function VoiceTriggerControl({
         <View style={styles.fallbackRow}>
           {[
             { label: 'Switch PC', cmd: 'SWITCH_PC', mode: MODES[1] },
-            { label: 'Guard Mode', cmd: 'GUARD_MODE', mode: MODES[0] },
+            { label: 'Guard', cmd: 'GUARD_MODE', mode: MODES[0] },
             { label: 'Teleport', cmd: 'TELEPORT', mode: MODES[2] },
             { label: 'Click', cmd: 'CLICK' },
+            { label: 'Lock', cmd: 'LOCK' },
           ].map((item) => (
             <TouchableOpacity
               key={item.cmd}
