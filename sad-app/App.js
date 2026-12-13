@@ -532,6 +532,7 @@ function SadAppShell() {
           initialTab={gatewayTab}
           onCreateAccount={handleCreateAccount}
           onLoginSuccess={handleLoginSuccess}
+          onDeleteUser={handleDeleteUser}
           onLogSecurityEvent={logSecurityEvent}
         />
       ) : (
