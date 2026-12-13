@@ -192,8 +192,9 @@ export const VISOR_HTML = `<!DOCTYPE html>
           }
           const clean = latest.trim().toLowerCase();
           if (!clean) return;
+          const isFinal = Boolean(event.results[event.results.length - 1] && event.results[event.results.length - 1].isFinal);
 
-          postToRN({ type: 'VOICE_STATUS', available: true, active: true, phrase: clean });
+          postToRN({ type: 'VOICE_STATUS', available: true, active: true, phrase: clean, isFinal });
 
           const now = Date.now();
           const commands = [

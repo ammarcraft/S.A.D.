@@ -11,6 +11,15 @@
       "supportsTablet": true
     },
     "android": {
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO",
+        "VIBRATE",
+        "READ_PHONE_STATE",
+        "READ_CALL_LOG",
+        "READ_CONTACTS",
+        "BIND_NOTIFICATION_LISTENER_SERVICE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#13161C",
         "foregroundImage": "./assets/android-icon-foreground.png",

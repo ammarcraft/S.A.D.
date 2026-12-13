@@ -27,6 +27,7 @@ import { usePcBridge } from './src/hooks/usePcBridge';
 import { useSoundRadar } from './src/hooks/useSoundRadar';
 import { useDeskDoubleTap } from './src/hooks/useDeskDoubleTap';
 import { usePrivacyPresence } from './src/hooks/usePrivacyPresence';
+import { useRealCommsBridge } from './src/hooks/useRealCommsBridge';
 
 import BiometricGateway from './src/components/BiometricGateway';
 import AdminDashboardModal from './src/components/AdminDashboardModal';
@@ -156,6 +157,12 @@ export default function App() {
   });
   bridgeRef.current = bridge;
 
+  // Real Android Call & Notification Bridge -> PC Command Center
+  const commsBridge = useRealCommsBridge({
+    isConnected: bridge.isConnected,
+    sendAction: bridge.sendAction,
+  });
+
   const handleLogBreach = useCallback(
     (reason) => {
       logSecurityEvent({
@@ -180,13 +187,13 @@ export default function App() {
     (source) => {
       bridge.sendAction({
         action: 'GAZE_ALERT',
-        title: 'AMBIENT SOUND RADAR',
-        body: `KNOCK DETECTED (${source})`,
+        title: 'Knock! Knock!',
+        body: 'Ambient knock or voice call-out detected near user',
       });
       logSecurityEvent({
         type: 'KNOCK_DETECTED',
         userName: activeUser?.name || 'SYSTEM',
-        detail: `Acoustic knock alert (${source})`,
+        detail: `Knock! Knock! (${source})`,
       });
     },
     [bridge.sendAction, activeUser, logSecurityEvent]
@@ -350,7 +357,12 @@ export default function App() {
       if (msg.type === 'VOICE_STATUS') {
         if (typeof msg.available === 'boolean') setVoiceAvailable(msg.available);
         if (typeof msg.active === 'boolean') setVoiceActive(msg.active);
-        if (msg.phrase) setLastHeardPhrase(msg.phrase);
+        if (msg.phrase) {
+          setLastHeardPhrase(msg.phrase);
+          if (msg.isFinal) {
+            commsBridge.recordCallSpeechTurn('Ammar', msg.phrase);
+          }
+        }
         return;
       }
 
