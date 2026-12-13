@@ -43,6 +43,8 @@ export default function AdminDashboardModal({
   onClearLogs,
   onEnrollNewUser,
   onSyncAllToPc,
+  showGrantNotiAccess,
+  onGrantNotiAccess,
 }) {
   const [syncBadge, setSyncBadge] = useState(null);
 
@@ -146,6 +148,21 @@ export default function AdminDashboardModal({
               </Text>
             </TouchableOpacity>
           </View>
+
+          {showGrantNotiAccess && onGrantNotiAccess && (
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                onGrantNotiAccess();
+              }}
+              style={styles.grantNotiBtn}
+            >
+              <Text style={styles.grantNotiText}>
+                [GRANT NOTI ACCESS] • ENABLE ANDROID COMMS RELAY
+              </Text>
+            </TouchableOpacity>
+          )}
 
           <Text style={styles.sectionHeader}>[02 // ENROLLED BIOMETRIC DIRECTORY]</Text>
           {users.length === 0 ? (
@@ -394,6 +411,23 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontFamily: 'monospace',
     fontWeight: '900',
+  },
+  grantNotiBtn: {
+    backgroundColor: '#1F1711',
+    borderWidth: 2,
+    borderColor: '#FF6D00',
+    borderRadius: 8,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  grantNotiText: {
+    color: '#FF6D00',
+    fontSize: 10,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+    letterSpacing: 0.6,
   },
   userTop: {
     flexDirection: 'row',
