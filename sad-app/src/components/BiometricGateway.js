@@ -26,7 +26,7 @@ import {
 } from '../utils/biometricMath';
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 
-const AUTO_VERIFY_INTERVAL_MS = 1000;
+const AUTO_VERIFY_INTERVAL_MS = 600;
 
 /**
  * Spatial Biometric Auth System ("S.A.D. // BIOMETRIC GATEWAY").
@@ -96,14 +96,15 @@ function BiometricGateway({
     };
   }, []);
 
-  // Automatically default to CREATE ACCOUNT if no real operators exist
+  // Automatically default to CREATE ACCOUNT if empty; auto-select primary enrolled operator for LOGIN
   useEffect(() => {
     if (users.length === 0) {
       setTab('CREATE');
       setIsAdminRole(true);
       setSelectedUserId(null);
     } else if (!users.some((u) => u.id === selectedUserId)) {
-      setSelectedUserId(users[0].id);
+      const primaryOp = users.find((u) => u.role === 'SUPER_ADMIN') || users[0];
+      setSelectedUserId(primaryOp.id);
     }
   }, [users, selectedUserId]);
 
@@ -413,7 +414,7 @@ function BiometricGateway({
         if (!mountedRef.current) return;
 
         if (loginStage === 'FACE') {
-          const threshold = isManual ? 0.35 : 0.45;
+          const threshold = isManual ? 0.35 : 0.42;
           const res = matchFaceFraming(sig, selectedProfile, threshold);
           setMatchConfidence(res.confidence || 0);
 
@@ -422,17 +423,17 @@ function BiometricGateway({
             setVerifiedEyewearBadge(res.badge);
             setEyewearState(res.eyewearState);
             setLoginStage('INDEX');
-            stageCooldownUntilRef.current = Date.now() + 950;
+            stageCooldownUntilRef.current = Date.now() + 850;
             setLoginFeedback(
               `${res.badge} (${Math.round(res.confidence * 100)}%) -> SHOW HAND SIGN`
             );
           } else {
             setLoginFeedback(
-              `STAGE 1 FACE: ${Math.round((res.confidence || 0) * 100)}% — TAP [VERIFY NOW]`
+              `STAGE 1 FACE: ${Math.round((res.confidence || 0) * 100)}% — HANDS-FREE SCANNING...`
             );
           }
         } else if (loginStage === 'INDEX') {
-          const threshold = isManual ? 0.35 : 0.45;
+          const threshold = isManual ? 0.35 : 0.42;
           const res = matchIndexFraming(sig, selectedProfile, threshold);
           setMatchConfidence(res.confidence || 0);
 
@@ -448,7 +449,7 @@ function BiometricGateway({
             onLoginSuccess(selectedProfile, eyewearState);
           } else {
             setLoginFeedback(
-              `STAGE 2 HAND: ${Math.round((res.confidence || 0) * 100)}% — TAP [VERIFY NOW]`
+              `STAGE 2 HAND: ${Math.round((res.confidence || 0) * 100)}% — HANDS-FREE SCANNING...`
             );
           }
         }
@@ -481,7 +482,7 @@ function BiometricGateway({
     ]
   );
 
-  // Run 1000ms interval ONLY on [LOGIN] tab when isCameraReady === true (never on [CREATE ACCOUNT])
+  // Hands-free auto verification (~1.2s per stage) ONLY on [LOGIN] when isCameraReady === true
   useEffect(() => {
     if (verifyTimerRef.current) {
       clearInterval(verifyTimerRef.current);
@@ -498,6 +499,12 @@ function BiometricGateway({
       return;
     }
 
+    const firstShotTimer = setTimeout(() => {
+      if (!isCapturingRef.current) {
+        verifyLoginStage(false);
+      }
+    }, 450);
+
     verifyTimerRef.current = setInterval(() => {
       if (!isCapturingRef.current) {
         verifyLoginStage(false);
@@ -505,6 +512,7 @@ function BiometricGateway({
     }, AUTO_VERIFY_INTERVAL_MS);
 
     return () => {
+      clearTimeout(firstShotTimer);
       if (verifyTimerRef.current) {
         clearInterval(verifyTimerRef.current);
         verifyTimerRef.current = null;
@@ -670,7 +678,7 @@ function BiometricGateway({
             <View pointerEvents="none" style={styles.confidencePill}>
               <Text style={styles.confidenceText}>
                 {isCameraReady
-                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • AUTO 1000ms`
+                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • HANDS-FREE AUTO`
                   : 'INITIALIZING CAMERA...'}
               </Text>
             </View>
