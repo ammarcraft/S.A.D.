@@ -603,6 +603,12 @@ export default function App() {
         </>
       )}
 
+      {/* Floating "Knock! Knock!" Sound Radar Banner (zIndex: 9998) */}
+      <SoundRadarBanner
+        visible={soundRadar.knockAlertActive}
+        source={soundRadar.lastTriggerSource}
+      />
+
       {/* Acknowledged Alert Toast from Eclipse Radial ALERT Sector */}
       {ackAlertCard && (
         <View style={[styles.ackCard, { top: topInset + 10 }]}>
@@ -618,14 +624,16 @@ export default function App() {
         </View>
       )}
 
-      {/* Root-Level Eclipse Floating Bubble + Omniverse Radial Ring */}
-      <EclipseFloatingOrb
-        hasAlert={Boolean(eclipseAlert)}
-        alertId={eclipseAlert?.id || null}
-        onSelectMouse={handleOrbSelectMouse}
-        onSelectProfile={handleOrbSelectProfile}
-        onSelectAlert={handleOrbSelectAlert}
-      />
+      {/* Root-Level Eclipse Floating Bubble Overlay (VERY LAST child, zIndex & elevation 9999) */}
+      <View pointerEvents="box-none" style={styles.orbRootOverlay}>
+        <EclipseFloatingOrb
+          hasAlert={Boolean(eclipseAlert)}
+          alertId={eclipseAlert?.id || null}
+          onSelectMouse={handleOrbSelectMouse}
+          onSelectProfile={handleOrbSelectProfile}
+          onSelectAlert={handleOrbSelectAlert}
+        />
+      </View>
     </View>
   );
 }
@@ -634,6 +642,11 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.bg,
+  },
+  orbRootOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 9999,
+    elevation: 9999,
   },
   hudStage: {
     flex: 1,
@@ -645,7 +658,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: '6%',
     right: '6%',
-    zIndex: 85,
+    zIndex: 9990,
+    elevation: 9990,
     backgroundColor: COLORS.block,
     borderWidth: 2,
     borderColor: '#FF6D00',
