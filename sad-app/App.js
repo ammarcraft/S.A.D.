@@ -684,7 +684,7 @@ function SadAppShell() {
                 fps={activeMode.fps}
                 authActive={false}
                 authHighlightIndex={false}
-                voiceEnabled={voiceEnabled}
+                voiceEnabled={false}
                 sensitivity={sensitivity}
                 lastGestureLabel={lastGestureLabel}
                 isShieldActive={privacy.isShieldActive || currentModeLocked}
