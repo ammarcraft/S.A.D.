@@ -1,4 +1,4 @@
-﻿{
+{
   "cli": {
     "version": ">= 12.0.0",
     "appVersionSource": "local"
@@ -8,13 +8,13 @@
       "android": {
         "buildType": "apk"
       },
-      channel: "preview"
+      "channel": "preview"
     },
     "production": {
       "android": {
         "buildType": "apk"
       },
-      channel: "production"
+      "channel": "production"
     }
   }
 }
