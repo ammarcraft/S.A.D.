@@ -19,6 +19,8 @@
         "android.permission.READ_PHONE_STATE",
         "android.permission.READ_CALL_LOG",
         "android.permission.READ_CONTACTS",
+        "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
@@ -43,7 +45,8 @@
       "expo-audio",
       "expo-font",
       "expo-asset",
-      "./plugins/withEclipseOverlay"
+      "./plugins/withEclipseOverlay",
+      "./plugins/withSadCommsListener"
     ],
     "extra": {
       "eas": {
