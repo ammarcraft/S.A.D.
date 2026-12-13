@@ -20,7 +20,11 @@
         "READ_CONTACTS",
         "BIND_NOTIFICATION_LISTENER_SERVICE",
         "SYSTEM_ALERT_WINDOW",
-        "FOREGROUND_SERVICE"
+        "FOREGROUND_SERVICE",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#13161C",
@@ -37,6 +41,11 @@
       "expo-font",
       "expo-asset",
       "./plugins/withEclipseOverlay"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "67375b10-05d7-435b-8891-16b8fc573029"
+      }
+    }
   }
 }
