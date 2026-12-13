@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "S.A.D.",
+    "name": "SAD",
     "slug": "sad-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -46,7 +46,8 @@
       "expo-font",
       "expo-asset",
       "./plugins/withEclipseOverlay",
-      "./plugins/withSadCommsListener"
+      "./plugins/withSadCommsListener",
+      "./plugins/withSadDisplayName.js"
     ],
     "extra": {
       "eas": {
