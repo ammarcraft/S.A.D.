@@ -336,6 +336,12 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
               const num = String(phoneNumber || '').trim();
               if (event === 'Incoming' || event === 'Dialing') {
                 const saved = resolveSavedName(num);
+                DeviceEventEmitter.emit('SAD_COMMS_ALERT', {
+                  id: `call_live_${Date.now()}`,
+                  kind: 'CALL',
+                  title: `${event.toUpperCase()} CALL • ${saved}`,
+                  body: num || 'Private Number',
+                });
                 callSessionRef.current = {
                   active: true,
                   startedAt: Date.now(),
@@ -408,7 +414,13 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
     };
   }, [refreshContactsIndex, resolveSavedName]);
 
+  const clearCommsAlert = useCallback(() => {
+    setLatestCommsAlert(null);
+  }, []);
+
   return {
+    latestCommsAlert,
+    clearCommsAlert,
     recordCallSpeechTurn,
     flushOfflineQueue,
   };
