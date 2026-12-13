@@ -1,0 +1,7 @@
+﻿{
+  "files.autoSave": "afterDelay",
+  "files.autoSaveDelay": 1500,
+  "git.autofetch": true,
+  "git.confirmSync": false,
+  "git.enableSmartCommit": true
+}
