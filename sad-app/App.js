@@ -76,7 +76,17 @@ function SadAppShell() {
   const [voiceActive, setVoiceActive] = useState(false);
   const [lastHeardPhrase, setLastHeardPhrase] = useState('');
   const [lastTriggeredCmd, setLastTriggeredCmd] = useState(null);
-  const voiceFallbackTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (activeMode.id !== 'PC_MOUSE') {
+      handStreakRef.current = 0;
+      if (handLostTimerRef.current) {
+        clearTimeout(handLostTimerRef.current);
+        handLostTimerRef.current = null;
+      }
+      setHandDetected(false);
+    }
+  }, [activeMode.id]);
 
   // Eclipse Floating Orb Alert state (Calls, Notifications, Knock! Knock!)
   const [eclipseAlert, setEclipseAlert] = useState(null);
@@ -114,7 +124,6 @@ function SadAppShell() {
       mounted = false;
       if (gestureClearTimerRef.current) clearTimeout(gestureClearTimerRef.current);
       if (ackTimerRef.current) clearTimeout(ackTimerRef.current);
-      if (voiceFallbackTimerRef.current) clearTimeout(voiceFallbackTimerRef.current);
       if (handLostTimerRef.current) clearTimeout(handLostTimerRef.current);
     };
   }, []);
