@@ -1164,6 +1164,18 @@ async def handle_client(websocket):
             if action == "PING":
                 await websocket.send(json.dumps({"type": "PONG", "t": data.get("t")}))
 
+            elif action == "HELLO" or data.get("type") == "HELLO":
+                ts = datetime.now().strftime("%H:%M:%S")
+                ack = {
+                    "type": "HELLO_ACK",
+                    "status": "OK",
+                    "server": "S.A.D. PC AGENT",
+                    "client": data.get("client", "phone"),
+                    "ts": ts,
+                }
+                await websocket.send(json.dumps(ack))
+                await emit_log("BRIDGE_HELLO", f"Handshake OK ({ack['client']})", "PASS")
+
             elif action == "VOICE_COMMAND_AUDIO" or data.get("type") == "VOICE_COMMAND_AUDIO":
                 b64_audio = data.get("audio_base64", "")
                 fmt = data.get("format", "m4a")
@@ -1288,7 +1300,7 @@ async def handle_client(websocket):
                 cursor_sensitivity = max(0.20, min(1.80, float(data.get("value", 0.70))))
                 await broadcast({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity})
 
-            elif action == "CURSOR":
+            elif action in ("CURSOR", "AIR_MOUSE_MOVE"):
                 raw_x = max(0.0, min(1.0, float(data.get("x", 0.5))))
                 raw_y = max(0.0, min(1.0, float(data.get("y", 0.5))))
                 last_raw_x = raw_x
@@ -1351,17 +1363,21 @@ async def handle_client(websocket):
                 keyboard.release(Key.media_play_pause)
                 await emit_log("PALM_MEDIA", "Play/Pause toggled", "PASS")
 
-            elif action == "PASTE_TEXT":
+            elif action in ("PASTE_TEXT", "TELEPORT_TEXT"):
                 text = data.get("text", "")
                 source = data.get("source", "OCR / CLIPBOARD")
                 if text:
-                    if pyperclip is not None:
-                        pyperclip.copy(text)
-                    elif pyautogui is not None:
-                        pyautogui.write(text)
-                    with keyboard.pressed(Key.ctrl):
-                        keyboard.press('v')
-                        keyboard.release('v')
+                    try:
+                        if pyperclip is not None:
+                            pyperclip.copy(text)
+                        elif pyautogui is not None:
+                            pyautogui.write(text)
+                        if not data.get("noKeystroke"):
+                            with keyboard.pressed(Key.ctrl):
+                                keyboard.press('v')
+                                keyboard.release('v')
+                    except Exception:
+                        pass
                     ts = datetime.now().strftime("%H:%M:%S")
                     await broadcast({"type": "OCR_TEXT", "text": text, "source": source, "ts": ts})
                     await emit_log("TELEPORT_TEXT", f"{source}: {text[:36]}...", "PASS")
