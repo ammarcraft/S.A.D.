@@ -104,17 +104,9 @@ export default function TopBridgeBar({
           >
             <Ionicons
               name="settings-outline"
-              size={12}
+              size={13}
               color={isAccessEnabled ? COLORS.accent : COLORS.alert}
             />
-            <Text
-              style={[
-                styles.settingsBtnText,
-                !isAccessEnabled && { color: COLORS.alert },
-              ]}
-            >
-              SETTINGS
-            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -293,21 +285,14 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   settingsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
+    width: 26,
+    height: 24,
+    borderRadius: 6,
     backgroundColor: COLORS.block,
     borderWidth: 2,
     borderColor: COLORS.border,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-  },
-  settingsBtnText: {
-    color: COLORS.textPrimary,
-    fontSize: 8.5,
-    fontFamily: 'monospace',
-    fontWeight: '900',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   logoutBtn: {
     width: 26,
