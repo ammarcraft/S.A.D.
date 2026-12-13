@@ -275,25 +275,26 @@ function SadAppShell() {
 
   const resolveLocalVoiceCadence = useCallback(
     (clip) => {
-      const syl = clip?.syllableCount || 1;
-      if (syl === 1) {
-        return activeMode.id === 'PC_MOUSE'
-          ? { cmd: 'CLICK', label: 'click (cadence)' }
-          : { cmd: 'GUARD_MODE', label: 'guard (cadence)' };
-      }
+      const syl = clip?.syllableCount || 0;
+      if (syl < 2) return null;
       if (syl === 2) {
         return activeMode.id === 'PC_MOUSE'
           ? { cmd: 'GUARD_MODE', label: 'guard (cadence)' }
           : { cmd: 'SWITCH_PC', label: 'switch pc (cadence)' };
       }
-      return { cmd: 'TELEPORT', label: 'teleport (cadence)' };
+      if (syl === 3) {
+        return { cmd: 'TELEPORT', label: 'teleport (cadence)' };
+      }
+      return { cmd: 'LOCK', label: 'lock (cadence)' };
     },
     [activeMode.id]
   );
 
   const handleVoiceClipReady = useCallback(
     (clip) => {
-      if (!isAccessEnabled || !voiceEnabled || !clip) return;
+      if (!isAccessEnabled || !voiceEnabled || !clip || (clip.syllableCount || 0) < 2) {
+        return;
+      }
       setLastHeardPhrase('LISTENING CLIP (1.8s)...');
 
       if (voiceFallbackTimerRef.current) {
@@ -314,7 +315,7 @@ function SadAppShell() {
       voiceFallbackTimerRef.current = setTimeout(() => {
         voiceFallbackTimerRef.current = null;
         const fallback = resolveLocalVoiceCadence(clip);
-        if (executeVoiceCommandRef.current) {
+        if (fallback && executeVoiceCommandRef.current) {
           executeVoiceCommandRef.current(fallback.cmd, fallback.label);
         }
       }, waitMs);
@@ -622,13 +623,11 @@ function SadAppShell() {
     : activeMode.id === 'GUARD'
     ? privacy.presenceLabel
     : activeMode.id === 'PC_MOUSE'
-    ? lastGestureLabel
-      ? `AIR // ${lastGestureLabel}`
-      : !handDetected
+    ? !handDetected
       ? 'NO HAND'
-      : airCursor
-      ? `AIR // ${airCursor.x.toFixed(2)}, ${airCursor.y.toFixed(2)}`
-      : `AIR MOUSE // ${sensitivity.toFixed(2)}x`
+      : lastGestureLabel
+      ? `HAND LOCKED • ${lastGestureLabel}`
+      : 'HAND LOCKED'
     : privacy.gazeFacingLaptop
     ? 'TELEPORT // GAZE LOCKED ON PC'
     : 'TELEPORT // GAZE AWAY';
