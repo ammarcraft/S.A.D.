@@ -478,8 +478,10 @@ export default function EclipseFloatingOrb({
                     },
                   ]}
                 >
-                  <View style={[styles.pointerStem, { backgroundColor: pointerAccent }]} />
-                  <View style={[styles.pointerTip, { borderLeftColor: pointerAccent }]} />
+                  <View style={styles.pointerHalfRight}>
+                    <View style={[styles.pointerStem, { backgroundColor: pointerAccent }]} />
+                    <View style={[styles.pointerTip, { borderLeftColor: pointerAccent }]} />
+                  </View>
                 </View>
 
                 <View
@@ -658,11 +660,17 @@ const styles = StyleSheet.create({
   },
   pointerArmPivot: {
     position: 'absolute',
-    left: DIAL_CENTER,
-    top: DIAL_CENTER - 2,
+    left: DIAL_CENTER - POINTER_RADIUS,
+    top: DIAL_CENTER - 6,
+    width: POINTER_RADIUS * 2,
+    height: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  pointerHalfRight: {
+    marginLeft: POINTER_RADIUS,
     width: POINTER_RADIUS,
-    height: 4,
-    transformOrigin: 'left center',
+    height: 12,
     flexDirection: 'row',
     alignItems: 'center',
   },
