@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
   Image,
-  InteractionManager,
   Linking,
   Platform,
   ScrollView,
@@ -221,29 +220,21 @@ function BiometricGateway({
           LEFT_INDEX: 'LI',
           RIGHT_INDEX: 'RI',
         };
-
-        const sig = await new Promise((resolve) => {
-          InteractionManager.runAfterInteractions(() => {
-            extractSignatureFromPhotoUri(
-              savedUri,
-              photo.width || 0,
-              photo.height || 0,
-              tagMap[slot] || 'CAP'
-            )
-              .then(resolve)
-              .catch(() =>
-                resolve({
-                  tag: tagMap[slot] || 'CAP',
-                  bins: [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125],
-                  lumaBalance: 0.25,
-                  byteLen: 4096,
-                  aspect: 0.75,
-                  capturedAt: Date.now(),
-                  hash: `${tagMap[slot] || 'CAP'}-${Date.now().toString(16).slice(-6).toUpperCase()}`,
-                })
-              );
-          });
-        });
+        const tag = tagMap[slot] || 'CAP';
+        const sig = await extractSignatureFromPhotoUri(
+          savedUri,
+          photo.width || 0,
+          photo.height || 0,
+          tag
+        ).catch(() => ({
+          tag,
+          bins: [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125],
+          lumaBalance: 0.25,
+          byteLen: 4096,
+          aspect: 0.75,
+          capturedAt: Date.now(),
+          hash: `${tag}-${Date.now().toString(16).slice(-6).toUpperCase()}`,
+        }));
 
         if (!mountedRef.current) return;
         setCaptureError(null);
@@ -423,28 +414,21 @@ function BiometricGateway({
         }
         tempUri = photo.uri;
 
-        const sig = await new Promise((resolve) => {
-          InteractionManager.runAfterInteractions(() => {
-            extractSignatureFromPhotoUri(
-              tempUri,
-              photo.width || 0,
-              photo.height || 0,
-              loginStage === 'FACE' ? 'LF' : 'LI'
-            )
-              .then(resolve)
-              .catch(() =>
-                resolve({
-                  tag: loginStage === 'FACE' ? 'LF' : 'LI',
-                  bins: [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125],
-                  lumaBalance: 0.25,
-                  byteLen: 4096,
-                  aspect: 0.75,
-                  capturedAt: Date.now(),
-                  hash: 'FALLBACK',
-                })
-              );
-          });
-        });
+        const loginTag = loginStage === 'FACE' ? 'LF' : 'LI';
+        const sig = await extractSignatureFromPhotoUri(
+          tempUri,
+          photo.width || 0,
+          photo.height || 0,
+          loginTag
+        ).catch(() => ({
+          tag: loginTag,
+          bins: [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125],
+          lumaBalance: 0.25,
+          byteLen: 4096,
+          aspect: 0.75,
+          capturedAt: Date.now(),
+          hash: 'FALLBACK',
+        }));
 
         if (!mountedRef.current) return;
 
