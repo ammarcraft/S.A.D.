@@ -4,7 +4,7 @@ import { COLORS } from '../constants/theme';
 
 /**
  * Floating acoustic radar HUD banner triggered when ANC Sound Radar detects
- * a sharp room knock / doorbell spike (or via Test Knock Alert).
+ * a sharp room knock or voice call-out (or via Test Knock).
  */
 export default function SoundRadarBanner({ visible, source }) {
   const pulse = useRef(new Animated.Value(0.6)).current;
@@ -27,9 +27,9 @@ export default function SoundRadarBanner({ visible, source }) {
     <Animated.View pointerEvents="none" style={[styles.banner, { opacity: pulse }]}>
       <View style={styles.dot} />
       <View style={styles.textCol}>
-        <Text style={styles.title}>AMBIENT SOUND RADAR // KNOCK DETECTED</Text>
+        <Text style={styles.title}>Knock! Knock!</Text>
         <Text style={styles.sub}>
-          SRC: {source || 'LOCAL MIC'} • FORWARDED TO PC HUD
+          Ambient knock or call-out ({source || 'LOCAL MIC'}) • SENT TO PC
         </Text>
       </View>
     </Animated.View>
@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
   },
   title: {
     color: COLORS.textPrimary,
-    fontSize: 10.5,
+    fontSize: 11.5,
     fontFamily: 'monospace',
     fontWeight: '900',
     letterSpacing: 0.9,
@@ -77,6 +77,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontFamily: 'monospace',
     fontWeight: '700',
-    letterSpacing: 0.8,
+    letterSpacing: 0.6,
   },
 });

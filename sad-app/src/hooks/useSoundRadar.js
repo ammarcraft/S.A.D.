@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Vibration } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import {
   RecordingPresets,
@@ -15,7 +16,8 @@ const RECORDER_OPTIONS = {
 
 /**
  * ANC Headphone Sound Radar using local expo-audio metering.
- * Detects sharp room knocks / doorbell spikes purely on-device without uploading audio.
+ * Detects sharp room knocks or voice call-outs purely on-device and triggers
+ * a subtle double-pulse vibration ([0, 75, 55, 75]) + "Knock! Knock!" HUD alert.
  */
 export function useSoundRadar({ onKnockDetected }) {
   const [radarEnabled, setRadarEnabled] = useState(false);
@@ -46,6 +48,10 @@ export function useSoundRadar({ onKnockDetected }) {
     setLastTriggerSource(source);
     setKnockAlertActive(true);
 
+    // Subtle, gentle double-pulse vibration for Knock! Knock! alert
+    try {
+      Vibration.vibrate([0, 75, 55, 75]);
+    } catch (_vErr) {}
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
 
     if (onKnockRef.current) {
@@ -92,9 +98,7 @@ export function useSoundRadar({ onKnockDetected }) {
       if (recorder.isRecording) {
         await recorder.stop();
       }
-    } catch (_err) {
-      // ignore stop errors
-    }
+    } catch (_err) {}
   }, [recorder]);
 
   const toggleRadar = useCallback(async () => {
@@ -105,7 +109,7 @@ export function useSoundRadar({ onKnockDetected }) {
     }
   }, [radarEnabled, startRadar, stopRadar]);
 
-  // Process local dBFS metering frames for transient spike detection
+  // Process local dBFS metering frames for transient knock or voice call-out spikes
   useEffect(() => {
     if (!radarEnabled || !recorderState.isRecording) return;
     if (typeof recorderState.metering !== 'number') return;
@@ -113,17 +117,14 @@ export function useSoundRadar({ onKnockDetected }) {
     const db = Math.max(-90, Math.min(0, recorderState.metering));
     setDbLevel(Math.round(db));
 
-    // Normalize -60..0 dB to 0..1 for HUD radar visualization
     const norm = Math.max(0, Math.min(1, (db + 60) / 55));
     setNormalizedLevel(norm);
 
     const delta = db - baselineDbRef.current;
-    // Detect sharp knock/doorbell transient above ambient noise floor
-    if (db > -18 && delta > 18) {
+    if (db > -20 && delta > 16) {
       fireKnockAlert('LIVE MIC');
     }
 
-    // Slow rolling ambient baseline so steady speech/fan noise adapts
     baselineDbRef.current = baselineDbRef.current * 0.92 + db * 0.08;
   }, [radarEnabled, recorderState.isRecording, recorderState.metering, fireKnockAlert]);
 
