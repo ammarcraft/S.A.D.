@@ -196,6 +196,11 @@ function BiometricGateway({
   // Enrollment capture: NO background loop competes on [CREATE ACCOUNT], reliable Android Camera2 call
   const handleCaptureEnrollment = useCallback(
     async (slot) => {
+      if ((slot === 'BARE_FACE' || slot === 'GLASSES_FACE') && !nameInput.trim()) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        setCaptureError('Please enter Operator Name first');
+        return;
+      }
       if (!isCameraReady || isCapturingRef.current) return;
       if (!cameraRef.current || !isAccessEnabled || !hasPermission) {
         setCaptureError('Camera is not active or PHONE ACCESS is OFF.');
@@ -263,7 +268,7 @@ function BiometricGateway({
         if (mountedRef.current) setIsCapturing(false);
       }
     },
-    [isCameraReady, isAccessEnabled, hasPermission, persistPhotoSafe]
+    [isCameraReady, isAccessEnabled, hasPermission, nameInput, persistPhotoSafe]
   );
 
   const handleSaveOperatorAccount = useCallback(async () => {
@@ -818,7 +823,12 @@ function BiometricGateway({
               <View style={styles.stepBody}>
                 <TextInput
                   value={nameInput}
-                  onChangeText={setNameInput}
+                  onChangeText={(txt) => {
+                    setNameInput(txt);
+                    if (txt.trim() && captureError === 'Please enter Operator Name first') {
+                      setCaptureError(null);
+                    }
+                  }}
                   placeholder="Enter Operator Name"
                   placeholderTextColor={COLORS.textSecondary}
                   style={styles.textInput}
