@@ -31,7 +31,7 @@ const STAGE1_REQUIRED_STREAK = 2;
 const STAGE1_MIN_CONFIDENCE = 0.74;
 const STAGE2_REQUIRED_STREAK = 1;
 const STAGE2_MIN_CONFIDENCE = 0.72;
-const AUTO_SCAN_INTERVAL_MS = 900;
+const AUTO_SCAN_INTERVAL_MS = 850;
 
 /**
  * Strict Real Dual-State Spatial Biometric Gateway ("S.A.D. // BIOMETRIC GATEWAY").
@@ -44,6 +44,7 @@ function BiometricGateway({
   initialTab,
   onCreateAccount,
   onLoginSuccess,
+  onAuthenticated,
   onDeleteUser,
   onOpenSettings,
   onLogSecurityEvent,
@@ -77,7 +78,7 @@ function BiometricGateway({
   const [verifiedEyewearBadge, setVerifiedEyewearBadge] = useState(null);
   const [eyewearState, setEyewearState] = useState('BARE_FACE');
   const [loginFeedback, setLoginFeedback] = useState(
-    'STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 900ms)'
+    'STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 850ms)'
   );
   const [matchConfidence, setMatchConfidence] = useState(0);
   const [accessDeniedAlert, setAccessDeniedAlert] = useState(false);
@@ -121,8 +122,12 @@ function BiometricGateway({
 
   useEffect(() => {
     if (initialTab && (users.length > 0 || initialTab === 'CREATE')) {
-      setIsCameraReady(false);
-      setTab(initialTab);
+      setTab((prev) => {
+        if (prev !== initialTab) {
+          setIsCameraReady(false);
+        }
+        return initialTab;
+      });
     }
   }, [initialTab, users.length]);
 
@@ -159,7 +164,7 @@ function BiometricGateway({
       if (nextTab === 'LOGIN') {
         setLoginStage('FACE');
         setVerifiedEyewearBadge(null);
-        setLoginFeedback('STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 900ms)');
+        setLoginFeedback('STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 850ms)');
       } else {
         setEnrollStep(1);
       }
@@ -444,7 +449,7 @@ function BiometricGateway({
               setLoginStage('INDEX');
               faceMatchStreakRef.current = 0;
               handMatchStreakRef.current = 0;
-              stageCooldownUntilRef.current = Date.now() + 850;
+              stageCooldownUntilRef.current = Date.now() + 500;
               setLoginFeedback(
                 `${res.badge} (${pct}%) -> STAGE 2/2: RAISE ENROLLED HAND SIGN`
               );
@@ -500,7 +505,10 @@ function BiometricGateway({
                 userName: selectedProfile.name,
                 detail: `${verifiedEyewearBadge || 'FACE OK'} + ${res.hand.toUpperCase()} HAND (${pct}%)`,
               });
-              onLoginSuccess(selectedProfile, eyewearState);
+              const unlockCb = onAuthenticated || onLoginSuccess;
+              if (unlockCb) {
+                unlockCb(selectedProfile, eyewearState);
+              }
             } else {
               Haptics.selectionAsync().catch(() => {});
               setLoginFeedback(
@@ -510,7 +518,7 @@ function BiometricGateway({
           } else {
             handMatchStreakRef.current = 0;
             setAccessDeniedAlert(false);
-            setStage2HandDetected(pct >= 60);
+            setStage2HandDetected(!fp.isFlatOrCovered && pct >= 50);
             setLoginFeedback(
               `STAGE 2 HAND: ${pct}% (NEED 72%)`
             );
@@ -542,6 +550,7 @@ function BiometricGateway({
       verifiedEyewearBadge,
       onLogSecurityEvent,
       onLoginSuccess,
+      onAuthenticated,
     ]
   );
 
@@ -788,7 +797,7 @@ function BiometricGateway({
                 ]}
               >
                 {isCameraReady
-                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • AUTO 900ms`
+                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • AUTO 850ms`
                   : 'INITIALIZING CAMERA...'}
               </Text>
             </View>
@@ -847,7 +856,7 @@ function BiometricGateway({
                           setLoginStage('FACE');
                           setVerifiedEyewearBadge(null);
                           resetVerifyProgress();
-                          setLoginFeedback('STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 900ms)');
+                          setLoginFeedback('STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 850ms)');
                         }}
                         style={styles.operatorSelectArea}
                       >

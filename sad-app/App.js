@@ -67,6 +67,8 @@ function SadAppShell() {
   const airCursorRef = useRef(null);
   const lastCursorUiAtRef = useRef(0);
   const [lastGestureLabel, setLastGestureLabel] = useState(null);
+  const handStreakRef = useRef(0);
+  const handLostTimerRef = useRef(null);
 
   // Always-on Hands-Free Voice state
   const [voiceEnabled, setVoiceEnabled] = useState(true);
@@ -113,6 +115,7 @@ function SadAppShell() {
       if (gestureClearTimerRef.current) clearTimeout(gestureClearTimerRef.current);
       if (ackTimerRef.current) clearTimeout(ackTimerRef.current);
       if (voiceFallbackTimerRef.current) clearTimeout(voiceFallbackTimerRef.current);
+      if (handLostTimerRef.current) clearTimeout(handLostTimerRef.current);
     };
   }, []);
 
@@ -521,11 +524,39 @@ function SadAppShell() {
       }
 
       if (msg.type === 'HAND_FRAME') {
+        const lm = msg.landmarks;
+        if (Array.isArray(lm) && lm.length >= 21) {
+          const wx = lm[0][0];
+          const wy = lm[0][1];
+          const cx = (lm[0][0] + lm[5][0] + lm[9][0] + lm[13][0] + lm[17][0]) / 5;
+          const cy = (lm[0][1] + lm[5][1] + lm[9][1] + lm[13][1] + lm[17][1]) / 5;
+          const inCenterFace =
+            (cx >= 0.28 && cx <= 0.72 && cy >= 0.12 && cy <= 0.58) ||
+            (wx >= 0.28 && wx <= 0.72 && wy >= 0.12 && wy <= 0.58);
+          if (inCenterFace && handStreakRef.current < 3) {
+            handStreakRef.current = 0;
+            return;
+          }
+        }
+        handStreakRef.current += 1;
+        if (handStreakRef.current < 3) {
+          return;
+        }
+        if (handLostTimerRef.current) clearTimeout(handLostTimerRef.current);
+        handLostTimerRef.current = setTimeout(() => {
+          handStreakRef.current = 0;
+          setHandDetected(false);
+        }, 350);
         setHandDetected((prev) => (prev ? prev : true));
         return;
       }
 
       if (msg.type === 'HAND_LOST') {
+        handStreakRef.current = 0;
+        if (handLostTimerRef.current) {
+          clearTimeout(handLostTimerRef.current);
+          handLostTimerRef.current = null;
+        }
         setHandDetected((prev) => (prev ? false : prev));
         return;
       }
@@ -622,6 +653,7 @@ function SadAppShell() {
           initialTab={gatewayTab}
           onCreateAccount={handleCreateAccount}
           onLoginSuccess={handleLoginSuccess}
+          onAuthenticated={handleLoginSuccess}
           onDeleteUser={handleDeleteUser}
           onOpenSettings={() => setSettingsOpen(true)}
           onLogSecurityEvent={logSecurityEvent}

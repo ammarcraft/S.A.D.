@@ -129,8 +129,15 @@ export function usePcBridge({
         try {
           socket.close();
         } catch (_e) {}
+        if (wsRef.current === socket) {
+          wsRef.current = null;
+          setStatus(shouldConnectRef.current ? 'reconnecting' : 'disconnected');
+          if (shouldConnectRef.current) {
+            scheduleReconnect();
+          }
+        }
       }
-    }, 2300);
+    }, 3000);
 
     socket.onopen = () => {
       if (wsRef.current !== socket) return;
@@ -249,7 +256,7 @@ export function usePcBridge({
       const isOpen = sock && sock.readyState === WebSocket.OPEN;
       if (isOpen || statusRef.current === 'connected') return;
 
-      if (Date.now() - lastAttemptAtRef.current >= 2350) {
+      if (Date.now() - lastAttemptAtRef.current >= 2450) {
         shouldConnectRef.current = true;
         if (openConnectionRef.current) {
           openConnectionRef.current();

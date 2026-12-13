@@ -79,20 +79,48 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const [livePinchActive, setLivePinchActive] = useState(false);
   const [liveFaceBox, setLiveFaceBox] = useState(null);
   const lastHandFrameAtRef = useRef(0);
+  const handStreakRef = useRef(0);
+  const handConfirmedRef = useRef(false);
+
+  const isClusterOutsideFaceZone = useCallback((lm, alreadyTracking) => {
+    if (!Array.isArray(lm) || lm.length < 21) return false;
+    const wx = lm[0][0];
+    const wy = lm[0][1];
+    const palmIdx = [0, 5, 9, 13, 17];
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < palmIdx.length; i++) {
+      cx += lm[palmIdx[i]][0];
+      cy += lm[palmIdx[i]][1];
+    }
+    cx /= palmIdx.length;
+    cy /= palmIdx.length;
+    const tx = lm[8][0];
+    const ty = lm[8][1];
+
+    const inFace = (x, y) => x >= 0.28 && x <= 0.72 && y >= 0.12 && y <= 0.58;
+    if (!alreadyTracking && (inFace(cx, cy) || inFace(wx, wy))) return false;
+    if (inFace(cx, cy) && inFace(wx, wy) && inFace(tx, ty)) return false;
+    return true;
+  }, []);
 
   useEffect(() => {
     if (mode !== 'PC_MOUSE') {
+      handStreakRef.current = 0;
+      handConfirmedRef.current = false;
       setLiveLandmarks(null);
       setLivePinchActive(false);
       setLiveFaceBox(null);
     }
   }, [mode]);
 
-  // Clear handDetected cleanly if MediaPipe stream stops sending HAND_FRAME for >450ms
+  // Reset handDetected cleanly within 350ms if hand leaves frame
   useEffect(() => {
     if (!liveLandmarks) return;
     const watchdog = setInterval(() => {
-      if (Date.now() - lastHandFrameAtRef.current > 450) {
+      if (Date.now() - lastHandFrameAtRef.current > 350) {
+        handStreakRef.current = 0;
+        handConfirmedRef.current = false;
         setLiveLandmarks(null);
         setLivePinchActive(false);
         setLiveFaceBox(null);
@@ -100,7 +128,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           onMessageRef.current({ type: 'HAND_LOST' });
         }
       }
-    }, 250);
+    }, 100);
     return () => clearInterval(watchdog);
   }, [liveLandmarks]);
 
@@ -225,16 +253,40 @@ const SpatialVisor = forwardRef(function SpatialVisor(
         return;
       }
       if (msg.type === 'HAND_FRAME' && Array.isArray(msg.landmarks)) {
+        if (!isClusterOutsideFaceZone(msg.landmarks, handConfirmedRef.current)) {
+          handStreakRef.current = 0;
+          if (handConfirmedRef.current) {
+            handConfirmedRef.current = false;
+            setLiveLandmarks(null);
+            setLivePinchActive(false);
+            setLiveFaceBox(null);
+            if (onMessageRef.current) {
+              onMessageRef.current({ type: 'HAND_LOST' });
+            }
+          }
+          return;
+        }
+        handStreakRef.current += 1;
+        if (handStreakRef.current < 3) {
+          return;
+        }
+        handConfirmedRef.current = true;
         lastHandFrameAtRef.current = Date.now();
         setLiveLandmarks(msg.landmarks);
         setLivePinchActive(Boolean(msg.pinchActive));
         if (msg.faceBox) setLiveFaceBox(msg.faceBox);
         if (onMessageRef.current) {
-          onMessageRef.current({ type: 'HAND_FRAME' });
+          onMessageRef.current({
+            type: 'HAND_FRAME',
+            landmarks: msg.landmarks,
+            pinchActive: Boolean(msg.pinchActive),
+          });
         }
         return;
       }
       if (msg.type === 'HAND_LOST') {
+        handStreakRef.current = 0;
+        handConfirmedRef.current = false;
         setLiveLandmarks(null);
         setLivePinchActive(false);
         setLiveFaceBox(null);
@@ -597,36 +649,5 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 4,
-  },
-  touchReticleWrap: {
-    position: 'absolute',
-    left: '50%',
-    top: '50%',
-    marginLeft: -22,
-    marginTop: -22,
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  touchCrosshairH: {
-    position: 'absolute',
-    width: 44,
-    height: 1.5,
-    backgroundColor: 'rgba(0, 229, 255, 0.65)',
-  },
-  touchCrosshairV: {
-    position: 'absolute',
-    width: 1.5,
-    height: 44,
-    backgroundColor: 'rgba(0, 229, 255, 0.65)',
-  },
-  touchPuck: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: '#00E5FF',
-    backgroundColor: 'rgba(0, 229, 255, 0.2)',
   },
 });
