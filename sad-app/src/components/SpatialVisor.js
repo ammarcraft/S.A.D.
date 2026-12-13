@@ -22,7 +22,6 @@ import { COLORS } from '../constants/theme';
 import { VISOR_HTML } from '../utils/visorHtml';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useReliableCameraPermission } from '../hooks/useReliableCameraPermission';
-import FaceRayTraceOverlay from './FaceRayTraceOverlay';
 import HandSkeletonOverlay from './HandSkeletonOverlay';
 
 /**
@@ -78,77 +77,30 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const [visorSize, setVisorSize] = useState({ w: 320, h: 240 });
   const [liveLandmarks, setLiveLandmarks] = useState(null);
   const [livePinchActive, setLivePinchActive] = useState(false);
-  const [liveFaceBox, setLiveFaceBox] = useState(null);
-  const [guardFaceCount, setGuardFaceCount] = useState(0);
-  const [guardFaceBox, setGuardFaceBox] = useState(null);
-  const lastGuardTelemetryAtRef = useRef(0);
   const lastHandFrameAtRef = useRef(0);
   const handStreakRef = useRef(0);
-  const handConfirmedRef = useRef(false);
-
-  const isClusterOutsideFaceZone = useCallback((lm, alreadyTracking) => {
-    if (!Array.isArray(lm) || lm.length < 21) return false;
-    const wx = lm[0][0];
-    const wy = lm[0][1];
-    const palmIdx = [0, 5, 9, 13, 17];
-    let cx = 0;
-    let cy = 0;
-    for (let i = 0; i < palmIdx.length; i++) {
-      cx += lm[palmIdx[i]][0];
-      cy += lm[palmIdx[i]][1];
-    }
-    cx /= palmIdx.length;
-    cy /= palmIdx.length;
-    const tx = lm[8][0];
-    const ty = lm[8][1];
-
-    const inFace = (x, y) => x >= 0.28 && x <= 0.72 && y >= 0.12 && y <= 0.58;
-    if (!alreadyTracking && (inFace(cx, cy) || inFace(wx, wy))) return false;
-    if (inFace(cx, cy) && inFace(wx, wy) && inFace(tx, ty)) return false;
-    return true;
-  }, []);
 
   useEffect(() => {
     if (mode !== 'PC_MOUSE') {
       handStreakRef.current = 0;
-      handConfirmedRef.current = false;
       setLiveLandmarks(null);
       setLivePinchActive(false);
-      setLiveFaceBox(null);
-    }
-    if (mode !== 'GUARD') {
-      setGuardFaceCount(0);
-      setGuardFaceBox(null);
     }
   }, [mode]);
 
-  // Clear GUARD face ray-trace overlay cleanly when no telemetry or face disappears
-  useEffect(() => {
-    if (mode !== 'GUARD' || guardFaceCount === 0) return;
-    const guardWatchdog = setInterval(() => {
-      if (Date.now() - lastGuardTelemetryAtRef.current > 900) {
-        setGuardFaceCount(0);
-        setGuardFaceBox(null);
-      }
-    }, 300);
-    return () => clearInterval(guardWatchdog);
-  }, [mode, guardFaceCount]);
-
-  // Reset handDetected cleanly within 350ms if hand leaves frame
+  // Reset handDetected cleanly within 400ms when hand leaves frame
   useEffect(() => {
     if (!liveLandmarks) return;
     const watchdog = setInterval(() => {
-      if (Date.now() - lastHandFrameAtRef.current > 350) {
+      if (Date.now() - lastHandFrameAtRef.current > 400) {
         handStreakRef.current = 0;
-        handConfirmedRef.current = false;
         setLiveLandmarks(null);
         setLivePinchActive(false);
-        setLiveFaceBox(null);
         if (onMessageRef.current) {
           onMessageRef.current({ type: 'HAND_LOST' });
         }
       }
-    }, 100);
+    }, 120);
     return () => clearInterval(watchdog);
   }, [liveLandmarks]);
 
@@ -273,28 +225,13 @@ const SpatialVisor = forwardRef(function SpatialVisor(
         return;
       }
       if (msg.type === 'HAND_FRAME' && Array.isArray(msg.landmarks)) {
-        if (!isClusterOutsideFaceZone(msg.landmarks, handConfirmedRef.current)) {
-          handStreakRef.current = 0;
-          if (handConfirmedRef.current) {
-            handConfirmedRef.current = false;
-            setLiveLandmarks(null);
-            setLivePinchActive(false);
-            setLiveFaceBox(null);
-            if (onMessageRef.current) {
-              onMessageRef.current({ type: 'HAND_LOST' });
-            }
-          }
+        handStreakRef.current = msg.confirmed ? 2 : handStreakRef.current + 1;
+        if (handStreakRef.current < 2) {
           return;
         }
-        handStreakRef.current = msg.confirmed ? 3 : handStreakRef.current + 1;
-        if (handStreakRef.current < 3) {
-          return;
-        }
-        handConfirmedRef.current = true;
         lastHandFrameAtRef.current = Date.now();
         setLiveLandmarks(msg.landmarks);
         setLivePinchActive(Boolean(msg.pinchActive));
-        if (msg.faceBox) setLiveFaceBox(msg.faceBox);
         if (onMessageRef.current) {
           onMessageRef.current({
             type: 'HAND_FRAME',
@@ -307,20 +244,12 @@ const SpatialVisor = forwardRef(function SpatialVisor(
       }
       if (msg.type === 'HAND_LOST') {
         handStreakRef.current = 0;
-        handConfirmedRef.current = false;
         setLiveLandmarks(null);
         setLivePinchActive(false);
-        setLiveFaceBox(null);
         if (onMessageRef.current) {
           onMessageRef.current({ type: 'HAND_LOST' });
         }
         return;
-      }
-      if (msg.type === 'GUARD_TELEMETRY') {
-        lastGuardTelemetryAtRef.current = Date.now();
-        const count = msg.faceCount ?? 0;
-        setGuardFaceCount(count);
-        setGuardFaceBox(count > 0 ? msg.faceBox || null : null);
       }
       if (onMessageRef.current) {
         onMessageRef.current(msg);
@@ -471,22 +400,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           />
         )}
 
-        {/* 01 GUARD Multi-Node Facial Landmark Mesh & Ray-Tracing HUD (Strict Presence Gate) */}
-        {isAccessEnabled &&
-          hasPermission &&
-          mode === 'GUARD' &&
-          !authActive &&
-          !authorityLocked && (
-            <FaceRayTraceOverlay
-              width={visorSize.w}
-              height={visorSize.h}
-              visible={guardFaceCount > 0}
-              faceBox={guardFaceBox}
-              mismatch={guardFaceCount >= 2}
-            />
-          )}
-
-        {/* Classic Cyan Face Brackets + 21-Point Teal/Orange Hand Skeleton + Gold Pinch Scope — ONLY when handDetected === true */}
+        {/* 21-Point Teal/Orange Hand Skeleton + Gold Pinch Scope in 02 AIR MOUSE (ZERO Face Skeleton post-login) */}
         {isAccessEnabled &&
           hasPermission &&
           mode === 'PC_MOUSE' &&
@@ -498,8 +412,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
               handDetected={Boolean(liveLandmarks && liveLandmarks.length >= 21)}
               landmarks={liveLandmarks}
               pinchActive={livePinchActive}
-              faceBox={liveFaceBox}
-              showFaceBrackets={true}
+              showFaceBrackets={false}
             />
           )}
 

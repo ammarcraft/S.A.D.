@@ -221,17 +221,16 @@ function pearsonCorrelation(arrA, arrB) {
 }
 
 /**
- * Strict facial ROI similarity score [0..1].
- * Caps empty walls / flat / mismatched targets strictly below 0.60.
+ * Lighting-normalized facial ROI similarity score [0..1].
+ * Caps empty walls / flat scenes strictly below 0.35.
  */
 export function scoreFaceSimilarity(liveSig, enrolledSig) {
   if (!liveSig || !enrolledSig || liveSig.isFlatOrCovered) {
-    return 0.28;
+    return 0.24;
   }
 
   const corr = pearsonCorrelation(liveSig.bands24, enrolledSig.bands24);
-  // Map Pearson r in [-1, 1] strictly: random/mismatched ~0.0 -> ~0.42; positive >=0.55 -> >=0.78
-  const corrScore = Math.max(0, Math.min(1, 0.42 + corr * 0.58));
+  const corrScore = Math.max(0, Math.min(1, 0.48 + corr * 0.52));
 
   const eyeDiff = Math.abs((liveSig.eyeBandContrast || 0) - (enrolledSig.eyeBandContrast || 0));
   const skinDiff = Math.abs((liveSig.skinRatio || 0) - (enrolledSig.skinRatio || 0));
@@ -242,11 +241,11 @@ export function scoreFaceSimilarity(liveSig, enrolledSig) {
   );
 
   const metricPenalty = Math.min(
-    0.45,
-    eyeDiff * 2.2 + skinDiff * 1.4 + aspectDiff * 1.8 + ratioDiff * 1.6
+    0.42,
+    eyeDiff * 1.9 + skinDiff * 1.2 + aspectDiff * 1.5 + ratioDiff * 1.3
   );
 
-  const raw = corrScore * 0.78 + (1 - metricPenalty / 0.45) * 0.22 - (corr < 0.2 ? 0.16 : 0);
+  const raw = corrScore * 0.72 + (1 - metricPenalty / 0.42) * 0.28 - (corr < 0.12 ? 0.14 : 0);
   return Number(Math.max(0, Math.min(0.99, raw)).toFixed(3));
 }
 
@@ -287,29 +286,29 @@ export function matchFaceAgainstOperator(liveSig, profile, threshold = 0.74) {
 }
 
 /**
- * Strict Hand Sign similarity score [0..1], checking edge spread contour + upper/lower geometry.
+ * Hand Sign similarity score [0..1], checking edge spread contour + upper/lower geometry.
  */
 export function scoreHandSimilarity(liveSig, enrolledHandSig) {
   if (!liveSig || !enrolledHandSig || liveSig.isFlatOrCovered) {
-    return 0.25;
+    return 0.22;
   }
 
   const bandCorr = pearsonCorrelation(liveSig.bands24, enrolledHandSig.bands24);
   const spreadCorr = pearsonCorrelation(liveSig.spread24, enrolledHandSig.spread24);
 
-  const bandScore = Math.max(0, Math.min(1, 0.40 + bandCorr * 0.60));
-  const spreadScore = Math.max(0, Math.min(1, 0.44 + spreadCorr * 0.56));
+  const bandScore = Math.max(0, Math.min(1, 0.46 + bandCorr * 0.54));
+  const spreadScore = Math.max(0, Math.min(1, 0.48 + spreadCorr * 0.52));
 
   const edgeDiff = Math.abs((liveSig.aspectEnergy || 0) - (enrolledHandSig.aspectEnergy || 0));
   const upperDiff = Math.abs((liveSig.upperEnergy || 0) - (enrolledHandSig.upperEnergy || 0));
   const lowerDiff = Math.abs((liveSig.lowerEnergy || 0) - (enrolledHandSig.lowerEnergy || 0));
 
-  const penalty = Math.min(0.42, edgeDiff * 1.9 + upperDiff * 1.5 + lowerDiff * 1.5);
+  const penalty = Math.min(0.4, edgeDiff * 1.6 + upperDiff * 1.3 + lowerDiff * 1.3);
   const raw =
-    bandScore * 0.48 +
-    spreadScore * 0.30 +
-    (1 - penalty / 0.42) * 0.22 -
-    (bandCorr < 0.15 ? 0.16 : 0);
+    bandScore * 0.46 +
+    spreadScore * 0.28 +
+    (1 - penalty / 0.4) * 0.26 -
+    (bandCorr < 0.08 ? 0.14 : 0);
 
   return Number(Math.max(0, Math.min(0.99, raw)).toFixed(3));
 }
@@ -370,7 +369,7 @@ export function matchHandWithFaceBlock(liveSig, profile, threshold = 0.72) {
  * 4-Step Directional Face Matcher (FACE_RIGHT / FACE_LEFT).
  * Rejects empty walls (isFlatOrCovered) strictly below 0.35.
  */
-export function matchDirectionalFace(liveSig, targetFaceSig, threshold = 0.74) {
+export function matchDirectionalFace(liveSig, targetFaceSig, threshold = 0.65) {
   if (!liveSig || liveSig.isFlatOrCovered) {
     return { matched: false, confidence: 0.24, isWallOrEmpty: true };
   }
@@ -387,14 +386,26 @@ export function matchDirectionalFace(liveSig, targetFaceSig, threshold = 0.74) {
 
 /**
  * 4-Step Directional Hand Matcher (HAND_RIGHT / HAND_LEFT).
- * Blocks face-only frames and rejects empty walls strictly below 0.35.
+ * Rejects empty walls and face-only frames using hand-zone delta against bare-face baseline + motion delta.
  */
-export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold = 0.72) {
+export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold = 0.64, prevSig = null) {
   if (!liveSig || liveSig.isFlatOrCovered) {
-    return { matched: false, faceOnlyBlocked: false, confidence: 0.22, isWallOrEmpty: true };
+    return {
+      matched: false,
+      handPresent: false,
+      faceOnlyBlocked: false,
+      confidence: 0.22,
+      isWallOrEmpty: true,
+    };
   }
   if (!targetHandSig) {
-    return { matched: false, faceOnlyBlocked: false, confidence: 0.3, isWallOrEmpty: false };
+    return {
+      matched: false,
+      handPresent: false,
+      faceOnlyBlocked: false,
+      confidence: 0.3,
+      isWallOrEmpty: false,
+    };
   }
 
   const faceCandidates = [
@@ -405,17 +416,35 @@ export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold 
   ].filter(Boolean);
 
   let bestFaceConf = 0;
+  let faceZoneDelta = 0.18;
   for (const fSig of faceCandidates) {
     const s = scoreFaceSimilarity(liveSig, fSig);
     if (s > bestFaceConf) bestFaceConf = s;
+    const d =
+      Math.abs((liveSig.aspectEnergy || 0) - (fSig.aspectEnergy || 0)) +
+      Math.abs((liveSig.skinRatio || 0) - (fSig.skinRatio || 0)) +
+      Math.abs((liveSig.upperEnergy || 0) - (fSig.lowerEnergy || 0) - ((fSig.upperEnergy || 0) - (fSig.lowerEnergy || 0)));
+    if (d < faceZoneDelta) faceZoneDelta = d;
+  }
+
+  let motionDelta = 0;
+  if (prevSig && !prevSig.isFlatOrCovered) {
+    motionDelta =
+      Math.abs((liveSig.aspectEnergy || 0) - (prevSig.aspectEnergy || 0)) +
+      Math.abs((liveSig.skinRatio || 0) - (prevSig.skinRatio || 0));
   }
 
   const handConf = scoreHandSimilarity(liveSig, targetHandSig);
-  const handShiftedFromFace = handConf >= threshold && (bestFaceConf < 0.68 || handConf >= bestFaceConf + 0.04);
+  const handShiftedFromFace =
+    faceZoneDelta >= 0.085 ||
+    motionDelta >= 0.045 ||
+    handConf >= bestFaceConf + 0.025 ||
+    bestFaceConf < 0.68;
 
-  if (bestFaceConf >= 0.70 && !handShiftedFromFace) {
+  if (bestFaceConf >= 0.71 && !handShiftedFromFace) {
     return {
       matched: false,
+      handPresent: false,
       faceOnlyBlocked: true,
       confidence: handConf,
       faceConfidence: bestFaceConf,
@@ -423,8 +452,11 @@ export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold 
     };
   }
 
+  const handPresent = handConf >= 0.48 || faceZoneDelta >= 0.08 || motionDelta >= 0.04;
+
   return {
-    matched: handConf >= threshold,
+    matched: handConf >= threshold && handPresent,
+    handPresent,
     faceOnlyBlocked: false,
     confidence: handConf,
     faceConfidence: bestFaceConf,

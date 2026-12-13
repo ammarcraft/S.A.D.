@@ -292,60 +292,10 @@ export const VISOR_HTML = `<!DOCTYPE html>
       return Math.max(0, Math.min(1, v));
     }
 
-    function isInCentralFaceZone(mx, my) {
-      return mx >= 0.28 && mx <= 0.72 && my >= 0.12 && my <= 0.58;
-    }
-
-    function isValidNonFaceHandCluster(lm, faceBox, prevWrist) {
+    function isValidHandCluster(lm) {
       if (!lm || lm.length < 21) return false;
-      const wristX = 1 - lm[0].x;
-      const wristY = lm[0].y;
-      const palmPts = [0, 5, 9, 13, 17];
-      let cx = 0;
-      let cy = 0;
-      for (let i = 0; i < palmPts.length; i++) {
-        cx += 1 - lm[palmPts[i]].x;
-        cy += lm[palmPts[i]].y;
-      }
-      cx /= palmPts.length;
-      cy /= palmPts.length;
-
-      const tipX = 1 - lm[8].x;
-      const tipY = lm[8].y;
       const palmW = Math.hypot((1 - lm[5].x) - (1 - lm[17].x), lm[5].y - lm[17].y);
-      if (palmW < 0.045) return false;
-
-      const palmInCenterFace = isInCentralFaceZone(cx, cy);
-      const wristInCenterFace = isInCentralFaceZone(wristX, wristY);
-      const tipInCenterFace = isInCentralFaceZone(tipX, tipY);
-
-      if (
-        faceBox &&
-        cx >= faceBox.x1 &&
-        cx <= faceBox.x2 &&
-        cy >= faceBox.y1 &&
-        cy <= faceBox.y2 &&
-        wristX >= faceBox.x1 &&
-        wristX <= faceBox.x2 &&
-        wristY >= faceBox.y1 &&
-        wristY <= faceBox.y2
-      ) {
-        return false;
-      }
-
-      // Exclude central face bounding region (x: 0.28..0.72, y: 0.12..0.58) from triggering hand detection
-      if (!state.hadHand && (palmInCenterFace || wristInCenterFace)) {
-        return false;
-      }
-      if (palmInCenterFace && wristInCenterFace && tipInCenterFace) {
-        return false;
-      }
-
-      if (!state.hadHand && prevWrist) {
-        const jumpDist = Math.hypot(wristX - prevWrist.x, wristY - prevWrist.y);
-        if (jumpDist > 0.35) return false;
-      }
-      return true;
+      return palmW >= 0.032;
     }
 
     function mapActiveZone(val) {
@@ -627,9 +577,9 @@ export const VISOR_HTML = `<!DOCTYPE html>
           },
           runningMode: 'VIDEO',
           numHands: 1,
-          minHandDetectionConfidence: 0.55,
-          minTrackingConfidence: 0.5,
-          minHandPresenceConfidence: 0.55,
+          minHandDetectionConfidence: 0.42,
+          minTrackingConfidence: 0.4,
+          minHandPresenceConfidence: 0.42,
         })
       );
 
@@ -839,28 +789,6 @@ export const VISOR_HTML = `<!DOCTYPE html>
         if (needFace && faceLandmarker) {
           const fRes = faceLandmarker.detectForVideo(video, now);
           faces = fRes && fRes.faceLandmarks ? fRes.faceLandmarks : [];
-          if (faces.length > 0) {
-            if (state.mode === 'TELEPORT') {
-              drawFaceBrackets(faces, w, h);
-            } else {
-              const lm = faces[0];
-              let minX = 1, minY = 1, maxX = 0, maxY = 0;
-              for (let i = 0; i < lm.length; i++) {
-                const mx = 1 - lm[i].x;
-                const my = lm[i].y;
-                if (mx < minX) minX = mx;
-                if (mx > maxX) maxX = mx;
-                if (my < minY) minY = my;
-                if (my > maxY) maxY = my;
-              }
-              faceBox = {
-                x1: Number(Math.max(0.04, minX - 0.04).toFixed(3)),
-                y1: Number(Math.max(0.04, minY - 0.04).toFixed(3)),
-                x2: Number(Math.min(0.96, maxX + 0.04).toFixed(3)),
-                y2: Number(Math.min(0.96, maxY + 0.04).toFixed(3)),
-              };
-            }
-          }
         }
 
         if (needHand && handLandmarker) {
@@ -895,29 +823,23 @@ export const VISOR_HTML = `<!DOCTYPE html>
       }
 
       if (state.mode === 'GUARD' || state.mode === 'TELEPORT') {
-        if (now - state.lastPostTs >= 220) {
+        if (now - state.lastPostTs >= 250) {
           state.lastPostTs = now;
-          postToRN({ type: 'GUARD_TELEMETRY', faceCount: faces.length, faceBox });
+          postToRN({ type: 'GUARD_TELEMETRY', faceCount: faces.length });
         }
       }
 
       if (state.mode === 'PC_MOUSE') {
         const nowMs = Date.now();
         const candidateLm = hands[0];
-        const validCluster = Boolean(
-          handInfo &&
-          candidateLm &&
-          isValidNonFaceHandCluster(candidateLm, faceBox, state.prevCandidateWrist)
-        );
-        if (validCluster && candidateLm) {
-          state.prevCandidateWrist = { x: 1 - candidateLm[0].x, y: candidateLm[0].y };
+        const validCluster = Boolean(handInfo && candidateLm && isValidHandCluster(candidateLm));
+        if (validCluster) {
           state.validHandStreak += 1;
         } else {
-          state.prevCandidateWrist = null;
           state.validHandStreak = 0;
         }
 
-        if (validCluster && state.validHandStreak >= 3) {
+        if (validCluster && state.validHandStreak >= 2) {
           state.hadHand = true;
           processAirMouseGestures(candidateLm, handInfo, nowMs);
 
@@ -935,7 +857,6 @@ export const VISOR_HTML = `<!DOCTYPE html>
               confirmed: true,
               landmarks: packed,
               pinchActive: Boolean(handInfo.pinchIndexDist < 0.058),
-              faceBox,
             });
           }
         } else {
