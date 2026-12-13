@@ -3,6 +3,8 @@ import {
   Platform,
   StatusBar as RNStatusBar,
   StyleSheet,
+  Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -38,6 +40,7 @@ import ModeActionDeck from './src/components/ModeActionDeck';
 import SoundRadarBanner from './src/components/SoundRadarBanner';
 import DeskDoubleTapWave from './src/components/DeskDoubleTapWave';
 import PrivacyShutterOverlay from './src/components/PrivacyShutterOverlay';
+import EclipseFloatingOrb from './src/components/EclipseFloatingOrb';
 
 export default function App() {
   const [users, setUsers] = useState([]);
@@ -58,6 +61,11 @@ export default function App() {
   const [voiceActive, setVoiceActive] = useState(false);
   const [lastHeardPhrase, setLastHeardPhrase] = useState('');
   const [lastTriggeredCmd, setLastTriggeredCmd] = useState(null);
+
+  // Eclipse Floating Orb Alert state (Calls, Notifications, Knock! Knock!)
+  const [eclipseAlert, setEclipseAlert] = useState(null);
+  const [ackAlertCard, setAckAlertCard] = useState(null);
+  const ackTimerRef = useRef(null);
 
   const usersRef = useRef(users);
   usersRef.current = users;
@@ -185,6 +193,12 @@ export default function App() {
 
   const handleKnockDetected = useCallback(
     (source) => {
+      setEclipseAlert({
+        id: `knock_${Date.now()}`,
+        kind: 'KNOCK',
+        title: 'Knock! Knock!',
+        body: `Ambient knock or voice call-out detected (${source})`,
+      });
       bridge.sendAction({
         action: 'GAZE_ALERT',
         title: 'Knock! Knock!',
@@ -202,6 +216,46 @@ export default function App() {
   const soundRadar = useSoundRadar({
     onKnockDetected: handleKnockDetected,
   });
+
+  // Sync real incoming Calls & Notifications from useRealCommsBridge -> Eclipse Orb flare
+  useEffect(() => {
+    if (commsBridge.latestCommsAlert) {
+      setEclipseAlert(commsBridge.latestCommsAlert);
+    }
+  }, [commsBridge.latestCommsAlert]);
+
+  const handleOrbSelectMouse = useCallback(() => {
+    if (activeUserRef.current) {
+      setAdminOpen(false);
+      setActiveMode(MODES[1]); // 02 AIR MOUSE
+    }
+  }, []);
+
+  const handleOrbSelectProfile = useCallback(() => {
+    if (activeUserRef.current) {
+      setAdminOpen(true);
+    } else {
+      setGatewayTab('LOGIN');
+    }
+  }, []);
+
+  const handleOrbSelectAlert = useCallback(() => {
+    const current = eclipseAlert;
+    setAckAlertCard(
+      current || {
+        id: `clear_${Date.now()}`,
+        kind: 'CLEAR',
+        title: 'ECLIPSE RADAR // ALL CLEAR',
+        body: 'No pending incoming calls, messages, or knocks.',
+      }
+    );
+    setEclipseAlert(null);
+    commsBridge.clearCommsAlert();
+    if (ackTimerRef.current) clearTimeout(ackTimerRef.current);
+    ackTimerRef.current = setTimeout(() => {
+      setAckAlertCard(null);
+    }, 3400);
+  }, [eclipseAlert, commsBridge]);
 
   const handleDeskDoubleTap = useCallback(() => {
     if (activeUserRef.current?.permissions?.deskMute === false) return;
