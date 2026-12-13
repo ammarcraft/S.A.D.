@@ -1,5 +1,5 @@
 ﻿Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host " S.A.D. Auto-Git Sync Active (Repo: ammarcraft/S.A.D)" -ForegroundColor Green
+Write-Host " S.A.D. Auto-Git Sync Active (Repo: ammarcraft/S.A.D.)" -ForegroundColor Green
 Write-Host " Watching for changes... Press Ctrl+C to stop." -ForegroundColor Yellow
 Write-Host "=====================================================" -ForegroundColor Cyan
 
