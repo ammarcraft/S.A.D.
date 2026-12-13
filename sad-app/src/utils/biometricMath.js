@@ -132,10 +132,10 @@ export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, 
     return sum / Math.max(1, e - s);
   };
 
-  const eyeBandContrast = Number(avgRange(rawBands, 4, 10).toFixed(4));
+  const eyeBandEnergy = Number(avgRange(rawBands, 4, 10).toFixed(4));
   const centerDensity = avgRange(rawBands, 8, 16);
   const surroundDensity = (avgRange(rawBands, 0, 5) + avgRange(rawBands, 19, 24)) / 2;
-  const skinRatio = Number(
+  const skinDistribution = Number(
     Math.max(0, Math.min(1, centerDensity / Math.max(0.05, centerDensity + surroundDensity))).toFixed(4)
   );
   const aspectEnergy = Number((globalAbsDiff / Math.max(1, totalPairs) / 255).toFixed(4));
@@ -145,13 +145,13 @@ export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, 
   // Flat-scene anti-spoof indicator: empty walls or covered lens produce tiny variance & flat spread
   const isFlatOrCovered = !valid || aspectEnergy < 0.06 || bandStd < 0.008;
 
-  const centerFaceHash = computeSignatureHash(tag === 'HAND' ? 'HE' : 'CF', [
+  const faceCenterHash = computeSignatureHash(tag === 'HAND' ? 'HE' : 'FC', [
     ...bands24.slice(6, 18),
-    eyeBandContrast,
-    skinRatio,
+    eyeBandEnergy,
+    skinDistribution,
   ]);
 
-  const handEdgeSignature = computeSignatureHash('HS', [
+  const handEdgeHash = computeSignatureHash('HH', [
     ...rawSpread.slice(4, 20),
     aspectEnergy,
     upperEnergy,
@@ -160,11 +160,15 @@ export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, 
 
   return {
     tag,
-    centerFaceHash,
-    eyeBandContrast,
-    skinRatio,
+    faceCenterHash,
+    centerFaceHash: faceCenterHash,
+    eyeBandEnergy,
+    eyeBandContrast: eyeBandEnergy,
+    skinDistribution,
+    skinRatio: skinDistribution,
     aspectEnergy,
-    handEdgeSignature,
+    handEdgeHash,
+    handEdgeSignature: handEdgeHash,
     bands24,
     spread24: rawSpread.map((v) => Number(v.toFixed(4))),
     upperEnergy,
@@ -174,7 +178,7 @@ export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, 
     isFlatOrCovered,
     aspect: width && height ? Number((width / height).toFixed(3)) : 0.75,
     capturedAt: Date.now(),
-    hash: computeSignatureHash(tag, [eyeBandContrast, skinRatio, aspectEnergy, ...bands24.slice(0, 8)]),
+    hash: computeSignatureHash(tag, [eyeBandEnergy, skinDistribution, aspectEnergy, ...bands24.slice(0, 8)]),
   };
 }
 
@@ -240,7 +244,7 @@ export function scoreFaceSimilarity(liveSig, enrolledSig) {
  * Strict Stage 1/2 Face Match against ONLY the selected enrolled operator (bare or glasses).
  * Threshold >= 0.78 (78%).
  */
-export function matchFaceAgainstOperator(liveSig, profile, threshold = 0.78) {
+export function matchFaceAgainstOperator(liveSig, profile, threshold = 0.74) {
   if (!liveSig || !profile) return { matched: false, confidence: 0 };
 
   const sBare = profile.faceWithoutGlasses
@@ -304,7 +308,7 @@ export function scoreHandSimilarity(liveSig, enrolledHandSig) {
  * Strict Stage 2/2 Hand Sign Match with explicit Face-Only Anti-Spoof Block.
  * Rejects if live frame still matches faceSignature without a raised hand sign.
  */
-export function matchHandWithFaceBlock(liveSig, profile, threshold = 0.75) {
+export function matchHandWithFaceBlock(liveSig, profile, threshold = 0.72) {
   if (!liveSig || !profile) {
     return { matched: false, faceOnlyBlocked: false, confidence: 0 };
   }

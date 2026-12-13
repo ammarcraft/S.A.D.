@@ -27,11 +27,11 @@ import {
 } from '../utils/biometricMath';
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 
-const STAGE1_REQUIRED_STREAK = 3;
-const STAGE1_MIN_CONFIDENCE = 0.78;
-const STAGE2_REQUIRED_STREAK = 2;
-const STAGE2_MIN_CONFIDENCE = 0.75;
-const AUTO_SCAN_INTERVAL_MS = 1000;
+const STAGE1_REQUIRED_STREAK = 2;
+const STAGE1_MIN_CONFIDENCE = 0.74;
+const STAGE2_REQUIRED_STREAK = 1;
+const STAGE2_MIN_CONFIDENCE = 0.72;
+const AUTO_SCAN_INTERVAL_MS = 900;
 
 /**
  * Strict Real Dual-State Spatial Biometric Gateway ("S.A.D. // BIOMETRIC GATEWAY").
@@ -77,7 +77,7 @@ function BiometricGateway({
   const [verifiedEyewearBadge, setVerifiedEyewearBadge] = useState(null);
   const [eyewearState, setEyewearState] = useState('BARE_FACE');
   const [loginFeedback, setLoginFeedback] = useState(
-    'STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 1000ms)'
+    'STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 900ms)'
   );
   const [matchConfidence, setMatchConfidence] = useState(0);
   const [accessDeniedAlert, setAccessDeniedAlert] = useState(false);
@@ -159,7 +159,7 @@ function BiometricGateway({
       if (nextTab === 'LOGIN') {
         setLoginStage('FACE');
         setVerifiedEyewearBadge(null);
-        setLoginFeedback('STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 1000ms)');
+        setLoginFeedback('STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 900ms)');
       } else {
         setEnrollStep(1);
       }
@@ -211,7 +211,7 @@ function BiometricGateway({
 
       try {
         const photo = await cameraRef.current.takePictureAsync({
-          quality: 0.3,
+          quality: 0.45,
           base64: true,
         });
         if (!photo?.uri || !photo?.base64) {
@@ -331,11 +331,11 @@ function BiometricGateway({
         hasGlassesTemplate: Boolean(faceGlassesSig),
         hasLeftIndex: Boolean(leftIndexSig),
         hasRightIndex: Boolean(rightIndexSig),
-        centerFaceHash: faceBareSig.centerFaceHash,
-        eyeBandContrast: faceBareSig.eyeBandContrast,
-        skinRatio: faceBareSig.skinRatio,
-        aspectEnergy: faceBareSig.aspectEnergy,
-        handEdgeSignature: (rightIndexSig || leftIndexSig)?.handEdgeSignature || '',
+        faceHash: faceBareSig.faceCenterHash,
+        faceCenterHash: faceBareSig.faceCenterHash,
+        eyeBandEnergy: faceBareSig.eyeBandEnergy,
+        skinDistribution: faceBareSig.skinDistribution,
+        handEdgeHash: (rightIndexSig || leftIndexSig)?.handEdgeHash || '',
         createdAt: newUser.createdAt,
       };
 
@@ -412,7 +412,7 @@ function BiometricGateway({
       let tempUri = '';
       try {
         const photo = await cameraRef.current.takePictureAsync({
-          quality: 0.3,
+          quality: 0.45,
           base64: true,
         });
         if (!photo?.base64) {
@@ -444,7 +444,7 @@ function BiometricGateway({
               setLoginStage('INDEX');
               faceMatchStreakRef.current = 0;
               handMatchStreakRef.current = 0;
-              stageCooldownUntilRef.current = Date.now() + 900;
+              stageCooldownUntilRef.current = Date.now() + 850;
               setLoginFeedback(
                 `${res.badge} (${pct}%) -> STAGE 2/2: RAISE ENROLLED HAND SIGN`
               );
@@ -467,7 +467,7 @@ function BiometricGateway({
               });
             } else {
               setAccessDeniedAlert(false);
-              setLoginFeedback(`STAGE 1 FACE: ${pct}% (NEED 78% • 0/${STAGE1_REQUIRED_STREAK})`);
+              setLoginFeedback(`STAGE 1 FACE: ${pct}% (NEED 74% • 0/${STAGE1_REQUIRED_STREAK})`);
             }
           }
         } else if (loginStage === 'INDEX') {
@@ -479,7 +479,7 @@ function BiometricGateway({
             handMatchStreakRef.current = 0;
             setStage2HandDetected(false);
             setAccessDeniedAlert(true);
-            setLoginFeedback('STAGE 2/2 LOCKED — RAISE ENROLLED HAND SIGN (FACE ALONE BLOCKED)');
+            setLoginFeedback('STAGE 2/2 — RAISE ENROLLED HAND SIGN (FACE ALONE BLOCKED)');
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
             onLogSecurityEvent({
               type: 'LOGIN_FAILED',
@@ -510,9 +510,9 @@ function BiometricGateway({
           } else {
             handMatchStreakRef.current = 0;
             setAccessDeniedAlert(false);
-            setStage2HandDetected(pct >= 62);
+            setStage2HandDetected(pct >= 60);
             setLoginFeedback(
-              `STAGE 2 HAND: ${pct}% (NEED 75% • 0/${STAGE2_REQUIRED_STREAK})`
+              `STAGE 2 HAND: ${pct}% (NEED 72%)`
             );
           }
         }
@@ -592,8 +592,8 @@ function BiometricGateway({
     : tab === 'LOGIN'
     ? verifiedEyewearBadge ||
       (loginStage === 'FACE'
-        ? `STAGE 1/2 // FACE (${faceMatchStreakRef.current}/3)`
-        : `STAGE 2/2 // HAND (${handMatchStreakRef.current}/2)`)
+        ? `STAGE 1/2 // FACE (${faceMatchStreakRef.current}/2)`
+        : 'STAGE 2/2 // HAND SIGN')
     : enrollStep === 1
     ? 'STEP 1 // FACE ENROLLMENT'
     : `STEP 2 // ${handChoice.toUpperCase()} INDEX SIGN`;
@@ -788,7 +788,7 @@ function BiometricGateway({
                 ]}
               >
                 {isCameraReady
-                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • AUTO 1000ms`
+                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • AUTO 900ms`
                   : 'INITIALIZING CAMERA...'}
               </Text>
             </View>
@@ -847,7 +847,7 @@ function BiometricGateway({
                           setLoginStage('FACE');
                           setVerifiedEyewearBadge(null);
                           resetVerifyProgress();
-                          setLoginFeedback('STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 1000ms)');
+                          setLoginFeedback('STAGE 1/2 // ALIGN ENROLLED FACE (AUTO 900ms)');
                         }}
                         style={styles.operatorSelectArea}
                       >
@@ -895,8 +895,8 @@ function BiometricGateway({
                   ]}
                 >
                   {loginStage === 'FACE'
-                    ? `STAGE 1/2 // FACE VERIFICATION (>=78% • ${faceMatchStreakRef.current}/3)`
-                    : `STAGE 2/2 // HAND SIGN VERIFICATION (>=75% • ${handMatchStreakRef.current}/2)`}
+                    ? `STAGE 1/2 // FACE VERIFICATION (>=74% • ${faceMatchStreakRef.current}/2)`
+                    : 'STAGE 2/2 // HAND SIGN VERIFICATION (>=72%)'}
                 </Text>
                 <Text
                   style={[
