@@ -9,11 +9,40 @@ import threading
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import pyperclip
-from screeninfo import get_monitors
-from pynput.mouse import Button, Controller as MouseController
-from pynput.keyboard import Key, Controller as KeyboardController
 import websockets
+
+try:
+    import pyperclip
+except Exception:
+    pyperclip = None
+
+try:
+    import pyautogui
+except Exception:
+    pyautogui = None
+
+try:
+    from screeninfo import get_monitors
+except Exception:
+    get_monitors = None
+
+try:
+    from pynput.mouse import Button, Controller as MouseController
+    from pynput.keyboard import Key, Controller as KeyboardController
+except Exception:
+    class _FallbackButton:
+        left = "left"
+        right = "right"
+    class _FallbackKey:
+        ctrl = "ctrl"
+        shift = "shift"
+        tab = "tab"
+        media_play_pause = "media_play_pause"
+        media_volume_mute = "media_volume_mute"
+    Button = _FallbackButton
+    Key = _FallbackKey
+    MouseController = None
+    KeyboardController = None
 
 try:
     from faster_whisper import WhisperModel
@@ -25,6 +54,7 @@ try:
     import speech_recognition as sr
     SR_AVAILABLE = True
 except Exception:
+    sr = None
     SR_AVAILABLE = False
 
 _WHISPER_MODEL = None
@@ -147,11 +177,25 @@ def transcribe_voice_clip(audio_bytes: bytes, fmt: str = "m4a"):
                 except Exception:
                     pass
 
-mouse = MouseController()
-keyboard = KeyboardController()
+class _NoopController:
+    position = (0, 0)
+    def press(self, *_a, **_kw): pass
+    def release(self, *_a, **_kw): pass
+    def click(self, *_a, **_kw): pass
+    def pressed(self, *_a, **_kw):
+        from contextlib import nullcontext
+        return nullcontext()
 
-monitor = get_monitors()[0]
-SCREEN_W, SCREEN_H = monitor.width, monitor.height
+
+mouse = MouseController() if MouseController is not None else _NoopController()
+keyboard = KeyboardController() if KeyboardController is not None else _NoopController()
+
+try:
+    monitor = get_monitors()[0] if get_monitors is not None else None
+    SCREEN_W = monitor.width if monitor else 1920
+    SCREEN_H = monitor.height if monitor else 1080
+except Exception:
+    SCREEN_W, SCREEN_H = 1920, 1080
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_FILE = os.path.join(BASE_DIR, "sad_users_db.json")
@@ -1311,7 +1355,10 @@ async def handle_client(websocket):
                 text = data.get("text", "")
                 source = data.get("source", "OCR / CLIPBOARD")
                 if text:
-                    pyperclip.copy(text)
+                    if pyperclip is not None:
+                        pyperclip.copy(text)
+                    elif pyautogui is not None:
+                        pyautogui.write(text)
                     with keyboard.pressed(Key.ctrl):
                         keyboard.press('v')
                         keyboard.release('v')
