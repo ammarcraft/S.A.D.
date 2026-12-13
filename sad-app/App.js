@@ -596,6 +596,10 @@ export default function App() {
             onClearLogs={handleClearLogs}
             onEnrollNewUser={handleEnrollFromAdmin}
             onSyncAllToPc={handleSyncAllToPc}
+            showGrantNotiAccess={
+              commsBridge.hasNativeCommsModule && !commsBridge.notificationAccessEnabled
+            }
+            onGrantNotiAccess={commsBridge.openNotificationAccessSettings}
           />
         </>
       )}
@@ -618,6 +622,15 @@ export default function App() {
           <Text numberOfLines={2} style={styles.ackBody}>
             {ackAlertCard.body}
           </Text>
+          {commsBridge.hasNativeCommsModule && !commsBridge.notificationAccessEnabled && (
+            <TouchableOpacity
+              onPress={commsBridge.openNotificationAccessSettings}
+              style={styles.grantNotiBtn}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.grantNotiBtnText}>[GRANT NOTI ACCESS]</Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
 
@@ -667,6 +680,22 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 4, height: 4 },
     shadowOpacity: 1,
     shadowRadius: 0,
+  },
+  grantNotiBtn: {
+    marginTop: 6,
+    alignSelf: 'flex-start',
+    backgroundColor: '#1F1711',
+    borderWidth: 1.5,
+    borderColor: '#FF6D00',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  grantNotiBtnText: {
+    color: '#FF6D00',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
   },
   ackHead: {
     flexDirection: 'row',
