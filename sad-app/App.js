@@ -504,8 +504,6 @@ export default function App() {
         <BiometricGateway
           users={users}
           initialTab={gatewayTab}
-          hasCameraPermission={hasCameraPermission}
-          onRequestCameraPermission={requestBothPermissions}
           onCreateAccount={handleCreateAccount}
           onLoginSuccess={handleLoginSuccess}
           onLogSecurityEvent={logSecurityEvent}
@@ -538,7 +536,6 @@ export default function App() {
               authHighlightIndex={false}
               voiceEnabled={voiceEnabled}
               sensitivity={sensitivity}
-              hasCameraPermission={hasCameraPermission}
               isShieldActive={privacy.isShieldActive || currentModeLocked}
               authorityLocked={currentModeLocked}
               statusBadgeText={visorStatusBadge}
