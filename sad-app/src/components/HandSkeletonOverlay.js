@@ -57,7 +57,7 @@ function buildFallbackHand21(w, h) {
   ];
 }
 
-function BoneSegment({ p1, p2, color, thickness = 1.8, opacity = 0.88 }) {
+function BoneSegment({ p1, p2, color, thickness = 1.8, opacity = 0.88, dashed = false }) {
   const dx = p2.x - p1.x;
   const dy = p2.y - p1.y;
   const len = Math.hypot(dx, dy);
@@ -76,7 +76,10 @@ function BoneSegment({ p1, p2, color, thickness = 1.8, opacity = 0.88 }) {
           top: midY - thickness / 2,
           width: len,
           height: thickness,
-          backgroundColor: color,
+          backgroundColor: dashed ? 'transparent' : color,
+          borderStyle: dashed ? 'dashed' : 'solid',
+          borderTopWidth: dashed ? thickness : 0,
+          borderColor: color,
           opacity,
           transform: [{ rotate: `${angle}rad` }],
         },
@@ -86,14 +89,15 @@ function BoneSegment({ p1, p2, color, thickness = 1.8, opacity = 0.88 }) {
 }
 
 /**
- * Classic Face Corner Brackets + 21-Point Teal/Orange Hand Skeleton Overlay.
- * Strictly hidden (returns null) when handDetected === false so zero phantom reticle floats.
+ * Classic Face Corner Brackets + 21-Point Teal/Orange Hand Skeleton + Gold/Orange Pinch Sniper Scope.
+ * Strictly hidden (returns null) when handDetected === false so zero phantom crosshair floats.
  */
 function HandSkeletonOverlay({
   width,
   height,
   handDetected = false,
   landmarks = null,
+  pinchActive = false,
   faceBox = null,
   showFaceBrackets = true,
   alertMode = false,
@@ -109,6 +113,19 @@ function HandSkeletonOverlay({
     return buildFallbackHand21(width, height);
   }, [handDetected, width, height, landmarks]);
 
+  const isPinching = useMemo(() => {
+    if (!handDetected || !points) return false;
+    if (pinchActive) return true;
+    if (Array.isArray(landmarks) && landmarks.length === 21) {
+      const distNorm = Math.hypot(
+        landmarks[4][0] - landmarks[8][0],
+        landmarks[4][1] - landmarks[8][1]
+      );
+      return distNorm < 0.058;
+    }
+    return false;
+  }, [handDetected, points, pinchActive, landmarks]);
+
   if (!handDetected || !points || !width || !height) {
     return null;
   }
@@ -121,6 +138,15 @@ function HandSkeletonOverlay({
   const bw = Math.max(48, bx2 - bx1);
   const bh = Math.max(48, by2 - by1);
   const bracketColor = alertMode ? '#E57373' : '#22d3ee';
+
+  const pinchPoint = {
+    x: (points[4].x + points[8].x) / 2,
+    y: (points[4].y + points[8].y) / 2,
+  };
+
+  const OUTER_R = 21; // 42x42 outer dashed ring
+  const INNER_R = 9;  // 18x18 inner glowing orange target ring
+  const BAR_LEN = 12;
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -197,6 +223,69 @@ function HandSkeletonOverlay({
           />
         );
       })}
+
+      {/* 6. Gold/Orange (#f59e0b) Tactical Sniper Scope when Thumb & Index finger touch */}
+      {isPinching && (
+        <>
+          {/* Subtle dashed orange ray-trace guide line from Wrist to Pinch point */}
+          <BoneSegment
+            p1={points[0]}
+            p2={pinchPoint}
+            color="#f59e0b"
+            thickness={1.8}
+            opacity={0.78}
+            dashed={true}
+          />
+
+          {/* Outer segmented/dashed circle (#f59e0b) */}
+          <View
+            style={[
+              styles.scopeOuterRing,
+              {
+                left: pinchPoint.x - OUTER_R,
+                top: pinchPoint.y - OUTER_R,
+              },
+            ]}
+          />
+
+          {/* Inner glowing orange target ring */}
+          <View
+            style={[
+              styles.scopeInnerRing,
+              {
+                left: pinchPoint.x - INNER_R,
+                top: pinchPoint.y - INNER_R,
+              },
+            ]}
+          />
+
+          {/* 4 bold gold/orange cardinal crosshair bars (top, bottom, left, right) */}
+          <View
+            style={[
+              styles.scopeBarV,
+              { left: pinchPoint.x - 1.5, top: pinchPoint.y - OUTER_R - BAR_LEN },
+            ]}
+          />
+          <View
+            style={[
+              styles.scopeBarV,
+              { left: pinchPoint.x - 1.5, top: pinchPoint.y + OUTER_R },
+            ]}
+          />
+          <View
+            style={[
+              styles.scopeBarH,
+              { left: pinchPoint.x - OUTER_R - BAR_LEN, top: pinchPoint.y - 1.5 },
+            ]}
+          />
+          <View
+            style={[
+              styles.scopeBarH,
+              { left: pinchPoint.x + OUTER_R, top: pinchPoint.y - 1.5 },
+            ]}
+          />
+        </>
+      )}
     </View>
   );
 }
@@ -234,5 +323,42 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#13161C',
     elevation: 4,
+  },
+  scopeOuterRing: {
+    position: 'absolute',
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 2,
+    borderColor: '#f59e0b',
+    borderStyle: 'dashed',
+  },
+  scopeInnerRing: {
+    position: 'absolute',
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: '#f59e0b',
+    backgroundColor: 'rgba(245, 158, 11, 0.25)',
+    shadowColor: '#f59e0b',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.95,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  scopeBarV: {
+    position: 'absolute',
+    width: 3,
+    height: 12,
+    backgroundColor: '#f59e0b',
+    borderRadius: 1,
+  },
+  scopeBarH: {
+    position: 'absolute',
+    width: 12,
+    height: 3,
+    backgroundColor: '#f59e0b',
+    borderRadius: 1,
   },
 });

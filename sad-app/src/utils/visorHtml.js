@@ -612,12 +612,12 @@ export const VISOR_HTML = `<!DOCTYPE html>
           state.pinchActive = true;
           state.pinchStartTs = nowMs;
           state.pinchStartX = rawX;
-          state.pinchedTight = handInfo.pinchIndexDist < 0.048;
+          state.pinchedTight = handInfo.pinchIndexDist < 0.055;
           state.tabSwipedThisPinch = false;
           state.isDragging = false;
         }
 
-        if (handInfo.pinchIndexDist < 0.048) {
+        if (handInfo.pinchIndexDist < 0.055) {
           state.pinchedTight = true;
         }
 
@@ -677,7 +677,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
         } else if (
           !state.tabSwipedThisPinch &&
           state.pinchedTight &&
-          heldMs <= 450 &&
+          heldMs <= 500 &&
           dx <= 0.09 &&
           nowMs - state.lastClickTs >= 700
         ) {
@@ -857,7 +857,12 @@ export const VISOR_HTML = `<!DOCTYPE html>
                 Number(hands[0][i].y.toFixed(3)),
               ]);
             }
-            postToRN({ type: 'HAND_FRAME', landmarks: packed, faceBox });
+            postToRN({
+              type: 'HAND_FRAME',
+              landmarks: packed,
+              pinchActive: Boolean(handInfo.pinchIndexDist < 0.058),
+              faceBox,
+            });
           }
         } else {
           if (state.isDragging) {

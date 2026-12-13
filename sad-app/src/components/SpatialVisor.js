@@ -76,12 +76,14 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const [touchCoords, setTouchCoords] = useState(null);
   const [visorSize, setVisorSize] = useState({ w: 320, h: 240 });
   const [liveLandmarks, setLiveLandmarks] = useState(null);
+  const [livePinchActive, setLivePinchActive] = useState(false);
   const [liveFaceBox, setLiveFaceBox] = useState(null);
   const lastHandFrameAtRef = useRef(0);
 
   useEffect(() => {
     if (mode !== 'PC_MOUSE') {
       setLiveLandmarks(null);
+      setLivePinchActive(false);
       setLiveFaceBox(null);
     }
   }, [mode]);
@@ -92,6 +94,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
     const watchdog = setInterval(() => {
       if (Date.now() - lastHandFrameAtRef.current > 450) {
         setLiveLandmarks(null);
+        setLivePinchActive(false);
         setLiveFaceBox(null);
         if (onMessageRef.current) {
           onMessageRef.current({ type: 'HAND_LOST' });
@@ -224,6 +227,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
       if (msg.type === 'HAND_FRAME' && Array.isArray(msg.landmarks)) {
         lastHandFrameAtRef.current = Date.now();
         setLiveLandmarks(msg.landmarks);
+        setLivePinchActive(Boolean(msg.pinchActive));
         if (msg.faceBox) setLiveFaceBox(msg.faceBox);
         if (onMessageRef.current) {
           onMessageRef.current({ type: 'HAND_FRAME' });
@@ -232,6 +236,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
       }
       if (msg.type === 'HAND_LOST') {
         setLiveLandmarks(null);
+        setLivePinchActive(false);
         setLiveFaceBox(null);
         if (onMessageRef.current) {
           onMessageRef.current({ type: 'HAND_LOST' });
@@ -387,7 +392,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           />
         )}
 
-        {/* Classic Cyan Face Brackets + 21-Point Teal/Orange Hand Skeleton — ONLY when handDetected === true */}
+        {/* Classic Cyan Face Brackets + 21-Point Teal/Orange Hand Skeleton + Gold Pinch Scope — ONLY when handDetected === true */}
         {isAccessEnabled &&
           hasPermission &&
           mode === 'PC_MOUSE' &&
@@ -398,39 +403,19 @@ const SpatialVisor = forwardRef(function SpatialVisor(
               height={visorSize.h}
               handDetected={Boolean(liveLandmarks && liveLandmarks.length >= 21)}
               landmarks={liveLandmarks}
+              pinchActive={livePinchActive}
               faceBox={liveFaceBox}
               showFaceBrackets={true}
             />
           )}
 
-        {/* Low-Light Touch-Drag Cursor Fallback Layer with Crosshair Reticle */}
+        {/* Touch-Drag Input Surface (zero phantom floating crosshair rendered when handDetected === false) */}
         {isAccessEnabled &&
           hasPermission &&
           mode === 'PC_MOUSE' &&
           !authActive &&
           !authorityLocked && (
-          <View style={StyleSheet.absoluteFill} {...touchFallbackResponder.panHandlers}>
-            {touchCoords && (
-              <Animated.View
-                pointerEvents="none"
-                style={[styles.touchReticleWrap, { transform: puckPos.getTranslateTransform() }]}
-              >
-                <View style={styles.touchCrosshairH} />
-                <View style={styles.touchCrosshairV} />
-                <View
-                  style={[
-                    styles.touchPuck,
-                    lastGestureLabel && {
-                      borderColor:
-                        lastGestureLabel.includes('RIGHT') || lastGestureLabel.includes('DRAG')
-                          ? '#FFB300'
-                          : '#00E5FF',
-                    },
-                  ]}
-                />
-              </Animated.View>
-            )}
-          </View>
+          <View style={StyleSheet.absoluteFill} {...touchFallbackResponder.panHandlers} />
         )}
 
         {/* Top-Left Badge: AIR // <ACTION> */}
