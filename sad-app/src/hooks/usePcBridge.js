@@ -33,6 +33,10 @@ export function usePcBridge({
   const lastHandledSeqRef = useRef(0);
   const lastPayloadRef = useRef(null);
   const lastPayloadUiAtRef = useRef(0);
+  const manualDisconnectRef = useRef(false);
+  const lastAttemptAtRef = useRef(0);
+  const statusRef = useRef(status);
+  statusRef.current = status;
 
   const onConnectedRef = useRef(onConnected);
   onConnectedRef.current = onConnected;
@@ -72,18 +76,18 @@ export function usePcBridge({
   const scheduleReconnect = useCallback(() => {
     if (!shouldConnectRef.current) return;
     if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-    const delay = Math.min(4000, 1000 + attemptRef.current * 750);
     attemptRef.current += 1;
     reconnectTimerRef.current = setTimeout(() => {
       if (shouldConnectRef.current && openConnectionRef.current) {
         openConnectionRef.current();
       }
-    }, delay);
+    }, 3000);
   }, []);
 
   const openConnection = useCallback(() => {
     clearTimers();
     closeSocketOnly();
+    lastAttemptAtRef.current = Date.now();
 
     const cleanHost = addressRef.current.trim().replace(/^ws:\/\//i, '');
     if (!cleanHost) {
@@ -172,12 +176,14 @@ export function usePcBridge({
   }, [openConnection]);
 
   const connect = useCallback(() => {
+    manualDisconnectRef.current = false;
     shouldConnectRef.current = true;
     attemptRef.current = 0;
     openConnection();
   }, [openConnection]);
 
   const disconnect = useCallback(() => {
+    manualDisconnectRef.current = true;
     shouldConnectRef.current = false;
     attemptRef.current = 0;
     clearTimers();
@@ -186,13 +192,42 @@ export function usePcBridge({
     setStatus('disconnected');
   }, [clearTimers, closeSocketOnly]);
 
+  // Tapping CONNECTED disconnects; tapping LINK or WAIT forces an immediate fresh attempt
   const toggleConnection = useCallback(() => {
-    if (status === 'connected' || status === 'connecting' || status === 'reconnecting') {
+    if (status === 'connected') {
       disconnect();
     } else {
       connect();
     }
   }, [status, connect, disconnect]);
+
+  // Auto-retry WebSocket every 3000ms whenever isAccessEnabled is true and status is WAIT or disconnected
+  useEffect(() => {
+    if (!isAccessEnabled) {
+      return;
+    }
+
+    if (statusRef.current === 'disconnected' && !manualDisconnectRef.current) {
+      shouldConnectRef.current = true;
+      openConnectionRef.current && openConnectionRef.current();
+    }
+
+    const retryInterval = setInterval(() => {
+      if (!isAccessEnabledRef.current || manualDisconnectRef.current) return;
+      const sock = wsRef.current;
+      const isOpen = sock && sock.readyState === WebSocket.OPEN;
+      if (isOpen || statusRef.current === 'connected') return;
+
+      if (Date.now() - lastAttemptAtRef.current >= 2800) {
+        shouldConnectRef.current = true;
+        if (openConnectionRef.current) {
+          openConnectionRef.current();
+        }
+      }
+    }, 3000);
+
+    return () => clearInterval(retryInterval);
+  }, [isAccessEnabled]);
 
   const sendRaw = useCallback((payload) => {
     const sock = wsRef.current;
