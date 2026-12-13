@@ -51,11 +51,15 @@ export function usePcBridge({
   const onVoiceResultRef = useRef(onVoiceResult);
   onVoiceResultRef.current = onVoiceResult;
 
+  const updateAddress = useCallback((nextVal) => {
+    setAddress(String(nextVal || '').replace(/\s+/g, ''));
+  }, []);
+
   useEffect(() => {
     addressRef.current = address;
-    const stripped = String(address || '').replace(/\s+/g, '').replace(/^ws:\/+/i, '');
-    if (stripped && !stripped.startsWith('127.0.0.1')) {
-      wifiAddressRef.current = stripped;
+    const cleaned = String(address || '').replace(/\s+/g, '');
+    if (cleaned && !cleaned.includes('127.0.0.1')) {
+      wifiAddressRef.current = /^ws:\/\//i.test(cleaned) ? cleaned : `ws://${cleaned}`;
     }
   }, [address]);
 
@@ -280,7 +284,7 @@ export function usePcBridge({
   const toggleUsbMode = useCallback(() => {
     const nextAddr = isUsbMode
       ? wifiAddressRef.current || DEFAULT_BRIDGE_ADDRESS
-      : '127.0.0.1:8765';
+      : 'ws://127.0.0.1:8765';
     addressRef.current = nextAddr;
     setAddress(nextAddr);
     setConnectionHint(null);
@@ -419,7 +423,7 @@ export function usePcBridge({
 
   return {
     address,
-    setAddress,
+    setAddress: updateAddress,
     status,
     connectionHint,
     isConnected: status === 'connected',

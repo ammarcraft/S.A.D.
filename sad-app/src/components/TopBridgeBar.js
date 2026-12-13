@@ -129,15 +129,14 @@ export default function TopBridgeBar({
       {/* Row 2: Modular Block WebSocket Bar */}
       <View style={styles.bridgeBar}>
         <View style={styles.inputShell}>
-          <Text style={styles.wsPrefix}>ws://</Text>
           <TextInput
             value={address}
-            onChangeText={(txt) => onChangeAddress(txt.replace(/\s+/g, ''))}
-            placeholder="192.168.1.248:8765"
+            onChangeText={(txt) => onChangeAddress(String(txt || '').replace(/\s+/g, ''))}
+            placeholder="ws://192.168.1.248:8765"
             placeholderTextColor={COLORS.textSecondary}
             autoCapitalize="none"
             autoCorrect={false}
-            keyboardType="numbers-and-punctuation"
+            keyboardType="url"
             style={styles.ipInput}
             editable={!isConnected}
             selectTextOnFocus

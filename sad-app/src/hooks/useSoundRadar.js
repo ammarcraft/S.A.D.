@@ -56,6 +56,8 @@ export function useSoundRadar({
     inSyllable: false,
     peakDb: -60,
     startAt: 0,
+    lastPeakAt: 0,
+    secondPeakAt: 0,
   });
 
   const onKnockRef = useRef(onKnockDetected);
@@ -217,12 +219,18 @@ export function useSoundRadar({
       ensureRecorderStarted();
     }
 
-    if (voiceEnabledRef.current && onVoiceClipRef.current) {
+    // Require at least 2 distinct vocal syllable peaks within 1.2s to eliminate background room noise false triggers
+    const twoPeaksWithinWindow =
+      (stats.syllableCount || 0) >= 2 &&
+      stats.secondPeakAt > 0 &&
+      stats.secondPeakAt - stats.startAt <= 1200;
+
+    if (voiceEnabledRef.current && twoPeaksWithinWindow && onVoiceClipRef.current) {
       onVoiceClipRef.current({
         audioBase64,
         format: 'm4a',
-        syllableCount: Math.max(1, stats.syllableCount || 1),
-        peakDb: stats.peakDb || -30,
+        syllableCount: stats.syllableCount,
+        peakDb: stats.peakDb || -24,
         durationMs,
       });
     }
@@ -246,11 +254,11 @@ export function useSoundRadar({
       fireKnockAlert('LIVE MIC');
     }
 
-    // 2. Speech Voice-Activity Detection (VAD) -> 1.8s audio clip capture
+    // 2. High-threshold Speech VAD: require onset > -26dB (+11dB over floor) and 2 syllable peaks in 1.2s
     if (voiceEnabledRef.current) {
+      const now = Date.now();
       if (!voiceCapturingRef.current) {
-        const now = Date.now();
-        if (db > -37 && delta > 5 && now - lastVoiceClipAtRef.current > 2400) {
+        if (db > -26 && delta > 11 && now - lastVoiceClipAtRef.current > 2600) {
           voiceCapturingRef.current = true;
           setVoiceCapturing(true);
           vadStatsRef.current = {
@@ -258,6 +266,8 @@ export function useSoundRadar({
             inSyllable: true,
             peakDb: db,
             startAt: now,
+            lastPeakAt: now,
+            secondPeakAt: 0,
           };
           if (voiceClipTimerRef.current) clearTimeout(voiceClipTimerRef.current);
           voiceClipTimerRef.current = setTimeout(() => {
@@ -267,10 +277,20 @@ export function useSoundRadar({
       } else {
         const s = vadStatsRef.current;
         if (db > s.peakDb) s.peakDb = db;
-        if (!s.inSyllable && db > -36) {
+        if (
+          !s.inSyllable &&
+          db > -25 &&
+          delta > 9 &&
+          now - s.lastPeakAt >= 180 &&
+          now - s.startAt <= 1200
+        ) {
           s.inSyllable = true;
           s.syllableCount += 1;
-        } else if (s.inSyllable && db < -45) {
+          s.lastPeakAt = now;
+          if (s.syllableCount === 2) {
+            s.secondPeakAt = now;
+          }
+        } else if (s.inSyllable && db < -34) {
           s.inSyllable = false;
         }
       }
