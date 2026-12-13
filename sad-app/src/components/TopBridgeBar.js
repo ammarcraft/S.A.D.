@@ -47,7 +47,7 @@ export default function TopBridgeBar({
     ? COLORS.amber
     : COLORS.textSecondary;
 
-  const buttonLabel = isConnected ? 'CONNECTED' : isBusy ? 'WAIT' : 'LINK';
+  const buttonLabel = isConnected ? 'LIVE' : isBusy ? 'WAIT' : 'LINK';
   const pulseOn = frameTick % 2 === 0;
 
   return (
