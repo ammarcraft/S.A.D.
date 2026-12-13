@@ -52,6 +52,10 @@ export const VISOR_HTML = `<!DOCTYPE html>
       position: absolute;
       left: 10px;
       bottom: 10px;
+      max-width: 58%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       padding: 4px 8px;
       border-radius: 6px;
       background: rgba(28, 32, 41, 0.88);
@@ -126,6 +130,8 @@ export const VISOR_HTML = `<!DOCTYPE html>
       lastMediaTs: 0,
       lastThrowTs: 0,
       gestureBadge: 'IDLE',
+      trailPoints: [],
+      flash: { label: '', color: '#00E5FF', until: 0 },
     };
 
     let faceLandmarker = null;
@@ -361,6 +367,82 @@ export const VISOR_HTML = `<!DOCTYPE html>
       }
     }
 
+    function drawMotionTrail(w, h) {
+      const pts = state.trailPoints;
+      if (!pts || pts.length < 2) return;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let i = 1; i < pts.length; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const ratio = i / pts.length;
+        ctx.strokeStyle = 'rgba(0, 229, 255, ' + (ratio * 0.72).toFixed(2) + ')';
+        ctx.lineWidth = 1.2 + ratio * 3.6;
+        ctx.shadowColor = '#00E5FF';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(p0.x * w, p0.y * h);
+        ctx.lineTo(p1.x * w, p1.y * h);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawHandReticle(lm, w, h, nowMs) {
+      if (!lm || state.mode !== 'PC_MOUSE' || state.authActive) return;
+      const tipX = (1 - lm[8].x) * w;
+      const tipY = lm[8].y * h;
+      const flashing = nowMs < state.flash.until;
+      const activeColor = state.isDragging
+        ? '#FFB300'
+        : flashing
+        ? state.flash.color
+        : '#00E5FF';
+      const ringR = flashing || state.isDragging ? 22 : 16;
+
+      ctx.save();
+      ctx.strokeStyle = activeColor;
+      ctx.shadowColor = activeColor;
+      ctx.shadowBlur = flashing || state.isDragging ? 16 : 9;
+      ctx.lineWidth = flashing || state.isDragging ? 2.6 : 1.8;
+
+      // Outer segmented target ring
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, ringR, (nowMs / 420) % (Math.PI * 2), ((nowMs / 420) % (Math.PI * 2)) + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Inner precision ring
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 7, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Laser crosshair hairlines with center gap
+      const arm = ringR + 12;
+      const gap = 9;
+      ctx.beginPath();
+      ctx.moveTo(tipX - arm, tipY); ctx.lineTo(tipX - gap, tipY);
+      ctx.moveTo(tipX + gap, tipY); ctx.lineTo(tipX + arm, tipY);
+      ctx.moveTo(tipX, tipY - arm); ctx.lineTo(tipX, tipY - gap);
+      ctx.moveTo(tipX, tipY + gap); ctx.lineTo(tipX, tipY + arm);
+      ctx.stroke();
+
+      // Center laser dot
+      ctx.fillStyle = activeColor;
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (flashing && state.flash.label) {
+        ctx.font = 'bold 10px monospace';
+        ctx.fillStyle = activeColor;
+        ctx.fillText(state.flash.label, tipX + ringR + 6, tipY - 6);
+      }
+      ctx.restore();
+    }
+
     function drawHandSkeleton(hands, w, h, highlightIndex) {
       for (const lm of hands) {
         ctx.strokeStyle = 'rgba(77, 182, 172, 0.78)';
@@ -546,11 +628,13 @@ export const VISOR_HTML = `<!DOCTYPE html>
           if (dx > 0.09) {
             state.tabSwipedThisPinch = true;
             state.gestureBadge = 'PINCH -> TAB NEXT';
+            state.flash = { label: 'TAB_NEXT', color: '#00E5FF', until: nowMs + 520 };
             postToRN({ type: 'TAB_NEXT' });
             return;
           } else if (dx < -0.09) {
             state.tabSwipedThisPinch = true;
             state.gestureBadge = 'PINCH -> TAB PREV';
+            state.flash = { label: 'TAB_PREV', color: '#00E5FF', until: nowMs + 520 };
             postToRN({ type: 'TAB_PREV' });
             return;
           }
@@ -566,6 +650,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
         if (heldMs > 550) {
           if (!state.isDragging) {
             state.isDragging = true;
+            state.flash = { label: 'DRAG', color: '#FFB300', until: nowMs + 600 };
             postToRN({ type: 'DRAG_START' });
           }
           state.gestureBadge = 'DRAG HOLD';
@@ -598,6 +683,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
         ) {
           state.lastClickTs = nowMs;
           state.gestureBadge = 'SINGLE CLICK';
+          state.flash = { label: 'CLICK', color: '#00E5FF', until: nowMs + 440 };
           postToRN({ type: 'CLICK' });
         }
 
@@ -612,6 +698,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
       if (handInfo.pinchPinkyDist < 0.045 && nowMs - state.lastRightClickTs >= 800) {
         state.lastRightClickTs = nowMs;
         state.gestureBadge = 'RIGHT CLICK';
+        state.flash = { label: 'R-CLK', color: '#FFB300', until: nowMs + 500 };
         postToRN({ type: 'RIGHT_CLICK' });
         return;
       }
@@ -738,12 +825,17 @@ export const VISOR_HTML = `<!DOCTYPE html>
 
         const nowMs = Date.now();
         if (handInfo && hands[0]) {
+          state.trailPoints.push({ x: 1 - hands[0][8].x, y: hands[0][8].y });
+          if (state.trailPoints.length > 16) state.trailPoints.shift();
+          drawMotionTrail(w, h);
           processAirMouseGestures(hands[0], handInfo, nowMs);
+          drawHandReticle(hands[0], w, h, nowMs);
         } else {
           if (state.isDragging) {
             state.isDragging = false;
             postToRN({ type: 'DRAG_END' });
           }
+          state.trailPoints = [];
           state.pinchActive = false;
           state.pinchedTight = false;
           state.tabSwipedThisPinch = false;
@@ -753,6 +845,8 @@ export const VISOR_HTML = `<!DOCTYPE html>
           state.gestureBadge = 'NO HAND';
         }
         drawGestureBadge(state.gestureBadge, w);
+      } else {
+        state.trailPoints = [];
       }
     }
 

@@ -39,6 +39,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
     authHighlightIndex = false,
     voiceEnabled = false,
     sensitivity = 0.65,
+    lastGestureLabel = null,
     facing: controlledFacing,
     onToggleFacing,
     isShieldActive = false,
@@ -373,7 +374,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           />
         )}
 
-        {/* Low-Light Touch-Drag Cursor Fallback Layer */}
+        {/* Low-Light Touch-Drag Cursor Fallback Layer with Crosshair Reticle */}
         {isAccessEnabled &&
           hasPermission &&
           mode === 'PC_MOUSE' &&
@@ -383,48 +384,65 @@ const SpatialVisor = forwardRef(function SpatialVisor(
             {touchCoords && (
               <Animated.View
                 pointerEvents="none"
-                style={[styles.touchPuck, { transform: puckPos.getTranslateTransform() }]}
-              />
+                style={[styles.touchReticleWrap, { transform: puckPos.getTranslateTransform() }]}
+              >
+                <View style={styles.touchCrosshairH} />
+                <View style={styles.touchCrosshairV} />
+                <View
+                  style={[
+                    styles.touchPuck,
+                    lastGestureLabel && {
+                      borderColor:
+                        lastGestureLabel.includes('RIGHT') || lastGestureLabel.includes('DRAG')
+                          ? '#FFB300'
+                          : '#00E5FF',
+                    },
+                  ]}
+                />
+              </Animated.View>
             )}
           </View>
         )}
 
-        {/* Top Registration + Visor Telemetry Badge + Switch Front/Back Cam */}
-        <View pointerEvents="box-none" style={styles.topBadgeRow}>
-          <View pointerEvents="none" style={[styles.badgePill, isShieldActive && styles.badgePillAlert]}>
-            <View
-              style={[
-                styles.badgeDot,
-                { backgroundColor: isShieldActive ? COLORS.alert : COLORS.accent },
-              ]}
-            />
-            <Text
-              numberOfLines={1}
-              style={[styles.badgeText, isShieldActive && { color: COLORS.alert }]}
-            >
-              {statusBadgeText}
-            </Text>
-          </View>
-
-          {hasPermission && (
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={handleSwitchFacing}
-              style={styles.switchCamPill}
-            >
-              <Text style={styles.switchCamText}>
-                {facing === 'front' ? 'CAM: FRONT' : 'CAM: BACK'}
-              </Text>
-            </TouchableOpacity>
-          )}
+        {/* Top-Left Badge: AIR // <ACTION> */}
+        <View
+          pointerEvents="none"
+          style={[styles.badgePill, isShieldActive && styles.badgePillAlert]}
+        >
+          <View
+            style={[
+              styles.badgeDot,
+              { backgroundColor: isShieldActive ? COLORS.alert : COLORS.accent },
+            ]}
+          />
+          <Text
+            numberOfLines={1}
+            style={[styles.badgeText, isShieldActive && { color: COLORS.alert }]}
+          >
+            {statusBadgeText}
+          </Text>
         </View>
 
+        {/* Bottom-Left Stacked Coord Badge (sits directly above MEDIAPIPE ARMED at bottom: 10) */}
         {touchCoords && (
           <View pointerEvents="none" style={styles.touchCoordPill}>
             <Text style={[styles.badgeText, { color: COLORS.amber }]}>
               TOUCH {touchCoords.x.toFixed(2)},{touchCoords.y.toFixed(2)}
             </Text>
           </View>
+        )}
+
+        {/* Bottom-Right Camera Toggle: CAM: FRONT / BACK */}
+        {isAccessEnabled && hasPermission && (
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={handleSwitchFacing}
+            style={styles.switchCamPill}
+          >
+            <Text style={styles.switchCamText}>
+              {facing === 'front' ? 'CAM: FRONT' : 'CAM: BACK'}
+            </Text>
+          </TouchableOpacity>
         )}
 
         {children}
@@ -508,17 +526,10 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.7,
   },
-  topBadgeRow: {
+  badgePill: {
     position: 'absolute',
     top: 10,
     left: 10,
-    right: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-  badgePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -528,7 +539,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    maxWidth: '68%',
+    maxWidth: '62%',
   },
   badgePillAlert: {
     borderColor: COLORS.alert,
@@ -546,6 +557,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   switchCamPill: {
+    position: 'absolute',
+    bottom: 10,
+    right: 10,
     backgroundColor: 'rgba(28, 32, 41, 0.92)',
     borderWidth: 2,
     borderColor: COLORS.amber,
@@ -561,7 +575,7 @@ const styles = StyleSheet.create({
   },
   touchCoordPill: {
     position: 'absolute',
-    bottom: 10,
+    bottom: 38,
     left: 10,
     backgroundColor: 'rgba(28, 32, 41, 0.9)',
     borderWidth: 2,
@@ -570,17 +584,35 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  touchPuck: {
+  touchReticleWrap: {
     position: 'absolute',
     left: '50%',
     top: '50%',
-    marginLeft: -13,
-    marginTop: -13,
-    width: 26,
-    height: 26,
-    borderRadius: 4,
+    marginLeft: -22,
+    marginTop: -22,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  touchCrosshairH: {
+    position: 'absolute',
+    width: 44,
+    height: 1.5,
+    backgroundColor: 'rgba(0, 229, 255, 0.65)',
+  },
+  touchCrosshairV: {
+    position: 'absolute',
+    width: 1.5,
+    height: 44,
+    backgroundColor: 'rgba(0, 229, 255, 0.65)',
+  },
+  touchPuck: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     borderWidth: 2,
-    borderColor: COLORS.amber,
-    backgroundColor: COLORS.amberSoft,
+    borderColor: '#00E5FF',
+    backgroundColor: 'rgba(0, 229, 255, 0.2)',
   },
 });
