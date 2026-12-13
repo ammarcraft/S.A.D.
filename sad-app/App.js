@@ -198,12 +198,12 @@ export default function App() {
         id: `knock_${Date.now()}`,
         kind: 'KNOCK',
         title: 'Knock! Knock!',
-        body: `Ambient knock or voice call-out detected (${source})`,
+        body: 'Someone knocked or called out near your desk',
       });
       bridge.sendAction({
         action: 'GAZE_ALERT',
         title: 'Knock! Knock!',
-        body: 'Ambient knock or voice call-out detected near user',
+        body: 'Someone knocked or called out near your desk',
       });
       logSecurityEvent({
         type: 'KNOCK_DETECTED',
@@ -529,11 +529,6 @@ export default function App() {
               activeMode={activeMode}
               frameTick={privacy.frameTick}
               isShieldActive={privacy.isShieldActive}
-            />
-
-            <SoundRadarBanner
-              visible={soundRadar.knockAlertActive}
-              source={soundRadar.lastTriggerSource}
             />
 
             <SpatialVisor
