@@ -15,31 +15,37 @@ import {
   View,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Haptics from 'expo-haptics';
 import { AVATAR_PRESETS, COLORS } from '../constants/theme';
 import PrivacyControlCard from './PrivacyControlCard';
 import { SegmentedBar, TacticalBlock } from './TacticalBlock';
 import { usePrivacy } from '../context/PrivacyContext';
 import {
-  extractCameraFramingSignature,
+  extractSignatureFromPhotoUri,
   matchFaceFraming,
   matchIndexFraming,
 } from '../utils/biometricMath';
-import { saveBiometricPhotoFile } from '../utils/biometricStorage';
+import {
+  copyCaptureToPermanentFile,
+  readPhotoUriAsDataUrl,
+} from '../utils/biometricStorage';
 
-const AUTO_SCAN_INTERVAL_MS = 600;
+const AUTO_VERIFY_INTERVAL_MS = 900;
 
 /**
  * Real Dual-State Spatial Biometric Auth System ("S.A.D. // BIOMETRIC GATEWAY").
- * - Zero demo/bypass buttons or pre-seeded dummy users.
- * - Uses lightweight native CameraView (animateShutter={false}) + 600ms throttled scan + InteractionManager.
- * - Persists real JPEG photos into FileSystem.documentDirectory and profiles into AsyncStorage (@sad_real_operators).
+ * - Zero demo/bypass buttons or dummy operators.
+ * - Uses native CameraView (animateShutter={false}) + fast takePictureAsync({ quality: 0.45, base64: false, skipProcessing: true }).
+ * - Copies enrolled photos to permanent FileSystem.documentDirectory URIs + visual [RETAKE] / [CONFIRM] wizard.
+ * - Wide lighting-tolerant 900ms auto-verify + immediate [VERIFY STAGE NOW] button.
  */
 function BiometricGateway({
   users,
   initialTab,
   onCreateAccount,
   onLoginSuccess,
+  onDeleteUser,
   onLogSecurityEvent,
 }) {
   const { isAccessEnabled, setAccessEnabled } = usePrivacy();
@@ -49,14 +55,17 @@ function BiometricGateway({
   const defaultTab = users.length === 0 ? 'CREATE' : initialTab || 'LOGIN';
   const [tab, setTab] = useState(defaultTab);
   const [facing, setFacing] = useState('front');
-  const [cameraReady, setCameraReady] = useState(false);
+  const [isCameraReady, setIsCameraReady] = useState(false);
+  const [captureError, setCaptureError] = useState(null);
 
-  const camRef = useRef(null);
+  const cameraRef = useRef(null);
   const autoRequestedRef = useRef(false);
-  const scanInFlightRef = useRef(false);
-  const scanTimerRef = useRef(null);
+  const isCapturingRef = useRef(false);
+  const verifyTimerRef = useRef(null);
   const stageCooldownUntilRef = useRef(0);
   const mountedRef = useRef(true);
+
+  const [isCapturing, setIsCapturing] = useState(false);
 
   // LOGIN state
   const [selectedUserId, setSelectedUserId] = useState(users[0]?.id || null);
@@ -64,44 +73,35 @@ function BiometricGateway({
   const [verifiedEyewearBadge, setVerifiedEyewearBadge] = useState(null);
   const [eyewearState, setEyewearState] = useState('BARE_FACE');
   const [loginFeedback, setLoginFeedback] = useState(
-    'ALIGN REAL FACE INSIDE VISOR OR TAP [CAPTURE & VERIFY NOW]'
+    'ALIGN REAL FACE OR TAP [VERIFY STAGE NOW]'
   );
   const [matchConfidence, setMatchConfidence] = useState(0);
-  const [isVerifyingManual, setIsVerifyingManual] = useState(false);
 
-  // CREATE ACCOUNT 2-Step real capture state
-  const [enrollStep, setEnrollStep] = useState(1); // 1 = Identity + Face Enrollment, 2 = L/R Index Hand Sign
+  // CREATE ACCOUNT 2-Step Wizard state
+  const [enrollStep, setEnrollStep] = useState(1); // 1 = Face, 2 = L/R Index Hand Sign
   const [nameInput, setNameInput] = useState('');
   const [isAdminRole, setIsAdminRole] = useState(users.length === 0);
-  const [selectedAvatar, setSelectedAvatar] = useState(AVATAR_PRESETS[0]);
-  const [enrollStatus, setEnrollStatus] = useState('CAPTURE BARE FACE (REQUIRED) TO CONTINUE');
-  const [isCapturing, setIsCapturing] = useState(false);
+  const [handChoice, setHandChoice] = useState('Right'); // 'Left' | 'Right'
 
+  const [faceBareUri, setFaceBareUri] = useState('');
   const [faceBareSig, setFaceBareSig] = useState(null);
-  const [faceBarePreview, setFaceBarePreview] = useState('');
-  const [faceBareBase64, setFaceBareBase64] = useState('');
-
+  const [faceGlassesUri, setFaceGlassesUri] = useState('');
   const [faceGlassesSig, setFaceGlassesSig] = useState(null);
-  const [faceGlassesPreview, setFaceGlassesPreview] = useState('');
-  const [faceGlassesBase64, setFaceGlassesBase64] = useState('');
 
+  const [leftIndexUri, setLeftIndexUri] = useState('');
   const [leftIndexSig, setLeftIndexSig] = useState(null);
-  const [leftIndexPreview, setLeftIndexPreview] = useState('');
-  const [leftIndexBase64, setLeftIndexBase64] = useState('');
-
+  const [rightIndexUri, setRightIndexUri] = useState('');
   const [rightIndexSig, setRightIndexSig] = useState(null);
-  const [rightIndexPreview, setRightIndexPreview] = useState('');
-  const [rightIndexBase64, setRightIndexBase64] = useState('');
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+      if (verifyTimerRef.current) clearTimeout(verifyTimerRef.current);
     };
   }, []);
 
-  // Auto-switch to CREATE ACCOUNT when zero real operators exist
+  // Automatically default to CREATE ACCOUNT if no real operators exist
   useEffect(() => {
     if (users.length === 0) {
       setTab('CREATE');
@@ -114,6 +114,7 @@ function BiometricGateway({
 
   useEffect(() => {
     if (initialTab && (users.length > 0 || initialTab === 'CREATE')) {
+      setIsCameraReady(false);
       setTab(initialTab);
     }
   }, [initialTab, users.length]);
@@ -133,7 +134,7 @@ function BiometricGateway({
 
   useEffect(() => {
     if (!isAccessEnabled) {
-      setCameraReady(false);
+      setIsCameraReady(false);
       return;
     }
     const sub = AppState.addEventListener('change', (nextState) => {
@@ -151,160 +152,175 @@ function BiometricGateway({
       if (!res?.granted && (res?.canAskAgain === false || permission?.canAskAgain === false)) {
         await Linking.openSettings();
       }
-    } catch (_e) {
+    } catch (err) {
+      setCaptureError(err?.message || String(err));
       Linking.openSettings().catch(() => {});
     }
   }, [permission?.canAskAgain, requestPermission]);
 
+  const handleSwitchTab = useCallback((nextTab) => {
+    Haptics.selectionAsync().catch(() => {});
+    setCaptureError(null);
+    setIsCameraReady(false);
+    setTab(nextTab);
+    if (nextTab === 'LOGIN') {
+      setLoginStage('FACE');
+      setVerifiedEyewearBadge(null);
+      setMatchConfidence(0);
+      setLoginFeedback('ALIGN REAL FACE OR TAP [VERIFY STAGE NOW]');
+    } else {
+      setEnrollStep(1);
+    }
+  }, []);
+
   const handleToggleFacing = useCallback(() => {
     Haptics.selectionAsync().catch(() => {});
-    setCameraReady(false);
+    setCaptureError(null);
+    setIsCameraReady(false);
     setFacing((prev) => (prev === 'front' ? 'back' : 'front'));
   }, []);
 
   const selectedProfile = users.find((u) => u.id === selectedUserId) || users[0] || null;
 
-  const captureCameraSample = useCallback(async (tag) => {
-    if (!camRef.current || !isAccessEnabled || !hasPermission || !cameraReady) {
-      return null;
-    }
-    try {
-      const pic = await camRef.current.takePictureAsync({
-        base64: true,
-        quality: 0.22,
-        shutterSound: false,
-        skipProcessing: true,
-      });
-      if (!pic?.base64) return null;
-
-      return await new Promise((resolve) => {
-        InteractionManager.runAfterInteractions(() => {
-          const sig = extractCameraFramingSignature(
-            pic.base64,
-            pic.width || 0,
-            pic.height || 0,
-            tag
-          );
-          if (!sig) {
-            resolve(null);
-            return;
-          }
-          resolve({
-            sig,
-            dataUrl: `data:image/jpeg;base64,${pic.base64}`,
-            base64: pic.base64,
-          });
-        });
-      });
-    } catch (_e) {
-      return null;
-    }
-  }, [isAccessEnabled, hasPermission, cameraReady]);
-
-  // Real biometric enrollment capture handlers
-  const handleCaptureEnrollmentSlot = useCallback(
+  // Enrollment Fast Capture -> copies JPEG immediately into FileSystem.documentDirectory/sad_op_<ts>.jpg
+  const handleCaptureEnrollment = useCallback(
     async (slot) => {
-      if (isCapturing) return;
-      if (!isAccessEnabled || !hasPermission || !cameraReady) {
-        setEnrollStatus('ENABLE PHONE ACCESS & CAMERA TO CAPTURE');
+      if (!isCameraReady || isCapturingRef.current) return;
+      if (!cameraRef.current || !isAccessEnabled || !hasPermission) {
+        setCaptureError('Camera is not active or PHONE ACCESS is OFF.');
         return;
       }
+
+      isCapturingRef.current = true;
       setIsCapturing(true);
+      setCaptureError(null);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      setEnrollStatus(`CAPTURING ${slot.replace('_', ' ')}...`);
 
       try {
+        const pic = await cameraRef.current.takePictureAsync({
+          quality: 0.45,
+          base64: false,
+          skipProcessing: true,
+        });
+        if (!pic?.uri) {
+          throw new Error('takePictureAsync returned no photo URI.');
+        }
+
+        const permanentUri = await copyCaptureToPermanentFile(pic.uri);
+        if (pic.uri !== permanentUri) {
+          FileSystem.deleteAsync(pic.uri, { idempotent: true }).catch(() => {});
+        }
+
         const tagMap = {
           BARE_FACE: 'FB',
           GLASSES_FACE: 'FG',
           LEFT_INDEX: 'LI',
           RIGHT_INDEX: 'RI',
         };
-        const sample = await captureCameraSample(tagMap[slot] || 'CAP');
+        const sig = await new Promise((resolve, reject) => {
+          InteractionManager.runAfterInteractions(() => {
+            extractSignatureFromPhotoUri(
+              permanentUri,
+              pic.width || 0,
+              pic.height || 0,
+              tagMap[slot] || 'CAP'
+            )
+              .then(resolve)
+              .catch(reject);
+          });
+        });
+
         if (!mountedRef.current) return;
-
-        if (!sample) {
-          setEnrollStatus('CAPTURE FAILED — HOLD STEADY IN GOOD LIGHT');
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
-          return;
-        }
-
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+
         if (slot === 'BARE_FACE') {
-          setFaceBareSig(sample.sig);
-          setFaceBarePreview(sample.dataUrl);
-          setFaceBareBase64(sample.base64);
-          setEnrollStatus(`BARE FACE LOCKED (${sample.sig.hash})`);
+          if (faceBareUri && faceBareUri.startsWith('file://')) {
+            FileSystem.deleteAsync(faceBareUri, { idempotent: true }).catch(() => {});
+          }
+          setFaceBareUri(permanentUri);
+          setFaceBareSig(sig);
         } else if (slot === 'GLASSES_FACE') {
-          setFaceGlassesSig(sample.sig);
-          setFaceGlassesPreview(sample.dataUrl);
-          setFaceGlassesBase64(sample.base64);
-          setEnrollStatus(`GLASSES FACE LOCKED (${sample.sig.hash})`);
+          if (faceGlassesUri && faceGlassesUri.startsWith('file://')) {
+            FileSystem.deleteAsync(faceGlassesUri, { idempotent: true }).catch(() => {});
+          }
+          setFaceGlassesUri(permanentUri);
+          setFaceGlassesSig(sig);
         } else if (slot === 'LEFT_INDEX') {
-          setLeftIndexSig(sample.sig);
-          setLeftIndexPreview(sample.dataUrl);
-          setLeftIndexBase64(sample.base64);
-          setEnrollStatus(`LEFT INDEX HAND SIGN LOCKED (${sample.sig.hash})`);
+          if (leftIndexUri && leftIndexUri.startsWith('file://')) {
+            FileSystem.deleteAsync(leftIndexUri, { idempotent: true }).catch(() => {});
+          }
+          setLeftIndexUri(permanentUri);
+          setLeftIndexSig(sig);
         } else if (slot === 'RIGHT_INDEX') {
-          setRightIndexSig(sample.sig);
-          setRightIndexPreview(sample.dataUrl);
-          setRightIndexBase64(sample.base64);
-          setEnrollStatus(`RIGHT INDEX HAND SIGN LOCKED (${sample.sig.hash})`);
+          if (rightIndexUri && rightIndexUri.startsWith('file://')) {
+            FileSystem.deleteAsync(rightIndexUri, { idempotent: true }).catch(() => {});
+          }
+          setRightIndexUri(permanentUri);
+          setRightIndexSig(sig);
+        }
+      } catch (err) {
+        if (mountedRef.current) {
+          setCaptureError(err?.message || String(err));
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
         }
       } finally {
+        isCapturingRef.current = false;
         if (mountedRef.current) setIsCapturing(false);
       }
     },
-    [isCapturing, isAccessEnabled, hasPermission, cameraReady, captureCameraSample]
+    [
+      isCameraReady,
+      isAccessEnabled,
+      hasPermission,
+      faceBareUri,
+      faceGlassesUri,
+      leftIndexUri,
+      rightIndexUri,
+    ]
   );
 
-  const handleCompleteEnrollment = useCallback(async () => {
+  const handleSaveOperatorAccount = useCallback(async () => {
     const cleanName = nameInput.trim();
     if (!cleanName) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-      setEnrollStatus('ENTER REAL OPERATOR NAME FIRST');
+      setCaptureError('Please enter your real Operator Name in Step 1 before saving.');
       return;
     }
-    if (!faceBareSig || !faceBareBase64) {
-      setEnrollStatus('BARE FACE CAPTURE IS REQUIRED');
+    if (!faceBareUri || !faceBareSig) {
+      setCaptureError('Face enrollment photo is required before saving.');
       return;
     }
-    if (!leftIndexSig && !rightIndexSig) {
-      setEnrollStatus('CAPTURE AT LEAST ONE L/R INDEX HAND SIGN');
+    if ((!leftIndexUri || !leftIndexSig) && (!rightIndexUri || !rightIndexSig)) {
+      setCaptureError('Please capture a L/R Index Hand Sign photo before saving.');
       return;
     }
 
+    isCapturingRef.current = true;
     setIsCapturing(true);
-    setEnrollStatus('SAVING BIOMETRIC VAULT TO DEVICE...');
+    setCaptureError(null);
 
     try {
       const uid = `usr-${Date.now()}`;
       const role = users.length === 0 || isAdminRole ? 'SUPER_ADMIN' : 'OPERATOR';
+      const defaultPreset = AVATAR_PRESETS[0];
 
-      const [faceBareUri, faceGlassesUri, leftIndexUri, rightIndexUri] = await Promise.all([
-        saveBiometricPhotoFile(uid, 'face_bare', faceBareBase64),
-        faceGlassesBase64
-          ? saveBiometricPhotoFile(uid, 'face_glasses', faceGlassesBase64)
-          : Promise.resolve(''),
-        leftIndexBase64
-          ? saveBiometricPhotoFile(uid, 'left_index', leftIndexBase64)
-          : Promise.resolve(''),
-        rightIndexBase64
-          ? saveBiometricPhotoFile(uid, 'right_index', rightIndexBase64)
-          : Promise.resolve(''),
+      const [thumbDataUrl, glassesDataUrl, leftDataUrl, rightDataUrl] = await Promise.all([
+        readPhotoUriAsDataUrl(faceBareUri),
+        readPhotoUriAsDataUrl(faceGlassesUri),
+        readPhotoUriAsDataUrl(leftIndexUri),
+        readPhotoUriAsDataUrl(rightIndexUri),
       ]);
 
       const newUser = {
         id: uid,
         name: cleanName,
         role,
-        avatarIcon: selectedAvatar.icon,
-        avatarLabel: selectedAvatar.label,
-        avatarPhoto: faceBareUri || faceBarePreview,
+        avatarIcon: defaultPreset.icon,
+        avatarLabel: defaultPreset.label,
+        avatarPhoto: faceBareUri,
         faceWithGlasses: faceGlassesSig || null,
         faceGlassesPhoto: faceGlassesUri || '',
         faceWithoutGlasses: faceBareSig,
-        faceBarePhoto: faceBareUri || '',
+        faceBarePhoto: faceBareUri,
         leftIndexSignature: leftIndexSig || null,
         leftIndexPhoto: leftIndexUri || '',
         rightIndexSignature: rightIndexSig || null,
@@ -323,7 +339,7 @@ function BiometricGateway({
         userId: uid,
         name: cleanName,
         role,
-        thumbnail: faceBarePreview,
+        thumbnail: thumbDataUrl,
         hasGlassesTemplate: Boolean(faceGlassesSig),
         hasLeftIndex: Boolean(leftIndexSig),
         hasRightIndex: Boolean(rightIndexSig),
@@ -334,11 +350,11 @@ function BiometricGateway({
       };
 
       const syncThumbPhotos = {
-        avatarPhoto: faceBarePreview,
-        faceBarePhoto: faceBarePreview,
-        faceGlassesPhoto: faceGlassesPreview || '',
-        leftIndexPhoto: leftIndexPreview || '',
-        rightIndexPhoto: rightIndexPreview || '',
+        avatarPhoto: thumbDataUrl,
+        faceBarePhoto: thumbDataUrl,
+        faceGlassesPhoto: glassesDataUrl,
+        leftIndexPhoto: leftDataUrl,
+        rightIndexPhoto: rightDataUrl,
       };
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -347,68 +363,92 @@ function BiometricGateway({
       if (mountedRef.current) {
         setNameInput('');
         setEnrollStep(1);
+        setFaceBareUri('');
         setFaceBareSig(null);
-        setFaceBarePreview('');
-        setFaceBareBase64('');
+        setFaceGlassesUri('');
         setFaceGlassesSig(null);
-        setFaceGlassesPreview('');
-        setFaceGlassesBase64('');
+        setLeftIndexUri('');
         setLeftIndexSig(null);
-        setLeftIndexPreview('');
-        setLeftIndexBase64('');
+        setRightIndexUri('');
         setRightIndexSig(null);
-        setRightIndexPreview('');
-        setRightIndexBase64('');
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setCaptureError(err?.message || String(err));
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       }
     } finally {
+      isCapturingRef.current = false;
       if (mountedRef.current) setIsCapturing(false);
     }
   }, [
     nameInput,
+    faceBareUri,
     faceBareSig,
-    faceBareBase64,
-    faceBarePreview,
+    faceGlassesUri,
     faceGlassesSig,
-    faceGlassesBase64,
-    faceGlassesPreview,
+    leftIndexUri,
     leftIndexSig,
-    leftIndexBase64,
-    leftIndexPreview,
+    rightIndexUri,
     rightIndexSig,
-    rightIndexBase64,
-    rightIndexPreview,
     users.length,
     isAdminRole,
-    selectedAvatar,
     onCreateAccount,
   ]);
 
-  // Verify live camera frame against selected real operator (auto-scan + [CAPTURE & VERIFY NOW])
-  const verifyLoginFrame = useCallback(
+  // Lighting-tolerant 2-Stage [LOGIN] verify (called by 900ms timer OR [VERIFY STAGE NOW])
+  const verifyLoginStage = useCallback(
     async (isManual = false) => {
-      if (tab !== 'LOGIN' || !selectedProfile || !isAccessEnabled || !hasPermission || !cameraReady) {
+      if (
+        tab !== 'LOGIN' ||
+        !selectedProfile ||
+        !isAccessEnabled ||
+        !hasPermission ||
+        !isCameraReady ||
+        !cameraRef.current
+      ) {
         return;
       }
-      if (scanInFlightRef.current) return;
+      if (isCapturingRef.current) return;
       if (!isManual && Date.now() < stageCooldownUntilRef.current) return;
 
-      scanInFlightRef.current = true;
-      if (isManual) setIsVerifyingManual(true);
+      isCapturingRef.current = true;
+      if (isManual) {
+        setIsCapturing(true);
+        setCaptureError(null);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      }
 
+      let tempUri = '';
       try {
-        const sample = await captureCameraSample(loginStage === 'FACE' ? 'LF' : 'LI');
+        const pic = await cameraRef.current.takePictureAsync({
+          quality: 0.45,
+          base64: false,
+          skipProcessing: true,
+        });
+        if (!pic?.uri) {
+          throw new Error('takePictureAsync returned an empty login frame.');
+        }
+        tempUri = pic.uri;
+
+        const sig = await new Promise((resolve, reject) => {
+          InteractionManager.runAfterInteractions(() => {
+            extractSignatureFromPhotoUri(
+              tempUri,
+              pic.width || 0,
+              pic.height || 0,
+              loginStage === 'FACE' ? 'LF' : 'LI'
+            )
+              .then(resolve)
+              .catch(reject);
+          });
+        });
+
         if (!mountedRef.current) return;
 
-        if (!sample) {
-          if (isManual) {
-            setLoginFeedback('CAMERA FRAME EMPTY — ENSURE LENS IS UNCOVERED');
-          }
-          return;
-        }
-
         if (loginStage === 'FACE') {
-          const threshold = isManual ? 0.62 : 0.68;
-          const res = matchFaceFraming(sample.sig, selectedProfile, threshold);
+          const threshold = isManual ? 0.48 : 0.54;
+          const res = matchFaceFraming(sig, selectedProfile, threshold);
           setMatchConfidence(res.confidence || 0);
 
           if (res.matched) {
@@ -418,19 +458,16 @@ function BiometricGateway({
             setLoginStage('INDEX');
             stageCooldownUntilRef.current = Date.now() + 950;
             setLoginFeedback(
-              `${res.badge} (${Math.round(res.confidence * 100)}%) — NOW SHOW L/R INDEX HAND SIGN`
+              `${res.badge} (${Math.round(res.confidence * 100)}%) -> SHOW HAND SIGN`
             );
           } else {
             setLoginFeedback(
-              `STAGE 1 FACE MATCH ${Math.round((res.confidence || 0) * 100)}% — ALIGN FACE`
+              `STAGE 1 FACE: ${Math.round((res.confidence || 0) * 100)}% — CENTER FACE & TAP [VERIFY STAGE NOW]`
             );
-            if (isManual) {
-              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-            }
           }
         } else if (loginStage === 'INDEX') {
-          const threshold = isManual ? 0.61 : 0.66;
-          const res = matchIndexFraming(sample.sig, selectedProfile, threshold);
+          const threshold = isManual ? 0.46 : 0.52;
+          const res = matchIndexFraming(sig, selectedProfile, threshold);
           setMatchConfidence(res.confidence || 0);
 
           if (res.matched) {
@@ -445,22 +482,29 @@ function BiometricGateway({
             onLoginSuccess(selectedProfile, eyewearState);
           } else {
             setLoginFeedback(
-              `STAGE 2 HAND MATCH ${Math.round((res.confidence || 0) * 100)}% — HOLD L/R INDEX STEADY`
+              `STAGE 2 HAND: ${Math.round((res.confidence || 0) * 100)}% — SHOW L/R INDEX & TAP [VERIFY STAGE NOW]`
             );
             if (isManual) {
               onLogSecurityEvent({
                 type: 'LOGIN_FAILED',
                 userName: selectedProfile.name,
-                detail: `Index hand sign mismatch (${Math.round((res.confidence || 0) * 100)}%)`,
+                detail: `Stage 2 hand match failed (${Math.round((res.confidence || 0) * 100)}%)`,
               });
-              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
             }
           }
         }
-      } finally {
-        scanInFlightRef.current = false;
+      } catch (err) {
         if (mountedRef.current && isManual) {
-          setIsVerifyingManual(false);
+          setCaptureError(err?.message || String(err));
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+        }
+      } finally {
+        if (tempUri) {
+          FileSystem.deleteAsync(tempUri, { idempotent: true }).catch(() => {});
+        }
+        isCapturingRef.current = false;
+        if (mountedRef.current && isManual) {
+          setIsCapturing(false);
         }
       }
     },
@@ -469,8 +513,7 @@ function BiometricGateway({
       selectedProfile,
       isAccessEnabled,
       hasPermission,
-      cameraReady,
-      captureCameraSample,
+      isCameraReady,
       loginStage,
       eyewearState,
       verifiedEyewearBadge,
@@ -479,49 +522,53 @@ function BiometricGateway({
     ]
   );
 
-  // Throttled serialized 600ms auto-scan loop during active LOGIN
+  // Lightweight 900ms auto-verification check ONLY when isCameraReady === true and not capturing
   useEffect(() => {
     if (
       tab !== 'LOGIN' ||
       !selectedProfile ||
       !isAccessEnabled ||
       !hasPermission ||
-      !cameraReady
+      !isCameraReady
     ) {
-      if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+      if (verifyTimerRef.current) clearTimeout(verifyTimerRef.current);
       return;
     }
 
     let cancelled = false;
-    const scheduleNext = () => {
+    const tick = () => {
       if (cancelled) return;
-      scanTimerRef.current = setTimeout(async () => {
+      verifyTimerRef.current = setTimeout(async () => {
         if (cancelled) return;
-        await verifyLoginFrame(false);
-        scheduleNext();
-      }, AUTO_SCAN_INTERVAL_MS);
+        await verifyLoginStage(false);
+        tick();
+      }, AUTO_VERIFY_INTERVAL_MS);
     };
 
-    scheduleNext();
+    tick();
     return () => {
       cancelled = true;
-      if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+      if (verifyTimerRef.current) clearTimeout(verifyTimerRef.current);
     };
-  }, [tab, selectedProfile, isAccessEnabled, hasPermission, cameraReady, verifyLoginFrame]);
+  }, [tab, selectedProfile, isAccessEnabled, hasPermission, isCameraReady, verifyLoginStage]);
 
-  const visorBadge =
-    !isAccessEnabled
-      ? 'PRIVACY LOCK: ACCESS CUT'
-      : !hasPermission
-      ? 'CAMERA ACCESS REQUIRED'
-      : tab === 'LOGIN'
-      ? verifiedEyewearBadge ||
-        (loginStage === 'FACE'
-          ? 'STAGE 1/2 // FACE SCAN'
-          : 'STAGE 2/2 // L/R INDEX SCAN')
-      : enrollStep === 1
-      ? 'CREATE STEP 1 // FACE CAPTURE'
-      : 'CREATE STEP 2 // L/R INDEX SIGN';
+  const activeHandUri = handChoice === 'Left' ? leftIndexUri : rightIndexUri;
+  const hasAnyHandCaptured = Boolean((leftIndexUri && leftIndexSig) || (rightIndexUri && rightIndexSig));
+
+  const visorBadge = !isAccessEnabled
+    ? 'PRIVACY LOCK: ACCESS CUT'
+    : !hasPermission
+    ? 'CAMERA ACCESS REQUIRED'
+    : !isCameraReady
+    ? 'INITIALIZING CAMERA...'
+    : tab === 'LOGIN'
+    ? verifiedEyewearBadge ||
+      (loginStage === 'FACE'
+        ? 'STAGE 1/2 // FACE MATCH'
+        : 'STAGE 2/2 // HAND SIGN MATCH')
+    : enrollStep === 1
+    ? 'STEP 1 // FACE ENROLLMENT'
+    : `STEP 2 // ${handChoice.toUpperCase()} INDEX SIGN`;
 
   const topInset = Platform.OS === 'android' ? RNStatusBar.currentHeight || 24 : 44;
 
@@ -529,7 +576,7 @@ function BiometricGateway({
     <View style={[styles.root, { paddingTop: topInset }]}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>[+] S.A.D. // BIOMETRIC GATEWAY</Text>
-        <Text style={styles.headerSub}>REAL CAMERA 2-STAGE VERIFICATION • ZERO BYPASS</Text>
+        <Text style={styles.headerSub}>REAL CAMERA CAPTURE • FILE BACKUP • ZERO DEMO</Text>
       </View>
 
       <PrivacyControlCard compact style={{ width: '94%', alignSelf: 'center', marginBottom: 6 }} />
@@ -537,14 +584,7 @@ function BiometricGateway({
       <View style={styles.tabBar}>
         <TouchableOpacity
           activeOpacity={0.82}
-          onPress={() => {
-            Haptics.selectionAsync().catch(() => {});
-            setTab('LOGIN');
-            setLoginStage('FACE');
-            setVerifiedEyewearBadge(null);
-            setMatchConfidence(0);
-            setLoginFeedback('ALIGN REAL FACE INSIDE VISOR OR TAP [CAPTURE & VERIFY NOW]');
-          }}
+          onPress={() => handleSwitchTab('LOGIN')}
           style={[styles.tabBtn, tab === 'LOGIN' && styles.tabBtnActive]}
         >
           <Text style={[styles.tabText, tab === 'LOGIN' && styles.tabTextActive]}>
@@ -554,11 +594,7 @@ function BiometricGateway({
 
         <TouchableOpacity
           activeOpacity={0.82}
-          onPress={() => {
-            Haptics.selectionAsync().catch(() => {});
-            setTab('CREATE');
-            setEnrollStep(1);
-          }}
+          onPress={() => handleSwitchTab('CREATE')}
           style={[styles.tabBtn, tab === 'CREATE' && styles.tabBtnActive]}
         >
           <Text style={[styles.tabText, tab === 'CREATE' && styles.tabTextActive]}>
@@ -567,13 +603,13 @@ function BiometricGateway({
         </TouchableOpacity>
       </View>
 
-      {/* Lightweight Native CameraView Visor (no heavy per-frame MediaPipe JS loops) */}
+      {/* Native CameraView Visor */}
       <View style={styles.visorWrap}>
         <View style={styles.visorShadow} pointerEvents="none" />
         <View
           style={[
             styles.visorShell,
-            !isAccessEnabled && { borderColor: COLORS.alert },
+            (!isAccessEnabled || captureError) && { borderColor: COLORS.alert },
           ]}
         >
           {!isAccessEnabled ? (
@@ -582,7 +618,7 @@ function BiometricGateway({
                 [+] PRIVACY LOCK // CAMERA OFF
               </Text>
               <Text style={styles.permSub}>
-                Enable PHONE ACCESS above to turn on front/back camera biometrics.
+                Enable PHONE ACCESS above to power on biometric camera optics.
               </Text>
               <TouchableOpacity
                 activeOpacity={0.82}
@@ -596,7 +632,7 @@ function BiometricGateway({
             <View style={styles.permCard}>
               <Text style={styles.permTitle}>[+] CAMERA ACCESS REQUIRED</Text>
               <Text style={styles.permSub}>
-                Grant camera access for real operator face and index hand enrollment.
+                Grant camera access for face & index hand sign capture.
               </Text>
               <TouchableOpacity
                 activeOpacity={0.82}
@@ -608,15 +644,16 @@ function BiometricGateway({
             </View>
           ) : (
             <CameraView
-              ref={camRef}
+              key={`${tab}-${facing}`}
+              ref={cameraRef}
               facing={facing}
               animateShutter={false}
-              onCameraReady={() => setCameraReady(true)}
+              onCameraReady={() => setIsCameraReady(true)}
               style={StyleSheet.absoluteFill}
             />
           )}
 
-          {/* Crisp HUD Corner Reticles + Top Status Badge */}
+          {/* Reticle Corners */}
           <View pointerEvents="none" style={styles.reticleFrame}>
             <View style={[styles.corner, styles.cornerTL]} />
             <View style={[styles.corner, styles.cornerTR]} />
@@ -632,7 +669,7 @@ function BiometricGateway({
                   {
                     backgroundColor: !isAccessEnabled
                       ? COLORS.alert
-                      : cameraReady
+                      : isCameraReady
                       ? COLORS.accent
                       : COLORS.amber,
                   },
@@ -655,12 +692,27 @@ function BiometricGateway({
           {tab === 'LOGIN' && selectedProfile && isAccessEnabled && hasPermission && (
             <View pointerEvents="none" style={styles.confidencePill}>
               <Text style={styles.confidenceText}>
-                MATCH: {Math.round(matchConfidence * 100)}% • 600ms SCAN
+                {isCameraReady
+                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • AUTO 900ms`
+                  : 'INITIALIZING CAMERA...'}
               </Text>
             </View>
           )}
         </View>
       </View>
+
+      {/* Visible Red Error Alert Banner whenever any capture/storage error occurs */}
+      {captureError && (
+        <View style={styles.errorBanner}>
+          <View style={styles.errorTextWrap}>
+            <Text style={styles.errorTitle}>[CAPTURE ERROR]</Text>
+            <Text style={styles.errorMsg}>{captureError}</Text>
+          </View>
+          <TouchableOpacity onPress={() => setCaptureError(null)} style={styles.errorDismissBtn}>
+            <Text style={styles.errorDismissText}>[DISMISS]</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       <ScrollView
         style={styles.panelScroll}
@@ -670,17 +722,13 @@ function BiometricGateway({
         {tab === 'LOGIN' ? (
           users.length === 0 ? (
             <TacticalBlock borderColor={COLORS.amber} padding={14}>
-              <Text style={styles.blockTitle}>NO REAL OPERATORS ENROLLED</Text>
+              <Text style={styles.blockTitle}>NO ENROLLED OPERATORS</Text>
               <Text style={styles.blockSub}>
-                Local vault (@sad_real_operators) is empty. Enroll your real Face and L/R Index Hand Sign in [CREATE ACCOUNT].
+                Enroll your real Operator Name, Face photo, and L/R Index Hand Sign in [CREATE ACCOUNT].
               </Text>
               <TouchableOpacity
                 activeOpacity={0.82}
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {});
-                  setTab('CREATE');
-                  setEnrollStep(1);
-                }}
+                onPress={() => handleSwitchTab('CREATE')}
                 style={styles.primaryBtn}
               >
                 <Text style={styles.primaryBtnText}>OPEN [CREATE ACCOUNT]</Text>
@@ -689,50 +737,62 @@ function BiometricGateway({
           ) : (
             <TacticalBlock padding={12}>
               <Text style={styles.sectionLabel}>ENROLLED REAL OPERATORS</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.profileRow}
-              >
+              <View style={styles.operatorList}>
                 {users.map((u) => {
                   const active = selectedProfile?.id === u.id;
                   return (
-                    <TouchableOpacity
+                    <View
                       key={u.id}
-                      activeOpacity={0.82}
-                      onPress={() => {
-                        Haptics.selectionAsync().catch(() => {});
-                        setSelectedUserId(u.id);
-                        setLoginStage('FACE');
-                        setVerifiedEyewearBadge(null);
-                        setMatchConfidence(0);
-                        setLoginFeedback('STAGE 1/2: ALIGN FACE OR TAP [CAPTURE & VERIFY NOW]');
-                      }}
-                      style={[styles.profileChip, active && styles.profileChipActive]}
+                      style={[styles.operatorRow, active && styles.operatorRowActive]}
                     >
-                      <View style={styles.profileHead}>
+                      <TouchableOpacity
+                        activeOpacity={0.82}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setSelectedUserId(u.id);
+                          setLoginStage('FACE');
+                          setVerifiedEyewearBadge(null);
+                          setMatchConfidence(0);
+                          setLoginFeedback('STAGE 1/2: ALIGN FACE OR TAP [VERIFY STAGE NOW]');
+                        }}
+                        style={styles.operatorSelectArea}
+                      >
                         {u.avatarPhoto ? (
                           <Image source={{ uri: u.avatarPhoto }} style={styles.avatarThumbSm} />
                         ) : (
                           <Text style={styles.avatarEmoji}>{u.avatarIcon || '⚡'}</Text>
                         )}
-                        <View>
-                          <Text style={[styles.profileName, active && { color: COLORS.accent }]}>
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.profileName, active && { color: COLORS.accent }]}
+                          >
                             {u.name}
                           </Text>
                           <Text style={styles.profileRole}>{u.role}</Text>
                         </View>
-                      </View>
-                    </TouchableOpacity>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+                          if (onDeleteUser) onDeleteUser(u.id);
+                        }}
+                        style={styles.deleteOpBtn}
+                      >
+                        <Text style={styles.deleteOpText}>[DELETE]</Text>
+                      </TouchableOpacity>
+                    </View>
                   );
                 })}
-              </ScrollView>
+              </View>
 
               <View style={styles.statusBox}>
                 <Text style={styles.statusMain}>
                   {loginStage === 'FACE'
-                    ? 'STAGE 1/2 // REAL FACE MATCH'
-                    : 'STAGE 2/2 // REAL L/R INDEX HAND SIGN MATCH'}
+                    ? 'STAGE 1/2 // FACE MATCH'
+                    : 'STAGE 2/2 // HAND SIGN MATCH'}
                 </Text>
                 <Text style={styles.statusSub}>{loginFeedback}</Text>
                 <View style={{ marginTop: 6 }}>
@@ -746,17 +806,20 @@ function BiometricGateway({
 
               <TouchableOpacity
                 activeOpacity={0.82}
-                disabled={isVerifyingManual || !isAccessEnabled || !hasPermission}
-                onPress={() => verifyLoginFrame(true)}
+                disabled={!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission}
+                onPress={() => verifyLoginStage(true)}
                 style={[
                   styles.verifyNowBtn,
-                  (!isAccessEnabled || !hasPermission) && styles.btnDisabled,
+                  (!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission) &&
+                    styles.btnDisabled,
                 ]}
               >
                 <Text style={styles.verifyNowText}>
-                  {isVerifyingManual
-                    ? 'VERIFYING CAMERA FRAME...'
-                    : `[CAPTURE & VERIFY NOW] (${loginStage === 'FACE' ? 'STAGE 1/2' : 'STAGE 2/2'})`}
+                  {!isCameraReady
+                    ? 'INITIALIZING CAMERA...'
+                    : isCapturing
+                    ? 'VERIFYING FRAME...'
+                    : `[VERIFY STAGE NOW] (${loginStage === 'FACE' ? 'STAGE 1/2 FACE' : 'STAGE 2/2 HAND'})`}
                 </Text>
               </TouchableOpacity>
             </TacticalBlock>
@@ -766,8 +829,8 @@ function BiometricGateway({
             <View style={styles.stepHeader}>
               <Text style={styles.blockTitle}>
                 {enrollStep === 1
-                  ? 'STEP 1/2 // NAME + FACE ENROLLMENT'
-                  : 'STEP 2/2 // L/R INDEX HAND SIGN'}
+                  ? 'STEP 1 // FACE ENROLLMENT'
+                  : 'STEP 2 // L/R INDEX HAND SIGN'}
               </Text>
               <Text style={styles.stepCounter}>{enrollStep}/2</Text>
             </View>
@@ -777,7 +840,7 @@ function BiometricGateway({
                 <TextInput
                   value={nameInput}
                   onChangeText={setNameInput}
-                  placeholder="Enter Real Operator Name (Required)"
+                  placeholder="Enter Operator Name"
                   placeholderTextColor={COLORS.textSecondary}
                   style={styles.textInput}
                 />
@@ -795,160 +858,191 @@ function BiometricGateway({
                   />
                 </View>
 
-                <View style={styles.thumbGrid}>
-                  <View style={styles.slotCard}>
-                    {faceBarePreview ? (
-                      <Image source={{ uri: faceBarePreview }} style={styles.slotImg} />
-                    ) : (
-                      <View style={styles.slotEmpty}>
-                        <Text style={styles.slotEmptyText}>NO PHOTO</Text>
-                      </View>
-                    )}
-                    <Text style={styles.slotLabel}>BARE FACE (REQ)</Text>
-                    <TouchableOpacity
-                      activeOpacity={0.82}
-                      disabled={isCapturing}
-                      onPress={() => handleCaptureEnrollmentSlot('BARE_FACE')}
-                      style={[
-                        styles.captureBtn,
-                        faceBareSig && styles.captureBtnDone,
-                      ]}
-                    >
-                      <Text style={styles.captureBtnText}>
-                        {faceBareSig ? 'RETAKE BARE' : 'CAPTURE BARE'}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  <View style={styles.slotCard}>
-                    {faceGlassesPreview ? (
-                      <Image source={{ uri: faceGlassesPreview }} style={styles.slotImg} />
-                    ) : (
-                      <View style={styles.slotEmpty}>
-                        <Text style={styles.slotEmptyText}>OPTIONAL</Text>
-                      </View>
-                    )}
-                    <Text style={styles.slotLabel}>GLASSES (OPT)</Text>
-                    <TouchableOpacity
-                      activeOpacity={0.82}
-                      disabled={isCapturing}
-                      onPress={() => handleCaptureEnrollmentSlot('GLASSES_FACE')}
-                      style={[
-                        styles.captureBtn,
-                        styles.captureBtnAmber,
-                        faceGlassesSig && styles.captureBtnDone,
-                      ]}
-                    >
-                      <Text style={[styles.captureBtnText, { color: COLORS.amber }]}>
-                        {faceGlassesSig ? 'RETAKE GLASSES' : 'CAPTURE GLASSES'}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                <Text style={styles.enrollStatusText}>{enrollStatus}</Text>
-
-                <TouchableOpacity
-                  activeOpacity={0.82}
-                  disabled={!faceBareSig || !nameInput.trim()}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setEnrollStep(2);
-                    setEnrollStatus('CAPTURE LEFT AND/OR RIGHT INDEX HAND SIGN');
-                  }}
-                  style={[
-                    styles.primaryBtn,
-                    (!faceBareSig || !nameInput.trim()) && styles.btnDisabled,
-                  ]}
-                >
-                  <Text style={styles.primaryBtnText}>
-                    NEXT: STEP 2 L/R INDEX HAND SIGN →
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.stepBody}>
-                <View style={styles.thumbGrid}>
-                  <View style={styles.slotCard}>
-                    {leftIndexPreview ? (
-                      <Image source={{ uri: leftIndexPreview }} style={styles.slotImg} />
-                    ) : (
-                      <View style={styles.slotEmpty}>
-                        <Text style={styles.slotEmptyText}>LEFT SIGN</Text>
-                      </View>
-                    )}
-                    <Text style={styles.slotLabel}>LEFT INDEX</Text>
-                    <TouchableOpacity
-                      activeOpacity={0.82}
-                      disabled={isCapturing}
-                      onPress={() => handleCaptureEnrollmentSlot('LEFT_INDEX')}
-                      style={[
-                        styles.captureBtn,
-                        styles.captureBtnAmber,
-                        leftIndexSig && styles.captureBtnDone,
-                      ]}
-                    >
-                      <Text style={[styles.captureBtnText, { color: COLORS.amber }]}>
-                        {leftIndexSig ? 'RETAKE LEFT' : 'CAPTURE LEFT'}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  <View style={styles.slotCard}>
-                    {rightIndexPreview ? (
-                      <Image source={{ uri: rightIndexPreview }} style={styles.slotImg} />
-                    ) : (
-                      <View style={styles.slotEmpty}>
-                        <Text style={styles.slotEmptyText}>RIGHT SIGN</Text>
-                      </View>
-                    )}
-                    <Text style={styles.slotLabel}>RIGHT INDEX</Text>
-                    <TouchableOpacity
-                      activeOpacity={0.82}
-                      disabled={isCapturing}
-                      onPress={() => handleCaptureEnrollmentSlot('RIGHT_INDEX')}
-                      style={[
-                        styles.captureBtn,
-                        styles.captureBtnAmber,
-                        rightIndexSig && styles.captureBtnDone,
-                      ]}
-                    >
-                      <Text style={[styles.captureBtnText, { color: COLORS.amber }]}>
-                        {rightIndexSig ? 'RETAKE RIGHT' : 'CAPTURE RIGHT'}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                <Text style={styles.enrollStatusText}>{enrollStatus}</Text>
-
-                <View style={styles.stepActionRow}>
+                {!faceBareUri ? (
                   <TouchableOpacity
                     activeOpacity={0.82}
-                    onPress={() => {
-                      Haptics.selectionAsync().catch(() => {});
-                      setEnrollStep(1);
-                    }}
-                    style={[styles.secondaryBtn, { flex: 0.42 }]}
-                  >
-                    <Text style={styles.secondaryBtnText}>← BACK</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    activeOpacity={0.82}
-                    disabled={isCapturing || (!leftIndexSig && !rightIndexSig)}
-                    onPress={handleCompleteEnrollment}
+                    disabled={!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission}
+                    onPress={() => handleCaptureEnrollment('BARE_FACE')}
                     style={[
                       styles.primaryBtn,
-                      { flex: 0.58 },
-                      (isCapturing || (!leftIndexSig && !rightIndexSig)) && styles.btnDisabled,
+                      (!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission) &&
+                        styles.btnDisabled,
                     ]}
                   >
                     <Text style={styles.primaryBtnText}>
-                      {isCapturing ? 'SAVING...' : 'COMPLETE ENROLLMENT'}
+                      {!isCameraReady
+                        ? 'INITIALIZING CAMERA...'
+                        : isCapturing
+                        ? 'CAPTURING PHOTO...'
+                        : '[CAPTURE FACE]'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={styles.previewConfirmCard}>
+                    <Image source={{ uri: faceBareUri }} style={styles.previewThumbLg} />
+                    <View style={styles.previewMetaCol}>
+                      <Text style={styles.previewTitle}>FACE CAPTURED ({faceBareSig?.hash})</Text>
+                      <Text style={styles.previewSub}>
+                        Saved permanently to device vault. Retake or confirm to proceed.
+                      </Text>
+                      <View style={styles.previewBtnRow}>
+                        <TouchableOpacity
+                          activeOpacity={0.82}
+                          disabled={!isCameraReady || isCapturing}
+                          onPress={() => handleCaptureEnrollment('BARE_FACE')}
+                          style={[styles.secondaryBtn, { flex: 0.42 }]}
+                        >
+                          <Text style={styles.secondaryBtnText}>[RETAKE]</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          activeOpacity={0.82}
+                          onPress={() => {
+                            if (!nameInput.trim()) {
+                              setCaptureError('Please enter your Operator Name before continuing.');
+                              return;
+                            }
+                            Haptics.selectionAsync().catch(() => {});
+                            setCaptureError(null);
+                            setEnrollStep(2);
+                          }}
+                          style={[styles.primaryBtn, { flex: 0.58 }]}
+                        >
+                          <Text style={styles.primaryBtnText}>[CONFIRM FACE & NEXT]</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </View>
+                )}
+
+                {/* Optional Glasses Face Template */}
+                <View style={styles.optRow}>
+                  {faceGlassesUri ? (
+                    <Image source={{ uri: faceGlassesUri }} style={styles.optThumb} />
+                  ) : null}
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    disabled={!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission}
+                    onPress={() => handleCaptureEnrollment('GLASSES_FACE')}
+                    style={[
+                      styles.optBtn,
+                      (!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission) &&
+                        styles.btnDisabled,
+                    ]}
+                  >
+                    <Text style={styles.optBtnText}>
+                      {!isCameraReady
+                        ? 'INITIALIZING CAMERA...'
+                        : faceGlassesUri
+                        ? `[RETAKE GLASSES] (${faceGlassesSig?.hash || 'OK'})`
+                        : '[+ CAPTURE GLASSES FACE (OPTIONAL)]'}
                     </Text>
                   </TouchableOpacity>
                 </View>
+              </View>
+            ) : (
+              <View style={styles.stepBody}>
+                {/* L / R Index Hand Selector */}
+                <View style={styles.handToggleRow}>
+                  {['Left', 'Right'].map((side) => {
+                    const selected = handChoice === side;
+                    const done = side === 'Left' ? Boolean(leftIndexUri) : Boolean(rightIndexUri);
+                    return (
+                      <TouchableOpacity
+                        key={side}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setHandChoice(side);
+                        }}
+                        style={[
+                          styles.handChip,
+                          selected && styles.handChipActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.handChipText,
+                            selected && { color: COLORS.amber },
+                          ]}
+                        >
+                          {side.toUpperCase()} INDEX {done ? '✓' : ''}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {!activeHandUri ? (
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    disabled={!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission}
+                    onPress={() =>
+                      handleCaptureEnrollment(handChoice === 'Left' ? 'LEFT_INDEX' : 'RIGHT_INDEX')
+                    }
+                    style={[
+                      styles.amberBtn,
+                      (!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission) &&
+                        styles.btnDisabled,
+                    ]}
+                  >
+                    <Text style={styles.amberBtnText}>
+                      {!isCameraReady
+                        ? 'INITIALIZING CAMERA...'
+                        : isCapturing
+                        ? 'CAPTURING HAND SIGN...'
+                        : `[CAPTURE HAND SIGN] (${handChoice.toUpperCase()})`}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={styles.previewConfirmCard}>
+                    <Image source={{ uri: activeHandUri }} style={styles.previewThumbLg} />
+                    <View style={styles.previewMetaCol}>
+                      <Text style={styles.previewTitle}>
+                        {handChoice.toUpperCase()} INDEX CAPTURED
+                      </Text>
+                      <Text style={styles.previewSub}>
+                        Ready to save operator account and sync to PC vault.
+                      </Text>
+                      <View style={styles.previewBtnRow}>
+                        <TouchableOpacity
+                          activeOpacity={0.82}
+                          disabled={!isCameraReady || isCapturing}
+                          onPress={() =>
+                            handleCaptureEnrollment(
+                              handChoice === 'Left' ? 'LEFT_INDEX' : 'RIGHT_INDEX'
+                            )
+                          }
+                          style={[styles.secondaryBtn, { flex: 0.38 }]}
+                        >
+                          <Text style={styles.secondaryBtnText}>[RETAKE]</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          activeOpacity={0.82}
+                          disabled={isCapturing || !hasAnyHandCaptured}
+                          onPress={handleSaveOperatorAccount}
+                          style={[styles.primaryBtn, { flex: 0.62 }]}
+                        >
+                          <Text style={styles.primaryBtnText}>
+                            {isCapturing ? 'SAVING...' : '[SAVE OPERATOR ACCOUNT]'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </View>
+                )}
+
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setEnrollStep(1);
+                  }}
+                  style={styles.secondaryBtn}
+                >
+                  <Text style={styles.secondaryBtnText}>← BACK TO STEP 1 (FACE)</Text>
+                </TouchableOpacity>
               </View>
             )}
           </TacticalBlock>
@@ -1016,7 +1110,7 @@ const styles = StyleSheet.create({
   },
   visorWrap: {
     width: '94%',
-    height: '33%',
+    height: '32%',
     alignSelf: 'center',
     position: 'relative',
   },
@@ -1074,7 +1168,7 @@ const styles = StyleSheet.create({
   },
   reticleFrame: {
     ...StyleSheet.absoluteFillObject,
-    margin: 26,
+    margin: 24,
   },
   corner: {
     position: 'absolute',
@@ -1150,9 +1244,52 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     fontWeight: '900',
   },
+  errorBanner: {
+    width: '94%',
+    alignSelf: 'center',
+    marginTop: 8,
+    backgroundColor: '#2A1417',
+    borderWidth: 2,
+    borderColor: COLORS.alert,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  errorTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  errorTitle: {
+    color: COLORS.alert,
+    fontSize: 9.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  errorMsg: {
+    color: COLORS.textPrimary,
+    fontSize: 9.5,
+    fontFamily: 'monospace',
+  },
+  errorDismissBtn: {
+    borderWidth: 1,
+    borderColor: COLORS.alert,
+    borderRadius: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+  },
+  errorDismissText: {
+    color: COLORS.alert,
+    fontSize: 8.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
   panelScroll: {
     flex: 1,
-    marginTop: 10,
+    marginTop: 8,
   },
   panelContent: {
     width: '94%',
@@ -1191,40 +1328,44 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginBottom: 6,
   },
-  profileRow: {
-    gap: 8,
-    paddingBottom: 6,
+  operatorList: {
+    gap: 6,
   },
-  profileChip: {
-    paddingHorizontal: 10,
+  operatorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 9,
     paddingVertical: 7,
     borderRadius: 8,
     borderWidth: 2,
     borderColor: COLORS.border,
     backgroundColor: COLORS.blockAlt,
   },
-  profileChipActive: {
+  operatorRowActive: {
     borderColor: COLORS.accent,
     backgroundColor: COLORS.accentSoft,
   },
-  profileHead: {
+  operatorSelectArea: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 8,
   },
   avatarThumbSm: {
-    width: 24,
-    height: 24,
+    width: 28,
+    height: 28,
     borderRadius: 4,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: COLORS.accent,
   },
   avatarEmoji: {
-    fontSize: 15,
+    fontSize: 16,
   },
   profileName: {
     color: COLORS.textPrimary,
-    fontSize: 10.5,
+    fontSize: 11,
     fontFamily: 'monospace',
     fontWeight: '900',
   },
@@ -1232,6 +1373,20 @@ const styles = StyleSheet.create({
     color: COLORS.amber,
     fontSize: 8.5,
     fontFamily: 'monospace',
+  },
+  deleteOpBtn: {
+    borderWidth: 1.5,
+    borderColor: COLORS.alert,
+    backgroundColor: '#251619',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  deleteOpText: {
+    color: COLORS.alert,
+    fontSize: 8.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
   },
   statusBox: {
     marginTop: 8,
@@ -1300,82 +1455,107 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     fontWeight: '800',
   },
-  thumbGrid: {
+  previewConfirmCard: {
+    flexDirection: 'row',
+    gap: 10,
+    backgroundColor: COLORS.blockAlt,
+    borderWidth: 2,
+    borderColor: COLORS.accent,
+    borderRadius: 8,
+    padding: 9,
+    alignItems: 'center',
+  },
+  previewThumbLg: {
+    width: 68,
+    height: 82,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: COLORS.accent,
+  },
+  previewMetaCol: {
+    flex: 1,
+    gap: 5,
+  },
+  previewTitle: {
+    color: COLORS.accent,
+    fontSize: 10,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  previewSub: {
+    color: COLORS.textSecondary,
+    fontSize: 9,
+    fontFamily: 'monospace',
+    lineHeight: 13,
+  },
+  previewBtnRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 2,
+  },
+  optRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  optThumb: {
+    width: 32,
+    height: 32,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: COLORS.amber,
+  },
+  optBtn: {
+    flex: 1,
+    backgroundColor: COLORS.blockAlt,
+    borderWidth: 1.5,
+    borderColor: COLORS.amber,
+    borderRadius: 8,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  optBtnText: {
+    color: COLORS.amber,
+    fontSize: 9,
+    fontFamily: 'monospace',
+    fontWeight: '800',
+  },
+  handToggleRow: {
     flexDirection: 'row',
     gap: 8,
   },
-  slotCard: {
+  handChip: {
     flex: 1,
     backgroundColor: COLORS.blockAlt,
     borderWidth: 2,
     borderColor: COLORS.border,
     borderRadius: 8,
-    padding: 8,
-    alignItems: 'center',
-    gap: 5,
-  },
-  slotImg: {
-    width: '100%',
-    height: 62,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: COLORS.accent,
-  },
-  slotEmpty: {
-    width: '100%',
-    height: 62,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  slotEmptyText: {
-    color: COLORS.textSecondary,
-    fontSize: 9,
-    fontFamily: 'monospace',
-    fontWeight: '800',
-  },
-  slotLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 8.5,
-    fontFamily: 'monospace',
-    fontWeight: '800',
-  },
-  captureBtn: {
-    width: '100%',
-    backgroundColor: COLORS.accentSoft,
-    borderWidth: 1.5,
-    borderColor: COLORS.accent,
-    borderRadius: 6,
-    paddingVertical: 7,
+    paddingVertical: 8,
     alignItems: 'center',
   },
-  captureBtnAmber: {
-    backgroundColor: COLORS.amberSoft,
+  handChipActive: {
     borderColor: COLORS.amber,
+    backgroundColor: COLORS.amberSoft,
   },
-  captureBtnDone: {
-    borderColor: COLORS.accent,
-    backgroundColor: '#193533',
-  },
-  captureBtnText: {
-    color: COLORS.accent,
-    fontSize: 9,
+  handChipText: {
+    color: COLORS.textSecondary,
+    fontSize: 9.5,
     fontFamily: 'monospace',
     fontWeight: '900',
   },
-  enrollStatusText: {
-    color: COLORS.amber,
-    fontSize: 9.5,
-    fontFamily: 'monospace',
-    fontWeight: '800',
-    textAlign: 'center',
+  amberBtn: {
+    backgroundColor: COLORS.amberSoft,
+    borderWidth: 2,
+    borderColor: COLORS.amber,
+    borderRadius: 8,
+    paddingVertical: 11,
+    alignItems: 'center',
   },
-  stepActionRow: {
-    flexDirection: 'row',
-    gap: 8,
+  amberBtnText: {
+    color: COLORS.amber,
+    fontSize: 10,
+    fontFamily: 'monospace',
+    fontWeight: '900',
   },
   primaryBtn: {
     backgroundColor: COLORS.accentSoft,
@@ -1383,11 +1563,12 @@ const styles = StyleSheet.create({
     borderColor: COLORS.accent,
     borderRadius: 8,
     paddingVertical: 10,
+    paddingHorizontal: 8,
     alignItems: 'center',
   },
   primaryBtnText: {
     color: COLORS.accent,
-    fontSize: 10,
+    fontSize: 9.5,
     fontFamily: 'monospace',
     fontWeight: '900',
   },
@@ -1397,11 +1578,12 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: 8,
     paddingVertical: 10,
+    paddingHorizontal: 8,
     alignItems: 'center',
   },
   secondaryBtnText: {
     color: COLORS.textSecondary,
-    fontSize: 10,
+    fontSize: 9.5,
     fontFamily: 'monospace',
     fontWeight: '800',
   },
