@@ -60,3 +60,5 @@
     npx expo start --clear
 
 Scan the QR code in **Expo Go**, enter your PC's local `IPv4:8765` in the top bar, and tap **`LINK`**.
+
+Build by "Ammar"
