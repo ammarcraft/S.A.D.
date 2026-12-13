@@ -281,6 +281,7 @@ export function usePcBridge({
     lastHandledSeqRef.current = accessChangeSeq;
 
     if (isAccessEnabled) {
+      manualDisconnectRef.current = false;
       isAccessEnabledRef.current = true;
       const grantNotice = {
         action: 'GAZE_ALERT',
