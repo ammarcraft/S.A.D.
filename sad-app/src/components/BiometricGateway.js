@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   Image,
+  Linking,
   Platform,
   ScrollView,
   StatusBar as RNStatusBar,
@@ -11,6 +13,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { AVATAR_PRESETS, COLORS } from '../constants/theme';
 import SpatialVisor from './SpatialVisor';
@@ -32,14 +35,17 @@ const HOLD_REQUIRED_MS = 1200;
 export default function BiometricGateway({
   users,
   initialTab = 'LOGIN',
-  hasCameraPermission,
-  onRequestCameraPermission,
   onCreateAccount,
   onLoginSuccess,
   onLogSecurityEvent,
 }) {
+  const [permission, requestPermission] = useCameraPermissions();
+  const hasPermission = permission?.granted === true;
+
   const [tab, setTab] = useState(initialTab);
+  const [facing, setFacing] = useState('front');
   const visorRef = useRef(null);
+  const autoRequestedRef = useRef(false);
 
   const [liveTelemetry, setLiveTelemetry] = useState({
     faceCount: 0,
@@ -74,6 +80,39 @@ export default function BiometricGateway({
   const holdStartRef = useRef(null);
   const lastLoginAttemptAtRef = useRef(0);
   const enrollLockRef = useRef(false);
+
+  useEffect(() => {
+    if (permission && !permission.granted && permission.canAskAgain && !autoRequestedRef.current) {
+      autoRequestedRef.current = true;
+      requestPermission().catch(() => {});
+    }
+  }, [permission, requestPermission]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        requestPermission().catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [requestPermission]);
+
+  const handleEnableCameraAccess = useCallback(async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    try {
+      const res = await requestPermission();
+      if (!res?.granted && (res?.canAskAgain === false || permission?.canAskAgain === false)) {
+        await Linking.openSettings();
+      }
+    } catch (_e) {
+      Linking.openSettings().catch(() => {});
+    }
+  }, [permission?.canAskAgain, requestPermission]);
+
+  const handleToggleFacing = useCallback(() => {
+    Haptics.selectionAsync().catch(() => {});
+    setFacing((prev) => (prev === 'front' ? 'back' : 'front'));
+  }, []);
 
   useEffect(() => {
     setTab(initialTab);
@@ -313,17 +352,48 @@ export default function BiometricGateway({
   ]);
 
   const handleDemoBypassLogin = () => {
-    if (!selectedProfile) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    if (!selectedProfile) {
+      const demoUser = {
+        id: `usr-${Date.now()}`,
+        name: 'Operator',
+        role: 'SUPER_ADMIN',
+        avatarIcon: '⚡',
+        avatarLabel: '[⚡ STARK]',
+        avatarPhoto: '',
+        faceWithGlasses: null,
+        faceGlassesPhoto: '',
+        faceWithoutGlasses: buildFaceTemplate(
+          { interOcular: 0.428, bridgeToChin: 0.514, mouthWidth: 0.362 },
+          'FB'
+        ),
+        faceBarePhoto: '',
+        leftIndexSignature: buildIndexTemplate(
+          { r56: 0.442, r67: 0.312, r78: 0.254, palmWidth: 0.145 },
+          'Left'
+        ),
+        leftIndexPhoto: '',
+        rightIndexSignature: buildIndexTemplate(
+          { r56: 0.448, r67: 0.316, r78: 0.258, palmWidth: 0.145 },
+          'Right'
+        ),
+        rightIndexPhoto: '',
+        permissions: { airMouse: true, teleport: true, deskMute: true, admin: true },
+        createdAt: new Date().toISOString(),
+      };
+      onCreateAccount(demoUser);
+      return;
+    }
+
     const fallbackEyewear = selectedProfile.faceWithGlasses ? 'WITH_GLASSES' : 'BARE_FACE';
     const eventType =
       fallbackEyewear === 'WITH_GLASSES' ? 'LOGIN_WITH_GLASSES' : 'LOGIN_BARE_FACE';
     onLogSecurityEvent({
       type: eventType,
       userName: selectedProfile.name,
-      detail: 'Demo Bypass (Low Light)',
+      detail: 'Quick Demo Unlock',
     });
-    onLoginSuccess(selectedProfile, fallbackEyewear, 'LOW-LIGHT BYPASS');
+    onLoginSuccess(selectedProfile, fallbackEyewear, 'DEMO UNLOCK');
   };
 
   const isIndexStep =
@@ -390,24 +460,15 @@ export default function BiometricGateway({
         ref={visorRef}
         mode="AUTH"
         fps={10}
+        facing={facing}
+        onToggleFacing={handleToggleFacing}
         authActive={true}
         authHighlightIndex={isIndexStep}
         voiceEnabled={false}
-        hasCameraPermission={hasCameraPermission}
         statusBadgeText={visorBadge}
         onVisorMessage={handleVisorMessage}
         customHeightStyle={styles.gatewayVisor}
       >
-        {!hasCameraPermission && (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={onRequestCameraPermission}
-            style={styles.grantCamBtn}
-          >
-            <Text style={styles.grantCamText}>ENABLE CAMERA & MIC</Text>
-          </TouchableOpacity>
-        )}
-
         {isIndexStep && liveTelemetry.indexRatio && (
           <View pointerEvents="none" style={styles.phalanxHud}>
             <Text style={styles.phalanxHudText}>
@@ -416,6 +477,39 @@ export default function BiometricGateway({
           </View>
         )}
       </SpatialVisor>
+
+      {/* Camera Utility Strip: Switch Front/Back Cam + Quick Demo Unlock (+ Enable Camera if denied) */}
+      <View style={styles.camUtilityRow}>
+        {!hasPermission && (
+          <TouchableOpacity
+            activeOpacity={0.82}
+            onPress={handleEnableCameraAccess}
+            style={[styles.utilBtn, styles.utilBtnTeal]}
+          >
+            <Text style={[styles.utilBtnText, { color: COLORS.accent }]}>
+              [ENABLE CAMERA ACCESS]
+            </Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity
+          activeOpacity={0.82}
+          onPress={handleToggleFacing}
+          style={styles.utilBtn}
+        >
+          <Text style={styles.utilBtnText}>
+            [SWITCH FRONT / BACK CAM] ({facing.toUpperCase()})
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.82}
+          onPress={handleDemoBypassLogin}
+          style={[styles.utilBtn, styles.utilBtnAmber]}
+        >
+          <Text style={[styles.utilBtnText, { color: COLORS.amber }]}>
+            [QUICK DEMO UNLOCK]
+          </Text>
+        </TouchableOpacity>
+      </View>
 
       <ScrollView
         style={styles.panelScroll}
@@ -729,24 +823,39 @@ const styles = StyleSheet.create({
     color: COLORS.accent,
   },
   gatewayVisor: {
-    height: '36%',
+    height: '34%',
   },
-  grantCamBtn: {
-    position: 'absolute',
-    bottom: 14,
+  camUtilityRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    width: '94%',
     alignSelf: 'center',
-    backgroundColor: COLORS.blockAlt,
-    borderWidth: 2,
-    borderColor: COLORS.amber,
-    borderRadius: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    gap: 6,
+    marginTop: 8,
   },
-  grantCamText: {
-    color: COLORS.amber,
-    fontSize: 10.5,
+  utilBtn: {
+    flexGrow: 1,
+    backgroundColor: COLORS.block,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    alignItems: 'center',
+  },
+  utilBtnTeal: {
+    borderColor: COLORS.accent,
+    backgroundColor: COLORS.accentSoft,
+  },
+  utilBtnAmber: {
+    borderColor: COLORS.amber,
+    backgroundColor: COLORS.amberSoft,
+  },
+  utilBtnText: {
+    color: COLORS.textPrimary,
+    fontSize: 9,
     fontFamily: 'monospace',
-    fontWeight: '700',
+    fontWeight: '900',
   },
   phalanxHud: {
     position: 'absolute',
