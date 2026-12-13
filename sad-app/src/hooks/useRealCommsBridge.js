@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppRegistry,
   DeviceEventEmitter,
@@ -42,6 +42,22 @@ async function enqueueCommsPayload(payload) {
 }
 
 async function dispatchOrQueue(payload) {
+  if (payload && payload.action === 'NOTI_EVENT') {
+    DeviceEventEmitter.emit('SAD_COMMS_ALERT', {
+      id: `noti_${Date.now()}`,
+      kind: 'NOTI',
+      title: `${String(payload.app || 'MSG').toUpperCase()} • ${payload.sender || 'Alert'}`,
+      body: payload.body || payload.title || 'New incoming message',
+    });
+  } else if (payload && payload.action === 'CALL_EVENT') {
+    DeviceEventEmitter.emit('SAD_COMMS_ALERT', {
+      id: `call_${Date.now()}`,
+      kind: 'CALL',
+      title: `CALL • ${payload.savedName || 'Unknown'}`,
+      body: `${payload.registeredName || ''} (${payload.duration || '00m 00s'})`.trim(),
+    });
+  }
+
   if (activeWsSender) {
     try {
       const ok = activeWsSender(payload);
@@ -146,6 +162,7 @@ export function registerCommsHeadlessTask() {
  * Automatically queues events in AsyncStorage if disconnected and flushes on reconnect.
  */
 export function useRealCommsBridge({ isConnected, sendAction }) {
+  const [latestCommsAlert, setLatestCommsAlert] = useState(null);
   const sendActionRef = useRef(sendAction);
   sendActionRef.current = sendAction;
 
@@ -212,7 +229,13 @@ export function useRealCommsBridge({ isConnected, sendAction }) {
         flushOfflineQueue();
       }
     });
-    return () => sub.remove();
+    const alertSub = DeviceEventEmitter.addListener('SAD_COMMS_ALERT', (alertObj) => {
+      if (alertObj) setLatestCommsAlert(alertObj);
+    });
+    return () => {
+      sub.remove();
+      alertSub.remove();
+    };
   }, [flushOfflineQueue]);
 
   // Load saved Android contacts via Expo SDK 58 Contact.getAllDetails API
