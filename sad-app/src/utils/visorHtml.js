@@ -1,0 +1,756 @@
+/**
+ * MediaPipe Spatial Tactical Visor HTML runtime (21-pt HandLandmarker + FaceLandmarker + SpeechRecognition).
+ * - Precision Pinch State Machine:
+ *   * Cursor Freeze on Pinch (dist < 0.065) so bending index never drags off target
+ *   * Pinch + Swipe Left/Right (dist < 0.055, |dx| > 0.09) -> TAB_NEXT / TAB_PREV
+ *   * Clean Single Click (dist < 0.048 released < 450ms without swipe, 700ms cooldown)
+ *   * Pinch & Hold (> 550ms without swipe) -> DRAG_START / CURSOR / DRAG_END
+ *   * Thumb (4) + Pinky (20) Pinch (dist < 0.045, 800ms cooldown) -> RIGHT_CLICK
+ *   * Open Palm 700ms -> MEDIA_TOGGLE | 3-Finger -> SCROLL | Fist -> Open Palm -> HAND_THROW
+ * - Real PNG Snapshot capture (window.captureSadSnapshot)
+ * - Continuous hands-free Web SpeechRecognition auto-restarting on end
+ */
+export const VISOR_HTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #13161C;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #E6E8EC;
+    }
+    .stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #13161C;
+    }
+    video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      opacity: 0.9;
+    }
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .status-pill {
+      position: absolute;
+      left: 10px;
+      bottom: 10px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: rgba(28, 32, 41, 0.88);
+      border: 2px solid #323A48;
+      font-size: 10px;
+      font-weight: 700;
+      color: #8E95A2;
+      letter-spacing: 0.6px;
+      pointer-events: none;
+    }
+    .status-pill.ok {
+      color: #4DB6AC;
+      border-color: #4DB6AC;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <video id="cam" autoplay playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div id="status" class="status-pill">[+] INIT OPTICS...</div>
+  </div>
+
+  <script type="module">
+    const video = document.getElementById('cam');
+    const canvas = document.getElementById('overlay');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+
+    // Offscreen composite canvas for PNG snapshot capture
+    const snapCanvas = document.createElement('canvas');
+    snapCanvas.width = 240;
+    snapCanvas.height = 180;
+    const snapCtx = snapCanvas.getContext('2d');
+
+    const HAND_CONNECTIONS = [
+      [0,1],[1,2],[2,3],[3,4],
+      [0,5],[5,6],[6,7],[7,8],
+      [5,9],[9,10],[10,11],[11,12],
+      [9,13],[13,14],[14,15],[15,16],
+      [13,17],[17,18],[18,19],[19,20],[0,17]
+    ];
+
+    let state = {
+      mode: 'GUARD',
+      fps: 3,
+      authActive: false,
+      authHighlightIndex: false,
+      voiceEnabled: false,
+      sensitivity: 0.65,
+      lastProcessTs: 0,
+      lastPostTs: 0,
+      lastCursorPostTs: 0,
+      lastNx: 0.5,
+      lastNy: 0.5,
+      // Precision Pinch-Freeze / Swipe-Tab / Click / Drag state
+      pinchActive: false,
+      pinchStartTs: 0,
+      pinchStartX: 0.5,
+      pinchedTight: false,
+      tabSwipedThisPinch: false,
+      isDragging: false,
+      lastClickTs: 0,
+      lastRightClickTs: 0,
+      // 3-finger scroll state
+      threeFingerLastY: null,
+      lastScrollTs: 0,
+      // Fist -> Open Palm throw + Open Palm 700ms media
+      lastFistTs: 0,
+      palmHoldStart: 0,
+      lastMediaTs: 0,
+      lastThrowTs: 0,
+      gestureBadge: 'IDLE',
+    };
+
+    let faceLandmarker = null;
+    let handLandmarker = null;
+    let recognition = null;
+    let voiceStarted = false;
+    let lastVoiceTrigger = { cmd: '', ts: 0 };
+
+    function postToRN(payload) {
+      try {
+        if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+          window.ReactNativeWebView.postMessage(JSON.stringify(payload));
+        }
+      } catch (_e) {}
+    }
+
+    window.captureSadSnapshot = function(reqId, includeOverlay) {
+      try {
+        const w = snapCanvas.width;
+        const h = snapCanvas.height;
+        snapCtx.clearRect(0, 0, w, h);
+        snapCtx.fillStyle = '#13161C';
+        snapCtx.fillRect(0, 0, w, h);
+
+        if (video && video.readyState >= 2) {
+          snapCtx.save();
+          snapCtx.translate(w, 0);
+          snapCtx.scale(-1, 1);
+          snapCtx.drawImage(video, 0, 0, w, h);
+          snapCtx.restore();
+        }
+        if (includeOverlay && canvas && canvas.width > 0 && canvas.height > 0) {
+          snapCtx.drawImage(canvas, 0, 0, w, h);
+        }
+        const dataUrl = snapCanvas.toDataURL('image/png', 0.6);
+        postToRN({ type: 'SNAPSHOT_CAPTURED', reqId, dataUrl });
+      } catch (err) {
+        postToRN({ type: 'SNAPSHOT_CAPTURED', reqId, dataUrl: '', error: String(err) });
+      }
+    };
+
+    function startVoiceRecognition() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        postToRN({ type: 'VOICE_STATUS', available: false, active: false, phrase: 'UNAVAILABLE' });
+        return;
+      }
+      if (!state.voiceEnabled || voiceStarted) return;
+
+      try {
+        recognition = new SpeechRec();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = 'en-US';
+
+        recognition.onstart = () => {
+          voiceStarted = true;
+          postToRN({ type: 'VOICE_STATUS', available: true, active: true });
+        };
+
+        recognition.onresult = (event) => {
+          let latest = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            latest += ' ' + event.results[i][0].transcript;
+          }
+          const clean = latest.trim().toLowerCase();
+          if (!clean) return;
+
+          postToRN({ type: 'VOICE_STATUS', available: true, active: true, phrase: clean });
+
+          const now = Date.now();
+          const commands = [
+            { match: ['switch pc', 'air mouse'], cmd: 'SWITCH_PC' },
+            { match: ['guard mode'], cmd: 'GUARD_MODE' },
+            { match: ['teleport'], cmd: 'TELEPORT' },
+            { match: ['next tab'], cmd: 'TAB_NEXT' },
+            { match: ['previous tab', 'prev tab'], cmd: 'TAB_PREV' },
+            { match: ['click'], cmd: 'CLICK' },
+          ];
+
+          for (const item of commands) {
+            if (item.match.some((kw) => clean.includes(kw))) {
+              if (lastVoiceTrigger.cmd !== item.cmd || now - lastVoiceTrigger.ts > 1600) {
+                lastVoiceTrigger = { cmd: item.cmd, ts: now };
+                postToRN({ type: 'VOICE_COMMAND', command: item.cmd, phrase: clean });
+              }
+              break;
+            }
+          }
+        };
+
+        recognition.onerror = (ev) => {
+          voiceStarted = false;
+          if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
+            postToRN({ type: 'VOICE_STATUS', available: false, active: false, phrase: ev.error });
+          }
+        };
+
+        recognition.onend = () => {
+          voiceStarted = false;
+          if (state.voiceEnabled) {
+            setTimeout(() => {
+              if (state.voiceEnabled && !voiceStarted) startVoiceRecognition();
+            }, 350);
+          } else {
+            postToRN({ type: 'VOICE_STATUS', available: true, active: false });
+          }
+        };
+
+        recognition.start();
+      } catch (_err) {
+        voiceStarted = false;
+        postToRN({ type: 'VOICE_STATUS', available: false, active: false });
+      }
+    }
+
+    function stopVoiceRecognition() {
+      if (recognition) {
+        try { recognition.stop(); } catch (_e) {}
+      }
+      voiceStarted = false;
+      postToRN({ type: 'VOICE_STATUS', available: Boolean(window.SpeechRecognition || window.webkitSpeechRecognition), active: false });
+    }
+
+    window.setSadVisorConfig = function(cfg) {
+      if (!cfg) return;
+      if (cfg.mode) state.mode = cfg.mode;
+      if (typeof cfg.fps === 'number') state.fps = cfg.fps;
+      if (typeof cfg.authActive === 'boolean') state.authActive = cfg.authActive;
+      if (typeof cfg.authHighlightIndex === 'boolean') state.authHighlightIndex = cfg.authHighlightIndex;
+      if (typeof cfg.sensitivity === 'number') state.sensitivity = cfg.sensitivity;
+      if (typeof cfg.voiceEnabled === 'boolean') {
+        const changed = state.voiceEnabled !== cfg.voiceEnabled;
+        state.voiceEnabled = cfg.voiceEnabled;
+        if (changed) {
+          if (state.voiceEnabled) startVoiceRecognition();
+          else stopVoiceRecognition();
+        }
+      }
+    };
+
+    function dist2D(a, b) {
+      return Math.hypot((a.x || 0) - (b.x || 0), (a.y || 0) - (b.y || 0));
+    }
+
+    function clamp01(v) {
+      return Math.max(0, Math.min(1, v));
+    }
+
+    function mapActiveZone(val) {
+      return clamp01((val - 0.18) / 0.64);
+    }
+
+    function extractFaceRatio(lm) {
+      if (!lm || lm.length < 455) return null;
+      const dEye = dist2D(lm[33], lm[263]);
+      const dBridgeChin = dist2D(lm[6], lm[152]);
+      const dMouth = dist2D(lm[61], lm[291]);
+      const dFaceW = Math.max(0.001, dist2D(lm[234], lm[454]));
+      const dFaceH = Math.max(0.001, dist2D(lm[10], lm[152]));
+      return {
+        interOcular: Number((dEye / dFaceW).toFixed(4)),
+        bridgeToChin: Number((dBridgeChin / dFaceH).toFixed(4)),
+        mouthWidth: Number((dMouth / dFaceW).toFixed(4)),
+      };
+    }
+
+    function isFingerExtended(lm, tipIdx, pipIdx, mcpIdx) {
+      return lm[tipIdx].y < lm[pipIdx].y && dist2D(lm[0], lm[tipIdx]) > dist2D(lm[0], lm[mcpIdx]) * 1.15;
+    }
+
+    function extractHandMetrics(lm, rawHandedness) {
+      if (!lm || lm.length < 21) return null;
+      const handedness = rawHandedness === 'Left' ? 'Right' : rawHandedness === 'Right' ? 'Left' : rawHandedness;
+
+      const idxUp = lm[8].y < lm[6].y && lm[7].y < lm[6].y;
+      const midUp = isFingerExtended(lm, 12, 10, 9);
+      const ringUp = isFingerExtended(lm, 16, 14, 13);
+      const pinkyUp = isFingerExtended(lm, 20, 18, 17);
+      const thumbOut = dist2D(lm[4], lm[17]) > dist2D(lm[3], lm[17]) * 1.05;
+
+      const palmWidth = Math.max(0.001, dist2D(lm[5], lm[17]));
+      const r56 = Number((dist2D(lm[5], lm[6]) / palmWidth).toFixed(4));
+      const r67 = Number((dist2D(lm[6], lm[7]) / palmWidth).toFixed(4));
+      const r78 = Number((dist2D(lm[7], lm[8]) / palmWidth).toFixed(4));
+
+      return {
+        handedness,
+        idxUp,
+        midUp,
+        ringUp,
+        pinkyUp,
+        thumbOut,
+        pinchIndexDist: dist2D(lm[4], lm[8]),
+        pinchPinkyDist: dist2D(lm[4], lm[20]),
+        indexRatio: { r56, r67, r78, palmWidth: Number(palmWidth.toFixed(4)) },
+      };
+    }
+
+    function drawFaceBrackets(faces, w, h) {
+      for (const lm of faces) {
+        let minX = 1, maxX = 0, minY = 1, maxY = 0;
+        for (let i = 0; i < lm.length; i += 4) {
+          const mx = 1 - lm[i].x;
+          const my = lm[i].y;
+          if (mx < minX) minX = mx;
+          if (mx > maxX) maxX = mx;
+          if (my < minY) minY = my;
+          if (my > maxY) maxY = my;
+        }
+        const x1 = minX * w - 10;
+        const y1 = minY * h - 10;
+        const x2 = maxX * w + 10;
+        const y2 = maxY * h + 10;
+        const c = 16;
+
+        ctx.strokeStyle = faces.length >= 2 ? '#E57373' : '#4DB6AC';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1 + c); ctx.lineTo(x1, y1); ctx.lineTo(x1 + c, y1);
+        ctx.moveTo(x2 - c, y1); ctx.lineTo(x2, y1); ctx.lineTo(x2, y1 + c);
+        ctx.moveTo(x1, y2 - c); ctx.lineTo(x1, y2); ctx.lineTo(x1 + c, y2);
+        ctx.moveTo(x2 - c, y2); ctx.lineTo(x2, y2); ctx.lineTo(x2, y2 - c);
+        ctx.stroke();
+      }
+    }
+
+    function drawHandSkeleton(hands, w, h, highlightIndex) {
+      for (const lm of hands) {
+        ctx.strokeStyle = 'rgba(77, 182, 172, 0.78)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (const [a, b] of HAND_CONNECTIONS) {
+          const ax = (1 - lm[a].x) * w;
+          const ay = lm[a].y * h;
+          const bx = (1 - lm[b].x) * w;
+          const by = lm[b].y * h;
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(bx, by);
+        }
+        ctx.stroke();
+
+        if (highlightIndex) {
+          ctx.strokeStyle = '#F4A261';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          for (const idx of [5, 6, 7, 8]) {
+            const px = (1 - lm[idx].x) * w;
+            const py = lm[idx].y * h;
+            if (idx === 5) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+
+        for (let i = 0; i < lm.length; i++) {
+          const px = (1 - lm[i].x) * w;
+          const py = lm[i].y * h;
+          const isIndexChain = i >= 5 && i <= 8;
+          if (highlightIndex && isIndexChain) {
+            ctx.fillStyle = '#F4A261';
+            ctx.beginPath();
+            ctx.arc(px, py, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#13161C';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = i === 8 || i === 4 ? '#F4A261' : '#4DB6AC';
+            ctx.beginPath();
+            ctx.arc(px, py, i === 8 ? 5 : 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    function drawGestureBadge(text, w) {
+      if (!text || state.authActive || state.mode !== 'PC_MOUSE') return;
+      ctx.font = 'bold 11px monospace';
+      const padX = 10;
+      const tw = ctx.measureText(text).width;
+      const bw = tw + padX * 2;
+      const bx = w - bw - 10;
+      const by = 10;
+      ctx.fillStyle = 'rgba(28, 32, 41, 0.92)';
+      ctx.strokeStyle = '#F4A261';
+      ctx.lineWidth = 2;
+      ctx.fillRect(bx, by, bw, 24);
+      ctx.strokeRect(bx, by, bw, 24);
+      ctx.fillStyle = '#F4A261';
+      ctx.fillText(text, bx + padX, by + 16);
+    }
+
+    async function initCamera() {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      video.srcObject = stream;
+      await new Promise((resolve) => {
+        video.onloadedmetadata = () => resolve();
+      });
+      await video.play();
+      statusEl.textContent = '[+] CAM LIVE // LOADING AI';
+      postToRN({ type: 'CAMERA_READY' });
+    }
+
+    async function initMediaPipe() {
+      const visionMod = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+      const { FilesetResolver, FaceLandmarker, HandLandmarker } = visionMod;
+      const wasmFiles = await FilesetResolver.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+      );
+
+      async function createWithFallback(createFn) {
+        try {
+          return await createFn('GPU');
+        } catch (_gpuErr) {
+          return await createFn('CPU');
+        }
+      }
+
+      faceLandmarker = await createWithFallback((delegate) =>
+        FaceLandmarker.createFromOptions(wasmFiles, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task',
+            delegate,
+          },
+          runningMode: 'VIDEO',
+          numFaces: 3,
+        })
+      );
+
+      handLandmarker = await createWithFallback((delegate) =>
+        HandLandmarker.createFromOptions(wasmFiles, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task',
+            delegate,
+          },
+          runningMode: 'VIDEO',
+          numHands: 1,
+          minHandDetectionConfidence: 0.35,
+          minTrackingConfidence: 0.35,
+          minHandPresenceConfidence: 0.35,
+        })
+      );
+
+      statusEl.textContent = '[+] MEDIAPIPE ARMED';
+      statusEl.classList.add('ok');
+      postToRN({ type: 'MEDIAPIPE_READY' });
+    }
+
+    function processAirMouseGestures(lm, handInfo, nowMs) {
+      // Mirrored X-axis so moving hand right moves cursor right
+      const rawX = 1.0 - lm[8].x;
+      const rawY = lm[8].y;
+      const nx = Number(mapActiveZone(rawX).toFixed(3));
+      const ny = Number(mapActiveZone(rawY).toFixed(3));
+
+      const isFist = !handInfo.idxUp && !handInfo.midUp && !handInfo.ringUp && !handInfo.pinkyUp && handInfo.pinchIndexDist >= 0.065;
+      const isOpenPalm = handInfo.idxUp && handInfo.midUp && handInfo.ringUp && handInfo.pinkyUp && handInfo.thumbOut && handInfo.pinchIndexDist >= 0.07;
+      const isThreeFingers = handInfo.idxUp && handInfo.midUp && handInfo.ringUp && !handInfo.pinkyUp && handInfo.pinchIndexDist >= 0.065;
+      const isOneFinger = handInfo.idxUp && !handInfo.midUp && !handInfo.ringUp && !handInfo.pinkyUp;
+
+      // 1. Fist -> Open Palm (HAND_THROW)
+      if (isFist) {
+        state.lastFistTs = nowMs;
+        state.gestureBadge = 'FIST ARMED';
+      }
+      if (isOpenPalm && state.lastFistTs > 0 && nowMs - state.lastFistTs < 950 && nowMs - state.lastThrowTs > 1800) {
+        state.lastThrowTs = nowMs;
+        state.lastFistTs = 0;
+        state.palmHoldStart = 0;
+        state.gestureBadge = 'HAND THROW!';
+        postToRN({ type: 'HAND_THROW' });
+        return;
+      }
+
+      // 2. Precision Pinch State Machine (Cursor Freeze -> Swipe Tabs / Single Click / >550ms Drag)
+      if (handInfo.pinchIndexDist < 0.065) {
+        if (!state.pinchActive) {
+          // Immediately freeze cursor at pinch-start position
+          state.pinchActive = true;
+          state.pinchStartTs = nowMs;
+          state.pinchStartX = rawX;
+          state.pinchedTight = handInfo.pinchIndexDist < 0.048;
+          state.tabSwipedThisPinch = false;
+          state.isDragging = false;
+        }
+
+        if (handInfo.pinchIndexDist < 0.048) {
+          state.pinchedTight = true;
+        }
+
+        const dx = rawX - state.pinchStartX;
+
+        // Pinch + Swipe Left/Right (dist < 0.055) => Switch Browser Tabs once per pinch
+        if (handInfo.pinchIndexDist < 0.055 && !state.tabSwipedThisPinch && !state.isDragging) {
+          if (dx > 0.09) {
+            state.tabSwipedThisPinch = true;
+            state.gestureBadge = 'PINCH -> TAB NEXT';
+            postToRN({ type: 'TAB_NEXT' });
+            return;
+          } else if (dx < -0.09) {
+            state.tabSwipedThisPinch = true;
+            state.gestureBadge = 'PINCH -> TAB PREV';
+            postToRN({ type: 'TAB_PREV' });
+            return;
+          }
+        }
+
+        if (state.tabSwipedThisPinch) {
+          state.gestureBadge = 'TAB LOCKED (OPEN)';
+          return;
+        }
+
+        // Pinch & Hold (> 550ms) => Unfreeze cursor for Drag & Drop
+        const heldMs = nowMs - state.pinchStartTs;
+        if (heldMs > 550) {
+          if (!state.isDragging) {
+            state.isDragging = true;
+            postToRN({ type: 'DRAG_START' });
+          }
+          state.gestureBadge = 'DRAG HOLD';
+          if (nowMs - state.lastCursorPostTs >= 40) {
+            if (Math.hypot(nx - state.lastNx, ny - state.lastNy) >= 0.006) {
+              state.lastNx = nx;
+              state.lastNy = ny;
+              state.lastCursorPostTs = nowMs;
+              postToRN({ type: 'CURSOR', x: nx, y: ny });
+            }
+          }
+        } else {
+          state.gestureBadge = 'PINCH FREEZE';
+        }
+        return;
+      } else if (state.pinchActive) {
+        // Released pinch
+        const heldMs = nowMs - state.pinchStartTs;
+        const dx = Math.abs(rawX - state.pinchStartX);
+
+        if (state.isDragging) {
+          state.gestureBadge = 'DRAG DROP';
+          postToRN({ type: 'DRAG_END' });
+        } else if (
+          !state.tabSwipedThisPinch &&
+          state.pinchedTight &&
+          heldMs <= 450 &&
+          dx <= 0.09 &&
+          nowMs - state.lastClickTs >= 700
+        ) {
+          state.lastClickTs = nowMs;
+          state.gestureBadge = 'SINGLE CLICK';
+          postToRN({ type: 'CLICK' });
+        }
+
+        state.pinchActive = false;
+        state.pinchedTight = false;
+        state.tabSwipedThisPinch = false;
+        state.isDragging = false;
+        state.pinchStartTs = 0;
+      }
+
+      // 3. Thumb (4) + Pinky (20) Pinch -> Right Click (800ms cooldown)
+      if (handInfo.pinchPinkyDist < 0.045 && nowMs - state.lastRightClickTs >= 800) {
+        state.lastRightClickTs = nowMs;
+        state.gestureBadge = 'RIGHT CLICK';
+        postToRN({ type: 'RIGHT_CLICK' });
+        return;
+      }
+
+      // 4. Open Palm (all 5 fingers extended for 700ms) -> MEDIA_TOGGLE
+      if (isOpenPalm) {
+        if (!state.palmHoldStart) state.palmHoldStart = nowMs;
+        state.gestureBadge = 'OPEN PALM';
+        if (nowMs - state.palmHoldStart >= 700 && nowMs - state.lastMediaTs > 1600) {
+          state.lastMediaTs = nowMs;
+          state.palmHoldStart = 0;
+          state.gestureBadge = 'MEDIA TOGGLE';
+          postToRN({ type: 'MEDIA_TOGGLE' });
+        }
+        return;
+      } else {
+        state.palmHoldStart = 0;
+      }
+
+      // 5. 3 Fingers Up + vertical movement -> SCROLL
+      if (isThreeFingers) {
+        state.gestureBadge = '3-FINGER SCROLL';
+        if (state.threeFingerLastY === null) {
+          state.threeFingerLastY = rawY;
+        } else {
+          const dy = rawY - state.threeFingerLastY;
+          if (Math.abs(dy) > 0.025 && nowMs - state.lastScrollTs > 150) {
+            state.lastScrollTs = nowMs;
+            state.threeFingerLastY = rawY;
+            postToRN({ type: 'SCROLL', dy: dy > 0 ? -3 : 3 });
+          }
+        }
+        return;
+      } else {
+        state.threeFingerLastY = null;
+      }
+
+      // 6. 1 Finger Extended -> CURSOR (~25Hz + 0.006 deadzone)
+      if (isOneFinger) {
+        state.gestureBadge = 'CURSOR (' + state.sensitivity.toFixed(2) + 'x)';
+        if (nowMs - state.lastCursorPostTs >= 40) {
+          if (Math.hypot(nx - state.lastNx, ny - state.lastNy) >= 0.006) {
+            state.lastNx = nx;
+            state.lastNy = ny;
+            state.lastCursorPostTs = nowMs;
+            postToRN({ type: 'CURSOR', x: nx, y: ny });
+          }
+        }
+      } else if (!isFist) {
+        state.gestureBadge = 'HAND READY';
+      }
+    }
+
+    function loop(now) {
+      requestAnimationFrame(loop);
+      if (!video || video.readyState < 2) return;
+
+      const intervalMs = state.authActive
+        ? 95
+        : state.mode === 'PC_MOUSE'
+        ? 40
+        : Math.max(45, Math.round(1000 / Math.max(1, state.fps || 3)));
+      if (now - state.lastProcessTs < intervalMs) return;
+      state.lastProcessTs = now;
+
+      const w = canvas.width = video.clientWidth || 320;
+      const h = canvas.height = video.clientHeight || 240;
+      ctx.clearRect(0, 0, w, h);
+
+      const needFace = state.authActive || state.mode === 'GUARD' || state.mode === 'TELEPORT';
+      const needHand = state.authActive || state.mode === 'PC_MOUSE';
+
+      let faces = [];
+      let hands = [];
+      let handInfo = null;
+
+      try {
+        if (needFace && faceLandmarker) {
+          const fRes = faceLandmarker.detectForVideo(video, now);
+          faces = fRes && fRes.faceLandmarks ? fRes.faceLandmarks : [];
+          if (faces.length > 0) drawFaceBrackets(faces, w, h);
+        }
+
+        if (needHand && handLandmarker) {
+          const hRes = handLandmarker.detectForVideo(video, now);
+          hands = hRes && hRes.landmarks ? hRes.landmarks : [];
+          if (hands.length > 0) {
+            drawHandSkeleton(hands, w, h, state.authHighlightIndex);
+            const rawHand = hRes.handednesses && hRes.handednesses[0] && hRes.handednesses[0][0]
+              ? hRes.handednesses[0][0].categoryName
+              : 'Right';
+            handInfo = extractHandMetrics(hands[0], rawHand);
+          }
+        }
+      } catch (_detErr) {}
+
+      if (state.authActive) {
+        if (now - state.lastPostTs >= 110) {
+          state.lastPostTs = now;
+          postToRN({
+            type: 'BIOMETRIC_FRAME',
+            faceCount: faces.length,
+            faceRatio: faces.length > 0 ? extractFaceRatio(faces[0]) : null,
+            handDetected: Boolean(handInfo),
+            handedness: handInfo ? handInfo.handedness : null,
+            indexExtended: handInfo ? handInfo.idxUp : false,
+            indexRatio: handInfo ? handInfo.indexRatio : null,
+          });
+        }
+        return;
+      }
+
+      if (state.mode === 'GUARD' || state.mode === 'TELEPORT') {
+        if (now - state.lastPostTs >= 250) {
+          state.lastPostTs = now;
+          postToRN({ type: 'GUARD_TELEMETRY', faceCount: faces.length });
+        }
+      }
+
+      if (state.mode === 'PC_MOUSE') {
+        ctx.strokeStyle = 'rgba(77, 182, 172, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(w * 0.18, h * 0.18, w * 0.64, h * 0.64);
+
+        const nowMs = Date.now();
+        if (handInfo && hands[0]) {
+          processAirMouseGestures(hands[0], handInfo, nowMs);
+        } else {
+          if (state.isDragging) {
+            state.isDragging = false;
+            postToRN({ type: 'DRAG_END' });
+          }
+          state.pinchActive = false;
+          state.pinchedTight = false;
+          state.tabSwipedThisPinch = false;
+          state.pinchStartTs = 0;
+          state.threeFingerLastY = null;
+          state.palmHoldStart = 0;
+          state.gestureBadge = 'NO HAND';
+        }
+        drawGestureBadge(state.gestureBadge, w);
+      }
+    }
+
+    (async () => {
+      try {
+        await initCamera();
+        if (state.voiceEnabled) startVoiceRecognition();
+        initMediaPipe().catch((err) => {
+          statusEl.textContent = '[!] CAM LIVE (AI OFFLINE)';
+          postToRN({ type: 'MEDIAPIPE_ERROR', message: String(err) });
+        });
+        requestAnimationFrame(loop);
+      } catch (camErr) {
+        statusEl.textContent = '[!] CAMERA BLOCKED';
+        postToRN({ type: 'CAMERA_ERROR', message: String(camErr) });
+      }
+    })();
+  </script>
+</body>
+</html>`;

@@ -1,0 +1,26 @@
+﻿# Python & Virtual Environment
+venv/
+__pycache__/
+*.pyc
+
+# Expo / React Native
+node_modules/
+.expo/
+dist/
+web-build/
+npm-debug.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# Private Biometric Vault & Local User DB
+sad_biometrics/
+sad_users_db.json
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log

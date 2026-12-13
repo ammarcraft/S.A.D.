@@ -1,0 +1,251 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { DEFAULT_BRIDGE_ADDRESS } from '../constants/theme';
+
+/**
+ * WebSocket PC Bridge client synced with pc_agent.py (ws://192.168.1.248:8765).
+ * Supports PING/PONG RTT, auto-reconnect, USERS_LIST & SENSITIVITY_UPDATE sync,
+ * and automatic user sync on connect.
+ */
+export function usePcBridge({ onConnected, onUsersList, onSensitivityUpdate } = {}) {
+  const [address, setAddress] = useState(DEFAULT_BRIDGE_ADDRESS);
+  const [status, setStatus] = useState('disconnected'); // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
+  const [latencyMs, setLatencyMs] = useState(null);
+  const [lastPayload, setLastPayload] = useState(null);
+
+  const wsRef = useRef(null);
+  const shouldConnectRef = useRef(false);
+  const reconnectTimerRef = useRef(null);
+  const heartbeatTimerRef = useRef(null);
+  const addressRef = useRef(address);
+  const attemptRef = useRef(0);
+  const openConnectionRef = useRef(null);
+  const pendingQueueRef = useRef([]);
+
+  const onConnectedRef = useRef(onConnected);
+  onConnectedRef.current = onConnected;
+  const onUsersListRef = useRef(onUsersList);
+  onUsersListRef.current = onUsersList;
+  const onSensitivityRef = useRef(onSensitivityUpdate);
+  onSensitivityRef.current = onSensitivityUpdate;
+
+  useEffect(() => {
+    addressRef.current = address;
+  }, [address]);
+
+  const clearTimers = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    if (heartbeatTimerRef.current) {
+      clearInterval(heartbeatTimerRef.current);
+      heartbeatTimerRef.current = null;
+    }
+  }, []);
+
+  const closeSocketOnly = useCallback(() => {
+    if (wsRef.current) {
+      try {
+        wsRef.current.onopen = null;
+        wsRef.current.onclose = null;
+        wsRef.current.onerror = null;
+        wsRef.current.onmessage = null;
+        wsRef.current.close();
+      } catch (_err) {}
+      wsRef.current = null;
+    }
+  }, []);
+
+  const scheduleReconnect = useCallback(() => {
+    if (!shouldConnectRef.current) return;
+    if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+    const delay = Math.min(4000, 1000 + attemptRef.current * 750);
+    attemptRef.current += 1;
+    reconnectTimerRef.current = setTimeout(() => {
+      if (shouldConnectRef.current && openConnectionRef.current) {
+        openConnectionRef.current();
+      }
+    }, delay);
+  }, []);
+
+  const openConnection = useCallback(() => {
+    clearTimers();
+    closeSocketOnly();
+
+    const cleanHost = addressRef.current.trim().replace(/^ws:\/\//i, '');
+    if (!cleanHost) {
+      setStatus('disconnected');
+      return;
+    }
+
+    const url = `ws://${cleanHost}`;
+    setStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting');
+
+    let socket;
+    try {
+      socket = new WebSocket(url);
+    } catch (_err) {
+      setStatus('reconnecting');
+      scheduleReconnect();
+      return;
+    }
+
+    wsRef.current = socket;
+
+    socket.onopen = () => {
+      if (wsRef.current !== socket) return;
+      attemptRef.current = 0;
+      setStatus('connected');
+
+      if (pendingQueueRef.current.length > 0) {
+        const queued = [...pendingQueueRef.current];
+        pendingQueueRef.current = [];
+        for (const item of queued) {
+          try {
+            socket.send(JSON.stringify(item));
+          } catch (_e) {}
+        }
+      }
+
+      if (onConnectedRef.current) {
+        onConnectedRef.current();
+      }
+
+      const sendPing = () => {
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          try {
+            wsRef.current.send(JSON.stringify({ action: 'PING', t: Date.now() }));
+          } catch (_e) {}
+        }
+      };
+      sendPing();
+      heartbeatTimerRef.current = setInterval(sendPing, 2500);
+    };
+
+    socket.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (!msg) return;
+        if (msg.type === 'PONG' && typeof msg.t === 'number') {
+          setLatencyMs(Math.max(1, Date.now() - msg.t));
+        } else if (msg.type === 'USERS_LIST' && Array.isArray(msg.users)) {
+          if (onUsersListRef.current) onUsersListRef.current(msg.users);
+        } else if (msg.type === 'SENSITIVITY_UPDATE' && typeof msg.value === 'number') {
+          if (onSensitivityRef.current) onSensitivityRef.current(msg.value);
+        }
+      } catch (_err) {}
+    };
+
+    socket.onerror = () => {};
+
+    socket.onclose = () => {
+      if (wsRef.current !== socket) return;
+      wsRef.current = null;
+      clearTimers();
+      setLatencyMs(null);
+      if (shouldConnectRef.current) {
+        setStatus('reconnecting');
+        scheduleReconnect();
+      } else {
+        setStatus('disconnected');
+      }
+    };
+  }, [clearTimers, closeSocketOnly, scheduleReconnect]);
+
+  useEffect(() => {
+    openConnectionRef.current = openConnection;
+  }, [openConnection]);
+
+  const connect = useCallback(() => {
+    shouldConnectRef.current = true;
+    attemptRef.current = 0;
+    openConnection();
+  }, [openConnection]);
+
+  const disconnect = useCallback(() => {
+    shouldConnectRef.current = false;
+    attemptRef.current = 0;
+    clearTimers();
+    closeSocketOnly();
+    setLatencyMs(null);
+    setStatus('disconnected');
+  }, [clearTimers, closeSocketOnly]);
+
+  const toggleConnection = useCallback(() => {
+    if (status === 'connected' || status === 'connecting' || status === 'reconnecting') {
+      disconnect();
+    } else {
+      connect();
+    }
+  }, [status, connect, disconnect]);
+
+  const sendAction = useCallback((payload, options = {}) => {
+    setLastPayload({ ...payload, ts: Date.now() });
+    const sock = wsRef.current;
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      try {
+        sock.send(JSON.stringify(payload));
+        return true;
+      } catch (_err) {
+        return false;
+      }
+    }
+    if (options.queueIfDisconnected) {
+      pendingQueueRef.current = [...pendingQueueRef.current.slice(-6), payload];
+    }
+    return false;
+  }, []);
+
+  const syncUserToPc = useCallback(
+    (userProfile, options = { queueIfDisconnected: true }) => {
+      if (!userProfile) return false;
+      return sendAction(
+        {
+          action: 'SYNC_USER',
+          user: {
+            id: userProfile.id,
+            name: userProfile.name,
+            role: userProfile.role || 'OPERATOR',
+            avatarIcon: userProfile.avatarIcon || '⚡',
+            avatarPhoto: userProfile.avatarPhoto || '',
+            faceGlassesPhoto: userProfile.faceGlassesPhoto || '',
+            faceBarePhoto: userProfile.faceBarePhoto || '',
+            leftIndexPhoto: userProfile.leftIndexPhoto || '',
+            rightIndexPhoto: userProfile.rightIndexPhoto || '',
+            permissions: userProfile.permissions || {
+              airMouse: true,
+              teleport: true,
+              deskMute: true,
+              admin: userProfile.role === 'SUPER_ADMIN',
+            },
+            createdAt: userProfile.createdAt,
+          },
+        },
+        options
+      );
+    },
+    [sendAction]
+  );
+
+  useEffect(() => {
+    return () => {
+      shouldConnectRef.current = false;
+      clearTimers();
+      closeSocketOnly();
+    };
+  }, [clearTimers, closeSocketOnly]);
+
+  return {
+    address,
+    setAddress,
+    status,
+    isConnected: status === 'connected',
+    latencyMs,
+    lastPayload,
+    connect,
+    disconnect,
+    toggleConnection,
+    sendAction,
+    syncUserToPc,
+  };
+}

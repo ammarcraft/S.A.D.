@@ -1,0 +1,561 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Platform,
+  StatusBar as RNStatusBar,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useCameraPermissions } from 'expo-camera';
+import { requestRecordingPermissionsAsync } from 'expo-audio';
+import * as Clipboard from 'expo-clipboard';
+import { BlurTargetView } from 'expo-blur';
+import * as Haptics from 'expo-haptics';
+
+import { COLORS, MODES } from './src/constants/theme';
+import {
+  appendSecurityLog,
+  clearSecurityLogs,
+  deleteEnrolledUser,
+  loadEnrolledUsers,
+  loadSecurityLogs,
+  saveEnrolledUsers,
+  upsertEnrolledUser,
+} from './src/utils/biometricStorage';
+
+import { usePcBridge } from './src/hooks/usePcBridge';
+import { useSoundRadar } from './src/hooks/useSoundRadar';
+import { useDeskDoubleTap } from './src/hooks/useDeskDoubleTap';
+import { usePrivacyPresence } from './src/hooks/usePrivacyPresence';
+
+import BiometricGateway from './src/components/BiometricGateway';
+import AdminDashboardModal from './src/components/AdminDashboardModal';
+import TopBridgeBar from './src/components/TopBridgeBar';
+import SpatialVisor from './src/components/SpatialVisor';
+import ModeSegmentBar from './src/components/ModeSegmentBar';
+import ModeActionDeck from './src/components/ModeActionDeck';
+import SoundRadarBanner from './src/components/SoundRadarBanner';
+import DeskDoubleTapWave from './src/components/DeskDoubleTapWave';
+import PrivacyShutterOverlay from './src/components/PrivacyShutterOverlay';
+
+export default function App() {
+  const [users, setUsers] = useState([]);
+  const [securityLogs, setSecurityLogs] = useState([]);
+  const [activeUser, setActiveUser] = useState(null);
+  const [eyewearTag, setEyewearTag] = useState('BARE FACE');
+  const [gatewayTab, setGatewayTab] = useState('LOGIN');
+  const [adminOpen, setAdminOpen] = useState(false);
+
+  const [activeMode, setActiveMode] = useState(MODES[0]); // 01 GUARD default
+  const [sensitivity, setSensitivity] = useState(0.65);
+  const [airCursor, setAirCursor] = useState(null);
+  const [lastGestureLabel, setLastGestureLabel] = useState(null);
+
+  // Always-on Hands-Free Voice state
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [voiceAvailable, setVoiceAvailable] = useState(true);
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [lastHeardPhrase, setLastHeardPhrase] = useState('');
+  const [lastTriggeredCmd, setLastTriggeredCmd] = useState(null);
+
+  const usersRef = useRef(users);
+  usersRef.current = users;
+  const activeUserRef = useRef(activeUser);
+  activeUserRef.current = activeUser;
+
+  const blurTargetRef = useRef(null);
+  const gestureClearTimerRef = useRef(null);
+  const bridgeRef = useRef(null);
+
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const hasCameraPermission = Boolean(cameraPermission?.granted);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const [loadedUsers, loadedLogs] = await Promise.all([
+        loadEnrolledUsers(),
+        loadSecurityLogs(),
+      ]);
+      if (!mounted) return;
+      setUsers(loadedUsers);
+      setSecurityLogs(loadedLogs);
+
+      try {
+        if (!cameraPermission?.granted) {
+          await requestCameraPermission();
+        }
+      } catch (_e) {}
+      try {
+        await requestRecordingPermissionsAsync();
+      } catch (_e) {}
+    })();
+    return () => {
+      mounted = false;
+      if (gestureClearTimerRef.current) clearTimeout(gestureClearTimerRef.current);
+    };
+  }, []);
+
+  const requestBothPermissions = useCallback(async () => {
+    try {
+      await requestCameraPermission();
+    } catch (_e) {}
+    try {
+      await requestRecordingPermissionsAsync();
+    } catch (_e) {}
+  }, [requestCameraPermission]);
+
+  const logSecurityEvent = useCallback(async (entry) => {
+    const next = await appendSecurityLog(entry);
+    setSecurityLogs(next);
+  }, []);
+
+  // Merge live authority updates broadcast from PC Command Center
+  const handleUsersListFromPc = useCallback(async (pcUsers) => {
+    if (!Array.isArray(pcUsers) || pcUsers.length === 0) return;
+    const pcMap = new Map(pcUsers.map((u) => [u.id, u]));
+    const updated = usersRef.current.map((localUser) => {
+      const remote = pcMap.get(localUser.id);
+      if (!remote) return localUser;
+      return {
+        ...localUser,
+        role: remote.role || localUser.role,
+        permissions: remote.permissions || localUser.permissions,
+      };
+    });
+    setUsers(updated);
+    await saveEnrolledUsers(updated);
+
+    if (activeUserRef.current) {
+      const remoteActive = pcMap.get(activeUserRef.current.id);
+      if (remoteActive) {
+        setActiveUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                role: remoteActive.role || prev.role,
+                permissions: remoteActive.permissions || prev.permissions,
+              }
+            : prev
+        );
+      }
+    }
+  }, []);
+
+  const handleBridgeConnected = useCallback(() => {
+    if (!bridgeRef.current) return;
+    for (const u of usersRef.current) {
+      bridgeRef.current.syncUserToPc(u, { queueIfDisconnected: false });
+    }
+  }, []);
+
+  const bridge = usePcBridge({
+    onConnected: handleBridgeConnected,
+    onUsersList: handleUsersListFromPc,
+    onSensitivityUpdate: (val) => setSensitivity(val),
+  });
+  bridgeRef.current = bridge;
+
+  const handleLogBreach = useCallback(
+    (reason) => {
+      logSecurityEvent({
+        type: reason === 'PEEK' ? 'PRIVACY_BREACH_PEEK' : 'PRIVACY_BREACH_AWAY',
+        userName: activeUser?.name || 'OPERATOR',
+        detail:
+          reason === 'PEEK'
+            ? 'Multiple faces detected (>=2) — display frozen'
+            : 'No operator face for 3s — display frozen',
+      });
+    },
+    [activeUser, logSecurityEvent]
+  );
+
+  const privacy = usePrivacyPresence({
+    activeMode,
+    isAuthenticated: Boolean(activeUser),
+    onLogBreach: handleLogBreach,
+  });
+
+  const handleKnockDetected = useCallback(
+    (source) => {
+      bridge.sendAction({
+        action: 'GAZE_ALERT',
+        title: 'AMBIENT SOUND RADAR',
+        body: `KNOCK DETECTED (${source})`,
+      });
+      logSecurityEvent({
+        type: 'KNOCK_DETECTED',
+        userName: activeUser?.name || 'SYSTEM',
+        detail: `Acoustic knock alert (${source})`,
+      });
+    },
+    [bridge.sendAction, activeUser, logSecurityEvent]
+  );
+
+  const soundRadar = useSoundRadar({
+    onKnockDetected: handleKnockDetected,
+  });
+
+  const handleDeskDoubleTap = useCallback(() => {
+    if (activeUserRef.current?.permissions?.deskMute === false) return;
+    bridge.sendAction({ action: 'TABLE_DOUBLE_TAP' });
+    logSecurityEvent({
+      type: 'DESK_TAP_MUTE',
+      userName: activeUser?.name || 'OPERATOR',
+      detail: 'Stealth desk double-tap -> PC mute toggled',
+    });
+  }, [bridge.sendAction, activeUser, logSecurityEvent]);
+
+  const deskTap = useDeskDoubleTap({
+    enabled: Boolean(activeUser),
+    onDoubleTap: handleDeskDoubleTap,
+  });
+
+  const showGestureLabel = useCallback((label) => {
+    setLastGestureLabel(label);
+    if (gestureClearTimerRef.current) clearTimeout(gestureClearTimerRef.current);
+    gestureClearTimerRef.current = setTimeout(() => {
+      setLastGestureLabel(null);
+    }, 1200);
+  }, []);
+
+  const handleSelectSensitivity = useCallback(
+    (val) => {
+      setSensitivity(val);
+      bridge.sendAction({ action: 'SET_SENSITIVITY', value: val });
+    },
+    [bridge.sendAction]
+  );
+
+  const executeVoiceCommand = useCallback(
+    (cmd, phrase) => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setLastTriggeredCmd(cmd);
+      if (phrase) setLastHeardPhrase(phrase);
+      setTimeout(() => setLastTriggeredCmd(null), 1600);
+
+      const perms = activeUserRef.current?.permissions || { airMouse: true };
+      if (cmd === 'SWITCH_PC') {
+        setActiveMode(MODES[1]);
+      } else if (cmd === 'GUARD_MODE') {
+        setActiveMode(MODES[0]);
+      } else if (cmd === 'TELEPORT') {
+        setActiveMode(MODES[2]);
+      } else if (cmd === 'CLICK' && perms.airMouse !== false) {
+        bridge.sendAction({ action: 'CLICK' });
+      } else if (cmd === 'TAB_NEXT' && perms.airMouse !== false) {
+        bridge.sendAction({ action: 'TAB_NEXT' });
+      } else if (cmd === 'TAB_PREV' && perms.airMouse !== false) {
+        bridge.sendAction({ action: 'TAB_PREV' });
+      }
+    },
+    [bridge.sendAction]
+  );
+
+  const handleCreateAccount = useCallback(
+    async (newUser) => {
+      const nextUsers = await upsertEnrolledUser(newUser);
+      setUsers(nextUsers);
+      await logSecurityEvent({
+        type: 'ACCOUNT_CREATED',
+        userName: newUser.name,
+        detail: `Role=${newUser.role} | Glasses=${newUser.faceWithGlasses ? 'YES' : 'SKIPPED'}`,
+      });
+      bridge.syncUserToPc(newUser, { queueIfDisconnected: true });
+      bridge.sendAction(
+        {
+          action: 'BIOMETRIC_AUTH',
+          user: newUser.name,
+          detail: 'Face + L/R Index Enrolled & Verified',
+        },
+        { queueIfDisconnected: true }
+      );
+      setActiveUser(newUser);
+      setEyewearTag(newUser.faceWithGlasses ? 'WITH GLASSES' : 'BARE FACE');
+      setGatewayTab('LOGIN');
+    },
+    [logSecurityEvent, bridge]
+  );
+
+  const handleLoginSuccess = useCallback(
+    (profile, eyewearState, customTag) => {
+      setActiveUser(profile);
+      setEyewearTag(
+        customTag || (eyewearState === 'WITH_GLASSES' ? 'WITH GLASSES' : 'BARE FACE')
+      );
+      setActiveMode(MODES[0]);
+      bridge.syncUserToPc(profile, { queueIfDisconnected: true });
+      bridge.sendAction(
+        {
+          action: 'BIOMETRIC_AUTH',
+          user: profile.name,
+          detail: customTag ? `Face + Index (${customTag})` : 'Face + Index Verified',
+        },
+        { queueIfDisconnected: true }
+      );
+    },
+    [bridge]
+  );
+
+  const handleLogout = useCallback(() => {
+    setAdminOpen(false);
+    privacy.clearBreach();
+    setActiveUser(null);
+    setGatewayTab('LOGIN');
+  }, [privacy]);
+
+  const handleDeleteUser = useCallback(
+    async (userId) => {
+      const nextUsers = await deleteEnrolledUser(userId);
+      setUsers(nextUsers);
+      bridge.sendAction({ action: 'DELETE_USER', userId });
+      if (activeUser && activeUser.id === userId) {
+        setAdminOpen(false);
+        setActiveUser(null);
+        setGatewayTab(nextUsers.length === 0 ? 'CREATE' : 'LOGIN');
+      }
+    },
+    [activeUser, bridge]
+  );
+
+  const handleSyncAllToPc = useCallback(() => {
+    let sent = 0;
+    for (const u of usersRef.current) {
+      bridge.syncUserToPc(u, { queueIfDisconnected: true });
+      sent++;
+    }
+    return sent;
+  }, [bridge]);
+
+  const handleClearLogs = useCallback(async () => {
+    const empty = await clearSecurityLogs();
+    setSecurityLogs(empty);
+  }, []);
+
+  const handleEnrollFromAdmin = useCallback(() => {
+    setAdminOpen(false);
+    setActiveUser(null);
+    setGatewayTab('CREATE');
+  }, []);
+
+  const perms = activeUser?.permissions || { airMouse: true, teleport: true, deskMute: true };
+  const airMouseLocked = activeMode.id === 'PC_MOUSE' && perms.airMouse === false;
+  const teleportLocked = activeMode.id === 'TELEPORT' && perms.teleport === false;
+  const currentModeLocked = airMouseLocked || teleportLocked;
+
+  const handleVisorMessage = useCallback(
+    async (msg) => {
+      if (!msg || !msg.type) return;
+
+      if (msg.type === 'VOICE_STATUS') {
+        if (typeof msg.available === 'boolean') setVoiceAvailable(msg.available);
+        if (typeof msg.active === 'boolean') setVoiceActive(msg.active);
+        if (msg.phrase) setLastHeardPhrase(msg.phrase);
+        return;
+      }
+
+      if (msg.type === 'VOICE_COMMAND') {
+        executeVoiceCommand(msg.command, msg.phrase);
+        return;
+      }
+
+      if (msg.type === 'GUARD_TELEMETRY') {
+        privacy.handleVisorFaceCount(msg.faceCount ?? 1);
+        return;
+      }
+
+      if (activeMode.id !== 'PC_MOUSE') return;
+      if (activeUserRef.current?.permissions?.airMouse === false) return;
+
+      if (msg.type === 'CURSOR') {
+        const coords = { x: msg.x, y: msg.y };
+        setAirCursor(coords);
+        bridge.sendAction({ action: 'CURSOR', x: coords.x, y: coords.y });
+      } else if (msg.type === 'CLICK') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        showGestureLabel('SINGLE CLICK');
+        bridge.sendAction({ action: 'CLICK' });
+      } else if (msg.type === 'RIGHT_CLICK') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        showGestureLabel('RIGHT CLICK');
+        bridge.sendAction({ action: 'RIGHT_CLICK' });
+      } else if (msg.type === 'DRAG_START') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+        showGestureLabel('DRAG HOLD');
+        bridge.sendAction({ action: 'DRAG_START' });
+      } else if (msg.type === 'DRAG_END') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        showGestureLabel('DRAG DROP');
+        bridge.sendAction({ action: 'DRAG_END' });
+      } else if (msg.type === 'TAB_NEXT' || msg.type === 'TAB_PREV') {
+        Haptics.selectionAsync().catch(() => {});
+        showGestureLabel(msg.type);
+        bridge.sendAction({ action: msg.type });
+      } else if (msg.type === 'SCROLL') {
+        showGestureLabel(`SCROLL ${msg.dy > 0 ? 'UP' : 'DN'}`);
+        bridge.sendAction({ action: 'SCROLL', dy: msg.dy });
+      } else if (msg.type === 'MEDIA_TOGGLE') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        showGestureLabel('MEDIA TOGGLE');
+        bridge.sendAction({ action: 'MEDIA_TOGGLE' });
+      } else if (msg.type === 'HAND_THROW') {
+        if (activeUserRef.current?.permissions?.teleport === false) return;
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
+        showGestureLabel('HAND THROW -> PASTE');
+        let text = 'S.A.D. Hand-Throw Payload';
+        try {
+          const clip = await Clipboard.getStringAsync();
+          if (clip && clip.trim()) text = clip.trim();
+        } catch (_e) {}
+        bridge.sendAction({ action: 'PASTE_TEXT', text, source: 'HAND_THROW' });
+      }
+    },
+    [activeMode.id, bridge.sendAction, executeVoiceCommand, privacy, showGestureLabel]
+  );
+
+  const topInset = Platform.OS === 'android' ? RNStatusBar.currentHeight || 24 : 44;
+
+  if (!activeUser) {
+    return (
+      <View style={styles.root}>
+        <StatusBar style="light" backgroundColor={COLORS.bg} />
+        <BiometricGateway
+          users={users}
+          initialTab={gatewayTab}
+          hasCameraPermission={hasCameraPermission}
+          onRequestCameraPermission={requestBothPermissions}
+          onCreateAccount={handleCreateAccount}
+          onLoginSuccess={handleLoginSuccess}
+          onLogSecurityEvent={logSecurityEvent}
+        />
+      </View>
+    );
+  }
+
+  const visorStatusBadge = currentModeLocked
+    ? '[AUTHORITY LOCKED BY PC ADMIN]'
+    : activeMode.id === 'GUARD'
+    ? privacy.presenceLabel
+    : activeMode.id === 'PC_MOUSE'
+    ? lastGestureLabel
+      ? `AIR // ${lastGestureLabel}`
+      : airCursor
+      ? `AIR // ${airCursor.x.toFixed(2)}, ${airCursor.y.toFixed(2)}`
+      : `AIR MOUSE // ${sensitivity.toFixed(2)}x`
+    : privacy.gazeFacingLaptop
+    ? 'TELEPORT // GAZE LOCKED ON PC'
+    : 'TELEPORT // GAZE AWAY';
+
+  return (
+    <View style={styles.root}>
+      <StatusBar style="light" backgroundColor={COLORS.bg} />
+
+      <BlurTargetView
+        ref={blurTargetRef}
+        style={[styles.hudStage, { paddingTop: topInset }]}
+      >
+        <TopBridgeBar
+          activeUser={activeUser}
+          eyewearTag={eyewearTag}
+          onOpenAdmin={() => setAdminOpen(true)}
+          onLogout={handleLogout}
+          address={bridge.address}
+          onChangeAddress={bridge.setAddress}
+          bridgeStatus={bridge.status}
+          latencyMs={bridge.latencyMs}
+          onToggleConnect={bridge.toggleConnection}
+          activeMode={activeMode}
+          frameTick={privacy.frameTick}
+          isShieldActive={privacy.isShieldActive}
+        />
+
+        <SoundRadarBanner
+          visible={soundRadar.knockAlertActive}
+          source={soundRadar.lastTriggerSource}
+        />
+
+        <SpatialVisor
+          mode={activeMode.id}
+          fps={activeMode.fps}
+          authActive={false}
+          authHighlightIndex={false}
+          voiceEnabled={voiceEnabled}
+          sensitivity={sensitivity}
+          hasCameraPermission={hasCameraPermission}
+          isShieldActive={privacy.isShieldActive || currentModeLocked}
+          authorityLocked={currentModeLocked}
+          statusBadgeText={visorStatusBadge}
+          onVisorMessage={handleVisorMessage}
+          onSendAction={bridge.sendAction}
+        >
+          <DeskDoubleTapWave triggerId={deskTap.waveTriggerId} />
+        </SpatialVisor>
+
+        <ModeSegmentBar activeMode={activeMode} onSelectMode={setActiveMode} />
+
+        <ModeActionDeck
+          activeMode={activeMode}
+          activeUser={activeUser}
+          onSendAction={bridge.sendAction}
+          simIndex={privacy.simIndex}
+          onCyclePeekAway={privacy.cyclePeekAwaySimulation}
+          radarEnabled={soundRadar.radarEnabled}
+          dbLevel={soundRadar.dbLevel}
+          normalizedLevel={soundRadar.normalizedLevel}
+          onToggleRadar={soundRadar.toggleRadar}
+          onTestKnock={soundRadar.triggerTestKnock}
+          sensitivity={sensitivity}
+          onSelectSensitivity={handleSelectSensitivity}
+          airCursor={airCursor}
+          lastGestureLabel={lastGestureLabel}
+          gazeFacingLaptop={privacy.gazeFacingLaptop}
+          onToggleGaze={() => privacy.setGazeFacingLaptop((v) => !v)}
+          voiceEnabled={voiceEnabled}
+          voiceAvailable={voiceAvailable}
+          voiceActive={voiceActive}
+          lastHeardPhrase={lastHeardPhrase}
+          lastTriggeredCmd={lastTriggeredCmd}
+          onToggleVoice={() => setVoiceEnabled((v) => !v)}
+          onManualVoiceCommand={executeVoiceCommand}
+          zDelta={deskTap.zDelta}
+          tapState={deskTap.tapState}
+          onTestDoubleTap={deskTap.simulateDoubleTap}
+          lastPayload={bridge.lastPayload}
+        />
+      </BlurTargetView>
+
+      <PrivacyShutterOverlay
+        visible={privacy.isShieldActive}
+        reason={privacy.breachReason}
+        blurTargetRef={blurTargetRef}
+        onClear={privacy.clearBreach}
+      />
+
+      <AdminDashboardModal
+        visible={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        users={users}
+        activeUser={activeUser}
+        securityLogs={securityLogs}
+        bridgeStatus={bridge.status}
+        onDeleteUser={handleDeleteUser}
+        onClearLogs={handleClearLogs}
+        onEnrollNewUser={handleEnrollFromAdmin}
+        onSyncAllToPc={handleSyncAllToPc}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  hudStage: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+    justifyContent: 'space-between',
+    paddingBottom: 36,
+  },
+});
