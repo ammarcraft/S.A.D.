@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Dimensions,
   Platform,
+  SafeAreaView,
+  ScrollView,
   StatusBar as RNStatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -43,15 +47,18 @@ import DeskDoubleTapWave from './src/components/DeskDoubleTapWave';
 import PrivacyShutterOverlay from './src/components/PrivacyShutterOverlay';
 import EclipseFloatingOrb from './src/components/EclipseFloatingOrb';
 import PrivacyControlCard from './src/components/PrivacyControlCard';
+import PrivacySettingsModal from './src/components/PrivacySettingsModal';
 
 function SadAppShell() {
   const { isAccessEnabled, accessChangeSeq } = usePrivacy();
+  const { height: winHeight } = useWindowDimensions();
   const [users, setUsers] = useState([]);
   const [securityLogs, setSecurityLogs] = useState([]);
   const [activeUser, setActiveUser] = useState(null);
   const [eyewearTag, setEyewearTag] = useState('BARE FACE');
   const [gatewayTab, setGatewayTab] = useState('CREATE');
   const [adminOpen, setAdminOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [activeMode, setActiveMode] = useState(MODES[0]); // 01 GUARD default
   const [sensitivity, setSensitivity] = useState(0.65);
@@ -507,6 +514,13 @@ function SadAppShell() {
   );
 
   const topInset = Platform.OS === 'android' ? RNStatusBar.currentHeight || 24 : 44;
+  const screenHeight = Dimensions.get('screen').height || winHeight;
+  const inferredNavBar =
+    Platform.OS === 'android'
+      ? Math.max(0, Math.min(64, screenHeight - winHeight - topInset))
+      : 20;
+  const bottomClearance = Math.max(inferredNavBar, 28) + 24;
+  const visorHeight = Math.max(210, Math.round(winHeight * 0.40));
 
   const visorStatusBadge = currentModeLocked
     ? '[AUTHORITY LOCKED BY PC ADMIN]'
@@ -523,7 +537,7 @@ function SadAppShell() {
     : 'TELEPORT // GAZE AWAY';
 
   return (
-    <View style={styles.root}>
+    <SafeAreaView style={styles.root}>
       <StatusBar style="light" backgroundColor={COLORS.bg} />
 
       {!activeUser ? (
@@ -537,75 +551,83 @@ function SadAppShell() {
         />
       ) : (
         <>
-          <BlurTargetView
-            ref={blurTargetRef}
-            style={[styles.hudStage, { paddingTop: topInset }]}
-          >
-            <PrivacyControlCard />
-
-            <TopBridgeBar
-              activeUser={activeUser}
-              eyewearTag={eyewearTag}
-              onOpenAdmin={() => setAdminOpen(true)}
-              onLogout={handleLogout}
-              address={bridge.address}
-              onChangeAddress={bridge.setAddress}
-              bridgeStatus={bridge.status}
-              latencyMs={bridge.latencyMs}
-              onToggleConnect={bridge.toggleConnection}
-              activeMode={activeMode}
-              frameTick={privacy.frameTick}
-              isShieldActive={privacy.isShieldActive}
-            />
-
-            <SpatialVisor
-              mode={activeMode.id}
-              fps={activeMode.fps}
-              authActive={false}
-              authHighlightIndex={false}
-              voiceEnabled={voiceEnabled}
-              sensitivity={sensitivity}
-              isShieldActive={privacy.isShieldActive || currentModeLocked}
-              authorityLocked={currentModeLocked}
-              statusBadgeText={visorStatusBadge}
-              onVisorMessage={handleVisorMessage}
-              onSendAction={bridge.sendAction}
-              customHeightStyle={styles.hudVisor}
+          <BlurTargetView ref={blurTargetRef} style={styles.hudStage}>
+            <ScrollView
+              style={styles.hudScroll}
+              contentContainerStyle={[
+                styles.hudScrollContent,
+                { paddingTop: topInset, paddingBottom: bottomClearance },
+              ]}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
-              <DeskDoubleTapWave triggerId={deskTap.waveTriggerId} />
-            </SpatialVisor>
+              <TopBridgeBar
+                activeUser={activeUser}
+                eyewearTag={eyewearTag}
+                onOpenAdmin={() => setAdminOpen(true)}
+                onOpenSettings={() => setSettingsOpen(true)}
+                isAccessEnabled={isAccessEnabled}
+                onLogout={handleLogout}
+                address={bridge.address}
+                onChangeAddress={bridge.setAddress}
+                bridgeStatus={bridge.status}
+                latencyMs={bridge.latencyMs}
+                onToggleConnect={bridge.toggleConnection}
+                activeMode={activeMode}
+                frameTick={privacy.frameTick}
+                isShieldActive={privacy.isShieldActive}
+              />
 
-            <ModeSegmentBar activeMode={activeMode} onSelectMode={setActiveMode} />
+              <SpatialVisor
+                mode={activeMode.id}
+                fps={activeMode.fps}
+                authActive={false}
+                authHighlightIndex={false}
+                voiceEnabled={voiceEnabled}
+                sensitivity={sensitivity}
+                lastGestureLabel={lastGestureLabel}
+                isShieldActive={privacy.isShieldActive || currentModeLocked}
+                authorityLocked={currentModeLocked}
+                statusBadgeText={visorStatusBadge}
+                onVisorMessage={handleVisorMessage}
+                onSendAction={bridge.sendAction}
+                customHeightStyle={{ height: visorHeight }}
+              >
+                <DeskDoubleTapWave triggerId={deskTap.waveTriggerId} />
+              </SpatialVisor>
 
-            <ModeActionDeck
-              activeMode={activeMode}
-              activeUser={activeUser}
-              onSendAction={bridge.sendAction}
-              simIndex={privacy.simIndex}
-              onCyclePeekAway={privacy.cyclePeekAwaySimulation}
-              radarEnabled={soundRadar.radarEnabled}
-              dbLevel={soundRadar.dbLevel}
-              normalizedLevel={soundRadar.normalizedLevel}
-              onToggleRadar={soundRadar.toggleRadar}
-              onTestKnock={soundRadar.triggerTestKnock}
-              sensitivity={sensitivity}
-              onSelectSensitivity={handleSelectSensitivity}
-              airCursor={airCursor}
-              lastGestureLabel={lastGestureLabel}
-              gazeFacingLaptop={privacy.gazeFacingLaptop}
-              onToggleGaze={() => privacy.setGazeFacingLaptop((v) => !v)}
-              voiceEnabled={voiceEnabled}
-              voiceAvailable={voiceAvailable}
-              voiceActive={voiceActive}
-              lastHeardPhrase={lastHeardPhrase}
-              lastTriggeredCmd={lastTriggeredCmd}
-              onToggleVoice={() => setVoiceEnabled((v) => !v)}
-              onManualVoiceCommand={executeVoiceCommand}
-              zDelta={deskTap.zDelta}
-              tapState={deskTap.tapState}
-              onTestDoubleTap={deskTap.simulateDoubleTap}
-              lastPayload={bridge.lastPayload}
-            />
+              <ModeSegmentBar activeMode={activeMode} onSelectMode={setActiveMode} />
+
+              <ModeActionDeck
+                activeMode={activeMode}
+                activeUser={activeUser}
+                onSendAction={bridge.sendAction}
+                simIndex={privacy.simIndex}
+                onCyclePeekAway={privacy.cyclePeekAwaySimulation}
+                radarEnabled={soundRadar.radarEnabled}
+                dbLevel={soundRadar.dbLevel}
+                normalizedLevel={soundRadar.normalizedLevel}
+                onToggleRadar={soundRadar.toggleRadar}
+                onTestKnock={soundRadar.triggerTestKnock}
+                sensitivity={sensitivity}
+                onSelectSensitivity={handleSelectSensitivity}
+                airCursor={airCursor}
+                lastGestureLabel={lastGestureLabel}
+                gazeFacingLaptop={privacy.gazeFacingLaptop}
+                onToggleGaze={() => privacy.setGazeFacingLaptop((v) => !v)}
+                voiceEnabled={voiceEnabled}
+                voiceAvailable={voiceAvailable}
+                voiceActive={voiceActive}
+                lastHeardPhrase={lastHeardPhrase}
+                lastTriggeredCmd={lastTriggeredCmd}
+                onToggleVoice={() => setVoiceEnabled((v) => !v)}
+                onManualVoiceCommand={executeVoiceCommand}
+                zDelta={deskTap.zDelta}
+                tapState={deskTap.tapState}
+                onTestDoubleTap={deskTap.simulateDoubleTap}
+                lastPayload={bridge.lastPayload}
+              />
+            </ScrollView>
           </BlurTargetView>
 
           <PrivacyShutterOverlay
@@ -630,6 +652,14 @@ function SadAppShell() {
               commsBridge.hasNativeCommsModule && !commsBridge.notificationAccessEnabled
             }
             onGrantNotiAccess={commsBridge.openNotificationAccessSettings}
+          />
+
+          <PrivacySettingsModal
+            visible={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            hasNativeCommsModule={commsBridge.hasNativeCommsModule}
+            notificationAccessEnabled={commsBridge.notificationAccessEnabled}
+            onOpenNotificationAccess={commsBridge.openNotificationAccessSettings}
           />
         </>
       )}
@@ -678,7 +708,7 @@ function SadAppShell() {
           onSelectAlert={handleOrbSelectAlert}
         />
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -703,11 +733,14 @@ const styles = StyleSheet.create({
   hudStage: {
     flex: 1,
     backgroundColor: COLORS.bg,
-    justifyContent: 'space-between',
-    paddingBottom: 36,
   },
-  hudVisor: {
-    height: '37%',
+  hudScroll: {
+    flex: 1,
+  },
+  hudScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'space-between',
+    gap: 8,
   },
   ackCard: {
     position: 'absolute',
