@@ -538,7 +538,7 @@ function SadAppShell() {
             return;
           }
         }
-        handStreakRef.current += 1;
+        handStreakRef.current = msg.confirmed ? 3 : handStreakRef.current + 1;
         if (handStreakRef.current < 3) {
           return;
         }
