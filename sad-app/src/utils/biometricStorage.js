@@ -3,53 +3,47 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 export const REAL_OPERATORS_KEY = '@sad_real_operators';
 const LOGS_KEY = '@sad_security_logs_v1';
-const BIOMETRIC_DIR_NAME = 'sad_biometrics';
 
-async function getBiometricDir() {
-  const base = FileSystem.documentDirectory;
-  if (!base) return null;
-  const dir = `${base}${BIOMETRIC_DIR_NAME}/`;
-  try {
-    const info = await FileSystem.getInfoAsync(dir);
-    if (!info.exists) {
-      await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-    }
-  } catch (_e) {
-    try {
-      await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-    } catch (_e2) {}
-  }
-  return dir;
+function getBackupUri() {
+  if (!FileSystem.documentDirectory) return null;
+  return `${FileSystem.documentDirectory}sad_operators_backup.json`;
 }
 
 /**
- * Persists a captured camera JPEG base64 snapshot into FileSystem.documentDirectory/sad_biometrics/
- * and returns the local file:// URI cleanly.
+ * Copies a temporary camera capture URI into permanent FileSystem.documentDirectory
+ * as `sad_op_<timestamp>.jpg` so the file never expires.
  */
-export async function saveBiometricPhotoFile(userId, tag, base64Input) {
-  if (!base64Input) return '';
-  const cleanBase64 = String(base64Input).replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
-  if (!cleanBase64) return '';
-
-  try {
-    const dir = await getBiometricDir();
-    if (!dir) return `data:image/jpeg;base64,${cleanBase64}`;
-    const safeUid = String(userId || 'op').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const safeTag = String(tag || 'cap').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const targetUri = `${dir}${safeUid}_${safeTag}_${Date.now()}.jpg`;
-    await FileSystem.writeAsStringAsync(targetUri, cleanBase64, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    return targetUri;
-  } catch (_e) {
-    return '';
+export async function copyCaptureToPermanentFile(tempUri) {
+  if (!tempUri) {
+    throw new Error('Camera returned an empty photo URI.');
   }
+  if (!FileSystem.documentDirectory) {
+    return tempUri;
+  }
+  const destUri = `${FileSystem.documentDirectory}sad_op_${Date.now()}_${Math.floor(Math.random() * 1000)}.jpg`;
+  await FileSystem.copyAsync({
+    from: tempUri,
+    to: destUri,
+  });
+  return destUri;
 }
 
 export async function readPhotoUriAsDataUrl(uri) {
   if (!uri) return '';
   if (uri.startsWith('data:image/')) return uri;
   try {
+    const info = await FileSystem.getInfoAsync(uri);
+    if (!info.exists) return '';
+    // Skip encoding oversized files over 450KB to avoid WebSocket bloat
+    if (typeof info.size === 'number' && info.size > 450000) {
+      const sliceLen = Math.min(24000, info.size);
+      const b64 = await FileSystem.readAsStringAsync(uri, {
+        encoding: FileSystem.EncodingType.Base64,
+        position: 0,
+        length: sliceLen,
+      });
+      return b64 ? `data:image/jpeg;base64,${b64}` : '';
+    }
     const b64 = await FileSystem.readAsStringAsync(uri, {
       encoding: FileSystem.EncodingType.Base64,
     });
@@ -59,19 +53,62 @@ export async function readPhotoUriAsDataUrl(uri) {
   }
 }
 
-export async function loadEnrolledUsers() {
+async function readBackupOperators() {
+  const backupUri = getBackupUri();
+  if (!backupUri) return [];
   try {
-    const raw = await AsyncStorage.getItem(REAL_OPERATORS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const info = await FileSystem.getInfoAsync(backupUri);
+    if (!info.exists) return [];
+    const raw = await FileSystem.readAsStringAsync(backupUri, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+    const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
-  } catch (_err) {
+  } catch (_e) {
     return [];
   }
 }
 
+async function writeBackupOperators(users) {
+  const backupUri = getBackupUri();
+  if (!backupUri) return;
+  try {
+    await FileSystem.writeAsStringAsync(backupUri, JSON.stringify(users), {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+  } catch (_e) {}
+}
+
+/**
+ * Loads enrolled real operators from @sad_real_operators in AsyncStorage,
+ * automatically restoring from ${FileSystem.documentDirectory}sad_operators_backup.json
+ * if AsyncStorage is empty or cleared across updates.
+ */
+export async function loadEnrolledUsers() {
+  try {
+    const raw = await AsyncStorage.getItem(REAL_OPERATORS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch (_err) {}
+
+  const backup = await readBackupOperators();
+  if (backup.length > 0) {
+    try {
+      await AsyncStorage.setItem(REAL_OPERATORS_KEY, JSON.stringify(backup));
+    } catch (_e) {}
+    return backup;
+  }
+  return [];
+}
+
 export async function saveEnrolledUsers(users) {
-  await AsyncStorage.setItem(REAL_OPERATORS_KEY, JSON.stringify(users));
+  const safeList = Array.isArray(users) ? users : [];
+  await AsyncStorage.setItem(REAL_OPERATORS_KEY, JSON.stringify(safeList));
+  await writeBackupOperators(safeList);
 }
 
 export async function upsertEnrolledUser(user) {
