@@ -21,6 +21,8 @@ export default function TopBridgeBar({
   activeUser,
   eyewearTag,
   onOpenAdmin,
+  onOpenSettings,
+  isAccessEnabled = true,
   onLogout,
   address,
   onChangeAddress,
@@ -86,6 +88,33 @@ export default function TopBridgeBar({
             style={styles.adminBtn}
           >
             <Text style={styles.adminBtnText}>[ADMIN]</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              if (onOpenSettings) onOpenSettings();
+            }}
+            style={[
+              styles.settingsBtn,
+              !isAccessEnabled && { borderColor: COLORS.alert },
+            ]}
+            accessibilityLabel="Privacy and System Settings"
+          >
+            <Ionicons
+              name="settings-outline"
+              size={12}
+              color={isAccessEnabled ? COLORS.accent : COLORS.alert}
+            />
+            <Text
+              style={[
+                styles.settingsBtnText,
+                !isAccessEnabled && { color: COLORS.alert },
+              ]}
+            >
+              SETTINGS
+            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -250,6 +279,23 @@ const styles = StyleSheet.create({
   adminBtnText: {
     color: COLORS.accent,
     fontSize: 9.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  settingsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: COLORS.block,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+  },
+  settingsBtnText: {
+    color: COLORS.textPrimary,
+    fontSize: 8.5,
     fontFamily: 'monospace',
     fontWeight: '900',
   },
