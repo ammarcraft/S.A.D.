@@ -768,18 +768,40 @@ export const VISOR_HTML = `<!DOCTYPE html>
       const h = canvas.height = video.clientHeight || 240;
       ctx.clearRect(0, 0, w, h);
 
-      const needFace = state.authActive || state.mode === 'GUARD' || state.mode === 'TELEPORT';
+      const needFace = state.authActive || state.mode === 'GUARD' || state.mode === 'TELEPORT' || state.mode === 'PC_MOUSE';
       const needHand = state.authActive || state.mode === 'PC_MOUSE';
 
       let faces = [];
       let hands = [];
       let handInfo = null;
+      let faceBox = null;
 
       try {
         if (needFace && faceLandmarker) {
           const fRes = faceLandmarker.detectForVideo(video, now);
           faces = fRes && fRes.faceLandmarks ? fRes.faceLandmarks : [];
-          if (faces.length > 0) drawFaceBrackets(faces, w, h);
+          if (faces.length > 0) {
+            if (state.mode !== 'PC_MOUSE') {
+              drawFaceBrackets(faces, w, h);
+            } else {
+              const lm = faces[0];
+              let minX = 1, minY = 1, maxX = 0, maxY = 0;
+              for (let i = 0; i < lm.length; i++) {
+                const mx = 1 - lm[i].x;
+                const my = lm[i].y;
+                if (mx < minX) minX = mx;
+                if (mx > maxX) maxX = mx;
+                if (my < minY) minY = my;
+                if (my > maxY) maxY = my;
+              }
+              faceBox = {
+                x1: Number(Math.max(0.04, minX - 0.04).toFixed(3)),
+                y1: Number(Math.max(0.04, minY - 0.04).toFixed(3)),
+                x2: Number(Math.min(0.96, maxX + 0.04).toFixed(3)),
+                y2: Number(Math.min(0.96, maxY + 0.04).toFixed(3)),
+              };
+            }
+          }
         }
 
         if (needHand && handLandmarker) {
@@ -821,12 +843,9 @@ export const VISOR_HTML = `<!DOCTYPE html>
       }
 
       if (state.mode === 'PC_MOUSE') {
-        ctx.strokeStyle = 'rgba(77, 182, 172, 0.35)';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(w * 0.18, h * 0.18, w * 0.64, h * 0.64);
-
         const nowMs = Date.now();
         if (handInfo && hands[0]) {
+          state.hadHand = true;
           processAirMouseGestures(hands[0], handInfo, nowMs);
 
           if (nowMs - state.lastPostTs >= 45) {
@@ -838,7 +857,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
                 Number(hands[0][i].y.toFixed(3)),
               ]);
             }
-            postToRN({ type: 'HAND_FRAME', landmarks: packed });
+            postToRN({ type: 'HAND_FRAME', landmarks: packed, faceBox });
           }
         } else {
           if (state.isDragging) {
@@ -858,10 +877,6 @@ export const VISOR_HTML = `<!DOCTYPE html>
           state.palmHoldStart = 0;
           state.gestureBadge = 'NO HAND';
         }
-        if (handInfo && hands[0]) {
-          state.hadHand = true;
-        }
-        drawGestureBadge(state.gestureBadge, w);
       } else {
         state.trailPoints = [];
       }

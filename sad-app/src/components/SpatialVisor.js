@@ -76,11 +76,13 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const [touchCoords, setTouchCoords] = useState(null);
   const [visorSize, setVisorSize] = useState({ w: 320, h: 240 });
   const [liveLandmarks, setLiveLandmarks] = useState(null);
+  const [liveFaceBox, setLiveFaceBox] = useState(null);
   const lastHandFrameAtRef = useRef(0);
 
   useEffect(() => {
     if (mode !== 'PC_MOUSE') {
       setLiveLandmarks(null);
+      setLiveFaceBox(null);
     }
   }, [mode]);
 
@@ -90,6 +92,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
     const watchdog = setInterval(() => {
       if (Date.now() - lastHandFrameAtRef.current > 450) {
         setLiveLandmarks(null);
+        setLiveFaceBox(null);
         if (onMessageRef.current) {
           onMessageRef.current({ type: 'HAND_LOST' });
         }
@@ -221,6 +224,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
       if (msg.type === 'HAND_FRAME' && Array.isArray(msg.landmarks)) {
         lastHandFrameAtRef.current = Date.now();
         setLiveLandmarks(msg.landmarks);
+        if (msg.faceBox) setLiveFaceBox(msg.faceBox);
         if (onMessageRef.current) {
           onMessageRef.current({ type: 'HAND_FRAME' });
         }
@@ -228,6 +232,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
       }
       if (msg.type === 'HAND_LOST') {
         setLiveLandmarks(null);
+        setLiveFaceBox(null);
         if (onMessageRef.current) {
           onMessageRef.current({ type: 'HAND_LOST' });
         }
@@ -382,7 +387,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           />
         )}
 
-        {/* Pure React Native 5-Ray Hand Overlay — strictly shown ONLY when handDetected === true */}
+        {/* Classic Cyan Face Brackets + 21-Point Teal/Orange Hand Skeleton — ONLY when handDetected === true */}
         {isAccessEnabled &&
           hasPermission &&
           mode === 'PC_MOUSE' &&
@@ -393,7 +398,8 @@ const SpatialVisor = forwardRef(function SpatialVisor(
               height={visorSize.h}
               handDetected={Boolean(liveLandmarks && liveLandmarks.length >= 21)}
               landmarks={liveLandmarks}
-              lastGestureLabel={lastGestureLabel}
+              faceBox={liveFaceBox}
+              showFaceBrackets={true}
             />
           )}
 
