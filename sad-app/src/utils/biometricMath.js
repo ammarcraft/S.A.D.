@@ -143,9 +143,18 @@ export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, 
   const lowerEnergy = Number(avgRange(rawBands, 13, 22).toFixed(4));
 
   // Flat-scene anti-spoof indicator: empty walls or covered lens produce tiny variance & flat spread
-  const isFlatOrCovered = !valid || aspectEnergy < 0.06 || bandStd < 0.008;
+  const isFlatOrCovered = !valid || aspectEnergy < 0.068 || bandStd < 0.011;
 
-  const faceCenterHash = computeSignatureHash(tag === 'HAND' ? 'HE' : 'FC', [
+  // Directional edge-gradient profile across upper / mid / lower third transitions
+  const leftGradient = avgRange(rawBands, 2, 10) - avgRange(rawBands, 14, 22);
+  const rightGradient = avgRange(rawSpread, 2, 10) - avgRange(rawSpread, 14, 22);
+  const directionalEdgeProfile = {
+    slope: Number(leftGradient.toFixed(4)),
+    spreadSlope: Number(rightGradient.toFixed(4)),
+    centerToEdgeRatio: Number((centerDensity / Math.max(0.03, surroundDensity)).toFixed(4)),
+  };
+
+  const faceCenterHash = computeSignatureHash(tag, [
     ...bands24.slice(6, 18),
     eyeBandEnergy,
     skinDistribution,
@@ -167,6 +176,7 @@ export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, 
     skinDistribution,
     skinRatio: skinDistribution,
     aspectEnergy,
+    directionalEdgeProfile,
     handEdgeHash,
     handEdgeSignature: handEdgeHash,
     bands24,
@@ -353,5 +363,71 @@ export function matchHandWithFaceBlock(liveSig, profile, threshold = 0.72) {
     faceOnlyBlocked: false,
     hand: handSide,
     confidence: bestHand,
+  };
+}
+
+/**
+ * 4-Step Directional Face Matcher (FACE_RIGHT / FACE_LEFT).
+ * Rejects empty walls (isFlatOrCovered) strictly below 0.35.
+ */
+export function matchDirectionalFace(liveSig, targetFaceSig, threshold = 0.74) {
+  if (!liveSig || liveSig.isFlatOrCovered) {
+    return { matched: false, confidence: 0.24, isWallOrEmpty: true };
+  }
+  if (!targetFaceSig) {
+    return { matched: false, confidence: 0.3, isWallOrEmpty: false };
+  }
+  const sim = scoreFaceSimilarity(liveSig, targetFaceSig);
+  return {
+    matched: sim >= threshold,
+    confidence: sim,
+    isWallOrEmpty: false,
+  };
+}
+
+/**
+ * 4-Step Directional Hand Matcher (HAND_RIGHT / HAND_LEFT).
+ * Blocks face-only frames and rejects empty walls strictly below 0.35.
+ */
+export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold = 0.72) {
+  if (!liveSig || liveSig.isFlatOrCovered) {
+    return { matched: false, faceOnlyBlocked: false, confidence: 0.22, isWallOrEmpty: true };
+  }
+  if (!targetHandSig) {
+    return { matched: false, faceOnlyBlocked: false, confidence: 0.3, isWallOrEmpty: false };
+  }
+
+  const faceCandidates = [
+    profile?.faceRightSig,
+    profile?.faceLeftSig,
+    profile?.faceWithoutGlasses,
+    profile?.faceWithGlasses,
+  ].filter(Boolean);
+
+  let bestFaceConf = 0;
+  for (const fSig of faceCandidates) {
+    const s = scoreFaceSimilarity(liveSig, fSig);
+    if (s > bestFaceConf) bestFaceConf = s;
+  }
+
+  const handConf = scoreHandSimilarity(liveSig, targetHandSig);
+  const handShiftedFromFace = handConf >= threshold && (bestFaceConf < 0.68 || handConf >= bestFaceConf + 0.04);
+
+  if (bestFaceConf >= 0.70 && !handShiftedFromFace) {
+    return {
+      matched: false,
+      faceOnlyBlocked: true,
+      confidence: handConf,
+      faceConfidence: bestFaceConf,
+      isWallOrEmpty: false,
+    };
+  }
+
+  return {
+    matched: handConf >= threshold,
+    faceOnlyBlocked: false,
+    confidence: handConf,
+    faceConfidence: bestFaceConf,
+    isWallOrEmpty: false,
   };
 }

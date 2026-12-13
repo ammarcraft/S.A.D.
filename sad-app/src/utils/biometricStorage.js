@@ -131,6 +131,10 @@ export async function deleteEnrolledUser(userId) {
   if (victim) {
     const uris = [
       victim.avatarPhoto,
+      victim.faceRightPhoto,
+      victim.faceLeftPhoto,
+      victim.handRightPhoto,
+      victim.handLeftPhoto,
       victim.faceBarePhoto,
       victim.faceGlassesPhoto,
       victim.leftIndexPhoto,
