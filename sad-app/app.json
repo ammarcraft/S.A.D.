@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "sad-app",
+    "name": "S.A.D.",
     "slug": "sad-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -24,10 +24,8 @@
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#13161C",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0B0E14"
       },
       "package": "com.ammarapp01.sadapp"
     },
@@ -35,6 +33,13 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow S.A.D. to access your camera for biometric login and Air Mouse hand tracking",
+          "microphonePermission": "Allow S.A.D. to access your microphone for Knock! Knock! sound radar"
+        }
+      ],
       "expo-audio",
       "expo-font",
       "expo-asset",
