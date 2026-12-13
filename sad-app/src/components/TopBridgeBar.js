@@ -162,9 +162,19 @@ export default function TopBridgeBar({
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
             onToggleConnect();
           }}
-          style={[styles.linkBtn, isConnected && styles.linkBtnActive]}
+          style={[
+            styles.linkBtn,
+            isConnected && styles.linkBtnActive,
+            isBusy && styles.linkBtnBusy,
+          ]}
         >
-          <Text style={[styles.linkBtnText, isConnected && styles.linkBtnTextActive]}>
+          <Text
+            style={[
+              styles.linkBtnText,
+              isConnected && styles.linkBtnTextActive,
+              isBusy && { color: COLORS.amber },
+            ]}
+          >
             {buttonLabel}
           </Text>
         </TouchableOpacity>
@@ -381,6 +391,10 @@ const styles = StyleSheet.create({
   linkBtnActive: {
     backgroundColor: COLORS.accentSoft,
     borderColor: COLORS.accent,
+  },
+  linkBtnBusy: {
+    borderColor: COLORS.amber,
+    backgroundColor: COLORS.amberSoft,
   },
   linkBtnText: {
     color: COLORS.textPrimary,
