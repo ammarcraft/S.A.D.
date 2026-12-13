@@ -830,10 +830,25 @@ export const VISOR_HTML = `<!DOCTYPE html>
           drawMotionTrail(w, h);
           processAirMouseGestures(hands[0], handInfo, nowMs);
           drawHandReticle(hands[0], w, h, nowMs);
+
+          if (nowMs - state.lastPostTs >= 45) {
+            state.lastPostTs = nowMs;
+            const packed = [];
+            for (let i = 0; i < hands[0].length; i++) {
+              packed.push([
+                Number((1 - hands[0][i].x).toFixed(3)),
+                Number(hands[0][i].y.toFixed(3)),
+              ]);
+            }
+            postToRN({ type: 'HAND_FRAME', landmarks: packed });
+          }
         } else {
           if (state.isDragging) {
             state.isDragging = false;
             postToRN({ type: 'DRAG_END' });
+          }
+          if (state.trailPoints.length > 0) {
+            postToRN({ type: 'HAND_LOST' });
           }
           state.trailPoints = [];
           state.pinchActive = false;
