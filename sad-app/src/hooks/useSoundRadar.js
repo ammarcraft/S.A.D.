@@ -48,9 +48,9 @@ export function useSoundRadar({ onKnockDetected }) {
     setLastTriggerSource(source);
     setKnockAlertActive(true);
 
-    // Subtle, gentle double-pulse vibration for Knock! Knock! alert
+    // Subtle, gentle double-tap vibration for Knock! Knock! alert
     try {
-      Vibration.vibrate([0, 75, 55, 75]);
+      Vibration.vibrate([0, 80, 60, 80]);
     } catch (_vErr) {}
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
 
@@ -121,7 +121,7 @@ export function useSoundRadar({ onKnockDetected }) {
     setNormalizedLevel(norm);
 
     const delta = db - baselineDbRef.current;
-    if (db > -20 && delta > 16) {
+    if (db > -28 || (delta > 12 && db > -44)) {
       fireKnockAlert('LIVE MIC');
     }
 
