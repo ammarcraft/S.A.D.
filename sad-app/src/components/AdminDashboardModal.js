@@ -211,10 +211,10 @@ export default function AdminDashboardModal({
                   {/* Captured PNG Snapshot Previews */}
                   <View style={styles.thumbRow}>
                     {[
-                      { uri: u.faceGlassesPhoto, label: 'GLASSES' },
-                      { uri: u.faceBarePhoto, label: 'BARE' },
-                      { uri: u.leftIndexPhoto, label: 'L-IDX' },
-                      { uri: u.rightIndexPhoto, label: 'R-IDX' },
+                      { uri: u.faceRightPhoto || u.faceBarePhoto, label: 'R-FACE' },
+                      { uri: u.faceLeftPhoto || u.faceGlassesPhoto, label: 'L-FACE' },
+                      { uri: u.handRightPhoto || u.rightIndexPhoto, label: 'R-HAND' },
+                      { uri: u.handLeftPhoto || u.leftIndexPhoto, label: 'L-HAND' },
                     ].map((t) => (
                       <View key={t.label} style={styles.thumbBox}>
                         {t.uri ? (
@@ -243,10 +243,10 @@ export default function AdminDashboardModal({
 
                   <View style={styles.hashGrid}>
                     <Text style={styles.hashItem}>
-                      FACE: {u.faceWithGlasses?.hash || 'SKIP'} / {u.faceWithoutGlasses?.hash || '--'}
+                      FACE R/L: {u.faceRightHash || u.faceWithoutGlasses?.hash || '--'} / {u.faceLeftHash || u.faceWithGlasses?.hash || '--'}
                     </Text>
                     <Text style={[styles.hashItem, { color: COLORS.amber }]}>
-                      INDEX L/R: {u.leftIndexSignature?.hash || '--'} / {u.rightIndexSignature?.hash || '--'}
+                      HAND R/L: {u.handRightHash || u.rightIndexSignature?.hash || '--'} / {u.handLeftHash || u.leftIndexSignature?.hash || '--'}
                     </Text>
                   </View>
                 </TacticalBlock>

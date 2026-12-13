@@ -22,6 +22,7 @@ import { COLORS } from '../constants/theme';
 import { VISOR_HTML } from '../utils/visorHtml';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useReliableCameraPermission } from '../hooks/useReliableCameraPermission';
+import FaceRayTraceOverlay from './FaceRayTraceOverlay';
 import HandSkeletonOverlay from './HandSkeletonOverlay';
 
 /**
@@ -78,6 +79,9 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const [liveLandmarks, setLiveLandmarks] = useState(null);
   const [livePinchActive, setLivePinchActive] = useState(false);
   const [liveFaceBox, setLiveFaceBox] = useState(null);
+  const [guardFaceCount, setGuardFaceCount] = useState(0);
+  const [guardFaceBox, setGuardFaceBox] = useState(null);
+  const lastGuardTelemetryAtRef = useRef(0);
   const lastHandFrameAtRef = useRef(0);
   const handStreakRef = useRef(0);
   const handConfirmedRef = useRef(false);
@@ -112,7 +116,23 @@ const SpatialVisor = forwardRef(function SpatialVisor(
       setLivePinchActive(false);
       setLiveFaceBox(null);
     }
+    if (mode !== 'GUARD') {
+      setGuardFaceCount(0);
+      setGuardFaceBox(null);
+    }
   }, [mode]);
+
+  // Clear GUARD face ray-trace overlay cleanly when no telemetry or face disappears
+  useEffect(() => {
+    if (mode !== 'GUARD' || guardFaceCount === 0) return;
+    const guardWatchdog = setInterval(() => {
+      if (Date.now() - lastGuardTelemetryAtRef.current > 900) {
+        setGuardFaceCount(0);
+        setGuardFaceBox(null);
+      }
+    }, 300);
+    return () => clearInterval(guardWatchdog);
+  }, [mode, guardFaceCount]);
 
   // Reset handDetected cleanly within 350ms if hand leaves frame
   useEffect(() => {
@@ -296,6 +316,12 @@ const SpatialVisor = forwardRef(function SpatialVisor(
         }
         return;
       }
+      if (msg.type === 'GUARD_TELEMETRY') {
+        lastGuardTelemetryAtRef.current = Date.now();
+        const count = msg.faceCount ?? 0;
+        setGuardFaceCount(count);
+        setGuardFaceBox(count > 0 ? msg.faceBox || null : null);
+      }
       if (onMessageRef.current) {
         onMessageRef.current(msg);
       }
@@ -444,6 +470,21 @@ const SpatialVisor = forwardRef(function SpatialVisor(
             style={styles.webView}
           />
         )}
+
+        {/* 01 GUARD Multi-Node Facial Landmark Mesh & Ray-Tracing HUD (Strict Presence Gate) */}
+        {isAccessEnabled &&
+          hasPermission &&
+          mode === 'GUARD' &&
+          !authActive &&
+          !authorityLocked && (
+            <FaceRayTraceOverlay
+              width={visorSize.w}
+              height={visorSize.h}
+              visible={guardFaceCount > 0}
+              faceBox={guardFaceBox}
+              mismatch={guardFaceCount >= 2}
+            />
+          )}
 
         {/* Classic Cyan Face Brackets + 21-Point Teal/Orange Hand Skeleton + Gold Pinch Scope — ONLY when handDetected === true */}
         {isAccessEnabled &&

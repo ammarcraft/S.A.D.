@@ -840,7 +840,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
           const fRes = faceLandmarker.detectForVideo(video, now);
           faces = fRes && fRes.faceLandmarks ? fRes.faceLandmarks : [];
           if (faces.length > 0) {
-            if (state.mode !== 'PC_MOUSE') {
+            if (state.mode === 'TELEPORT') {
               drawFaceBrackets(faces, w, h);
             } else {
               const lm = faces[0];
@@ -895,9 +895,9 @@ export const VISOR_HTML = `<!DOCTYPE html>
       }
 
       if (state.mode === 'GUARD' || state.mode === 'TELEPORT') {
-        if (now - state.lastPostTs >= 250) {
+        if (now - state.lastPostTs >= 220) {
           state.lastPostTs = now;
-          postToRN({ type: 'GUARD_TELEMETRY', faceCount: faces.length });
+          postToRN({ type: 'GUARD_TELEMETRY', faceCount: faces.length, faceBox });
         }
       }
 

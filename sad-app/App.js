@@ -431,7 +431,7 @@ function SadAppShell() {
       await logSecurityEvent({
         type: 'ACCOUNT_CREATED',
         userName: newUser.name,
-        detail: `Role=${newUser.role} | Glasses=${newUser.faceWithGlasses ? 'YES' : 'SKIPPED'}`,
+        detail: `Role=${newUser.role} | 4-Step Enrol (${newUser.faceRightHash || 'FR'}/${newUser.handLeftHash || 'HL'})`,
       });
       if (enrolledPacket) {
         bridge.sendAction(enrolledPacket, { queueIfDisconnected: true });
@@ -441,7 +441,7 @@ function SadAppShell() {
         { queueIfDisconnected: true }
       );
       setActiveUser(newUser);
-      setEyewearTag(newUser.faceWithGlasses ? 'WITH GLASSES' : 'BARE FACE');
+      setEyewearTag('4-STEP VERIFIED');
       setGatewayTab('LOGIN');
     },
     [logSecurityEvent, bridge]
@@ -450,14 +450,20 @@ function SadAppShell() {
   const handleLoginSuccess = useCallback(
     (profile, eyewearState) => {
       setActiveUser(profile);
-      setEyewearTag(eyewearState === 'WITH_GLASSES' ? 'WITH GLASSES' : 'BARE FACE');
+      setEyewearTag(
+        eyewearState === '4STEP_VERIFIED'
+          ? '4-STEP VERIFIED'
+          : eyewearState === 'WITH_GLASSES'
+          ? 'WITH GLASSES'
+          : 'BARE FACE'
+      );
       setActiveMode(MODES[0]);
       bridge.syncUserToPc(profile, { queueIfDisconnected: true });
       bridge.sendAction(
         {
           action: 'BIOMETRIC_AUTH',
           user: profile.name,
-          detail: '2-Stage Real Face + Index Verified',
+          detail: '4-Step Face R/L + Hand R/L Verified',
         },
         { queueIfDisconnected: true }
       );
