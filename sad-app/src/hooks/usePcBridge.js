@@ -22,6 +22,7 @@ export function usePcBridge({
   const [lastPayload, setLastPayload] = useState(null);
 
   const wsRef = useRef(null);
+  const probeSocketsRef = useRef([]);
   const shouldConnectRef = useRef(false);
   const reconnectTimerRef = useRef(null);
   const heartbeatTimerRef = useRef(null);
@@ -73,6 +74,18 @@ export function usePcBridge({
   }, []);
 
   const closeSocketOnly = useCallback(() => {
+    if (probeSocketsRef.current.length > 0) {
+      for (const sock of probeSocketsRef.current) {
+        try {
+          sock.onopen = null;
+          sock.onclose = null;
+          sock.onerror = null;
+          sock.onmessage = null;
+          sock.close();
+        } catch (_err) {}
+      }
+      probeSocketsRef.current = [];
+    }
     if (wsRef.current) {
       try {
         wsRef.current.onopen = null;
@@ -93,7 +106,7 @@ export function usePcBridge({
       if (shouldConnectRef.current && openConnectionRef.current) {
         openConnectionRef.current();
       }
-    }, 2500);
+    }, 2000);
   }, []);
 
   const openConnection = useCallback(() => {
@@ -106,107 +119,154 @@ export function usePcBridge({
     const withScheme = /^ws:/i.test(compact) ? compact : `ws://${compact}`;
     const cleanUrl = withScheme.replace(/\s+/g, '').replace(/^ws:\/+/i, 'ws://');
 
-    if (!/^ws:\/\/[a-zA-Z0-9._-]+(:\d{1,5})?(\/.*)?$/.test(cleanUrl)) {
+    const usbFallbackUrl = 'ws://127.0.0.1:8765';
+    const isValidWsUrl = (u) => /^ws:\/\/[a-zA-Z0-9._-]+(:\d{1,5})?(\/.*)?$/.test(u);
+    const candidates = Array.from(new Set([cleanUrl, usbFallbackUrl].filter(isValidWsUrl)));
+
+    if (candidates.length === 0) {
       setStatus('disconnected');
       return;
     }
 
     setStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting');
 
-    let socket;
-    try {
-      socket = new WebSocket(cleanUrl);
-    } catch (_err) {
-      setStatus('reconnecting');
-      scheduleReconnect();
-      return;
-    }
+    let settled = false;
+    const activeProbes = [];
 
-    wsRef.current = socket;
+    for (const candidateUrl of candidates) {
+      let sock;
+      try {
+        sock = new WebSocket(candidateUrl);
+      } catch (_err) {
+        continue;
+      }
+      activeProbes.push(sock);
 
-    connectTimeoutRef.current = setTimeout(() => {
-      if (wsRef.current === socket && socket.readyState === WebSocket.CONNECTING) {
-        try {
-          socket.close();
-        } catch (_e) {}
-        if (wsRef.current === socket) {
-          wsRef.current = null;
-          setStatus(shouldConnectRef.current ? 'reconnecting' : 'disconnected');
-          if (shouldConnectRef.current) {
-            scheduleReconnect();
-          }
+      sock.onopen = () => {
+        if (settled) {
+          try {
+            sock.onopen = null;
+            sock.onclose = null;
+            sock.onerror = null;
+            sock.onmessage = null;
+            sock.close();
+          } catch (_e) {}
+          return;
         }
-      }
-    }, 3000);
+        settled = true;
+        if (connectTimeoutRef.current) {
+          clearTimeout(connectTimeoutRef.current);
+          connectTimeoutRef.current = null;
+        }
 
-    socket.onopen = () => {
-      if (wsRef.current !== socket) return;
-      if (connectTimeoutRef.current) {
-        clearTimeout(connectTimeoutRef.current);
-        connectTimeoutRef.current = null;
-      }
-      attemptRef.current = 0;
-      setStatus('connected');
-
-      if (pendingQueueRef.current.length > 0) {
-        const queued = [...pendingQueueRef.current];
-        pendingQueueRef.current = [];
-        if (isAccessEnabledRef.current) {
-          for (const item of queued) {
+        // Close any slower sibling probes without triggering reconnects
+        for (const other of probeSocketsRef.current) {
+          if (other !== sock) {
             try {
-              socket.send(JSON.stringify(item));
+              other.onopen = null;
+              other.onclose = null;
+              other.onerror = null;
+              other.onmessage = null;
+              other.close();
             } catch (_e) {}
           }
         }
-      }
+        probeSocketsRef.current = [];
+        wsRef.current = sock;
+        attemptRef.current = 0;
+        setStatus('connected');
 
-      if (onConnectedRef.current && isAccessEnabledRef.current) {
-        onConnectedRef.current();
-      }
+        if (pendingQueueRef.current.length > 0) {
+          const queued = [...pendingQueueRef.current];
+          pendingQueueRef.current = [];
+          if (isAccessEnabledRef.current) {
+            for (const item of queued) {
+              try {
+                sock.send(JSON.stringify(item));
+              } catch (_e) {}
+            }
+          }
+        }
 
-      const sendPing = () => {
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-          try {
-            wsRef.current.send(JSON.stringify({ action: 'PING', t: Date.now() }));
-          } catch (_e) {}
+        if (onConnectedRef.current && isAccessEnabledRef.current) {
+          onConnectedRef.current();
+        }
+
+        const sendPing = () => {
+          if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+            try {
+              wsRef.current.send(JSON.stringify({ action: 'PING', t: Date.now() }));
+            } catch (_e) {}
+          }
+        };
+        sendPing();
+        heartbeatTimerRef.current = setInterval(sendPing, 2500);
+      };
+
+      sock.onmessage = (event) => {
+        if (wsRef.current !== sock) return;
+        try {
+          const msg = JSON.parse(event.data);
+          if (!msg) return;
+          if (msg.type === 'PONG' && typeof msg.t === 'number') {
+            setLatencyMs(Math.max(1, Date.now() - msg.t));
+          } else if (msg.type === 'USERS_LIST' && Array.isArray(msg.users)) {
+            if (onUsersListRef.current) onUsersListRef.current(msg.users);
+          } else if (msg.type === 'SENSITIVITY_UPDATE' && typeof msg.value === 'number') {
+            if (onSensitivityRef.current) onSensitivityRef.current(msg.value);
+          } else if (msg.type === 'VOICE_COMMAND_RESULT') {
+            if (onVoiceResultRef.current) onVoiceResultRef.current(msg);
+          }
+        } catch (_err) {}
+      };
+
+      sock.onerror = () => {};
+
+      sock.onclose = () => {
+        // Ignore close from an unselected probe unless ALL probes failed
+        if (wsRef.current === sock) {
+          wsRef.current = null;
+          clearTimers();
+          setLatencyMs(null);
+          if (shouldConnectRef.current) {
+            setStatus('reconnecting');
+            scheduleReconnect();
+          } else {
+            setStatus('disconnected');
+          }
+          return;
+        }
+        if (!settled && probeSocketsRef.current.length > 0) {
+          probeSocketsRef.current = probeSocketsRef.current.filter((p) => p !== sock);
+          if (probeSocketsRef.current.length === 0) {
+            clearTimers();
+            if (shouldConnectRef.current) {
+              setStatus('reconnecting');
+              scheduleReconnect();
+            } else {
+              setStatus('disconnected');
+            }
+          }
         }
       };
-      sendPing();
-      heartbeatTimerRef.current = setInterval(sendPing, 2500);
-    };
+    }
 
-    socket.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (!msg) return;
-        if (msg.type === 'PONG' && typeof msg.t === 'number') {
-          setLatencyMs(Math.max(1, Date.now() - msg.t));
-        } else if (msg.type === 'USERS_LIST' && Array.isArray(msg.users)) {
-          if (onUsersListRef.current) onUsersListRef.current(msg.users);
-        } else if (msg.type === 'SENSITIVITY_UPDATE' && typeof msg.value === 'number') {
-          if (onSensitivityRef.current) onSensitivityRef.current(msg.value);
-        } else if (msg.type === 'VOICE_COMMAND_RESULT') {
-          if (onVoiceResultRef.current) onVoiceResultRef.current(msg);
-        }
-      } catch (_err) {}
-    };
+    probeSocketsRef.current = activeProbes;
+    if (activeProbes.length === 0) {
+      setStatus(shouldConnectRef.current ? 'reconnecting' : 'disconnected');
+      if (shouldConnectRef.current) scheduleReconnect();
+      return;
+    }
 
-    socket.onerror = () => {
-      if (wsRef.current !== socket) return;
-    };
-
-    socket.onclose = () => {
-      if (wsRef.current !== socket) return;
-      wsRef.current = null;
-      clearTimers();
-      setLatencyMs(null);
+    connectTimeoutRef.current = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      closeSocketOnly();
+      setStatus(shouldConnectRef.current ? 'reconnecting' : 'disconnected');
       if (shouldConnectRef.current) {
-        setStatus('reconnecting');
         scheduleReconnect();
-      } else {
-        setStatus('disconnected');
       }
-    };
+    }, 1900);
   }, [clearTimers, closeSocketOnly, scheduleReconnect]);
 
   useEffect(() => {
@@ -256,13 +316,13 @@ export function usePcBridge({
       const isOpen = sock && sock.readyState === WebSocket.OPEN;
       if (isOpen || statusRef.current === 'connected') return;
 
-      if (Date.now() - lastAttemptAtRef.current >= 2450) {
+      if (Date.now() - lastAttemptAtRef.current >= 1950) {
         shouldConnectRef.current = true;
         if (openConnectionRef.current) {
           openConnectionRef.current();
         }
       }
-    }, 2500);
+    }, 2000);
 
     return () => clearInterval(retryInterval);
   }, [isAccessEnabled]);

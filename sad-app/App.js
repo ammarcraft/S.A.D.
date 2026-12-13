@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as Updates from 'expo-updates';
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import * as Clipboard from 'expo-clipboard';
 import { BlurTargetView } from 'expo-blur';
@@ -78,6 +79,18 @@ function SadAppShell() {
   const [lastTriggeredCmd, setLastTriggeredCmd] = useState(null);
 
   useEffect(() => {
+    (async () => {
+      try {
+        const update = await Updates.checkForUpdateAsync();
+        if (update?.isAvailable) {
+          await Updates.fetchUpdateAsync();
+          await Updates.reloadAsync();
+        }
+      } catch (_otaErr) {}
+    })();
+  }, []);
+
+  useEffect(() => {
     if (activeMode.id !== 'PC_MOUSE') {
       handStreakRef.current = 0;
       if (handLostTimerRef.current) {
@@ -109,6 +122,18 @@ function SadAppShell() {
   } = useReliableCameraPermission({ autoRequestWhen: isAccessEnabled });
 
   useEffect(() => {
+    (async () => {
+      try {
+        const update = await Updates.checkForUpdateAsync();
+        if (update?.isAvailable) {
+          await Updates.fetchUpdateAsync();
+          await Updates.reloadAsync();
+        }
+      } catch (_otaErr) {}
+    })();
+  }, []);
+
+  useEffect(() => {
     let mounted = true;
     (async () => {
       const [loadedUsers, loadedLogs] = await Promise.all([
@@ -129,6 +154,18 @@ function SadAppShell() {
   }, []);
 
   // Request camera & microphone permissions ONLY when Master Privacy Switch is toggled ON
+  useEffect(() => {
+    (async () => {
+      try {
+        const update = await Updates.checkForUpdateAsync();
+        if (update?.isAvailable) {
+          await Updates.fetchUpdateAsync();
+          await Updates.reloadAsync();
+        }
+      } catch (_otaErr) {}
+    })();
+  }, []);
+
   useEffect(() => {
     if (!isAccessEnabled) {
       setEclipseAlert(null);
@@ -314,6 +351,18 @@ function SadAppShell() {
   });
 
   // Sync real incoming Calls & Notifications from useRealCommsBridge -> Eclipse Orb flare
+  useEffect(() => {
+    (async () => {
+      try {
+        const update = await Updates.checkForUpdateAsync();
+        if (update?.isAvailable) {
+          await Updates.fetchUpdateAsync();
+          await Updates.reloadAsync();
+        }
+      } catch (_otaErr) {}
+    })();
+  }, []);
+
   useEffect(() => {
     if (commsBridge.latestCommsAlert) {
       setEclipseAlert(commsBridge.latestCommsAlert);
@@ -539,29 +588,15 @@ function SadAppShell() {
       }
 
       if (msg.type === 'HAND_FRAME') {
-        const lm = msg.landmarks;
-        if (Array.isArray(lm) && lm.length >= 21) {
-          const wx = lm[0][0];
-          const wy = lm[0][1];
-          const cx = (lm[0][0] + lm[5][0] + lm[9][0] + lm[13][0] + lm[17][0]) / 5;
-          const cy = (lm[0][1] + lm[5][1] + lm[9][1] + lm[13][1] + lm[17][1]) / 5;
-          const inCenterFace =
-            (cx >= 0.28 && cx <= 0.72 && cy >= 0.12 && cy <= 0.58) ||
-            (wx >= 0.28 && wx <= 0.72 && wy >= 0.12 && wy <= 0.58);
-          if (inCenterFace && handStreakRef.current < 3) {
-            handStreakRef.current = 0;
-            return;
-          }
-        }
-        handStreakRef.current = msg.confirmed ? 3 : handStreakRef.current + 1;
-        if (handStreakRef.current < 3) {
+        handStreakRef.current = msg.confirmed ? 2 : handStreakRef.current + 1;
+        if (handStreakRef.current < 2) {
           return;
         }
         if (handLostTimerRef.current) clearTimeout(handLostTimerRef.current);
         handLostTimerRef.current = setTimeout(() => {
           handStreakRef.current = 0;
           setHandDetected(false);
-        }, 350);
+        }, 400);
         setHandDetected((prev) => (prev ? prev : true));
         return;
       }
