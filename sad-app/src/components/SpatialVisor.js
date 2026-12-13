@@ -1,5 +1,23 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, StyleSheet, Text, View } from 'react-native';
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  Animated,
+  AppState,
+  Linking,
+  PanResponder,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { WebView } from 'react-native-webview';
 import * as Haptics from 'expo-haptics';
 import { COLORS } from '../constants/theme';
@@ -7,7 +25,10 @@ import { VISOR_HTML } from '../utils/visorHtml';
 
 /**
  * Hacktoberfest-style Modular Bento "Spatial Tactical Visor".
- * Exposes captureSnapshot(includeOverlay) via ref for real PNG biometric & avatar capture.
+ * - Uses expo-camera useCameraPermissions() + AppState 'active' re-sync
+ * - NEVER mounts <CameraView /> or WebView camera until permission?.granted === true
+ * - Falls back automatically to native <CameraView facing={facing} /> if WebView getUserMedia is blocked
+ * - Provides [ENABLE CAMERA ACCESS] (with Linking.openSettings() fallback) and [SWITCH FRONT / BACK CAM]
  */
 const SpatialVisor = forwardRef(function SpatialVisor(
   {
@@ -17,7 +38,8 @@ const SpatialVisor = forwardRef(function SpatialVisor(
     authHighlightIndex = false,
     voiceEnabled = false,
     sensitivity = 0.65,
-    hasCameraPermission = false,
+    facing: controlledFacing,
+    onToggleFacing,
     isShieldActive = false,
     authorityLocked = false,
     statusBadgeText = 'OPTIC LIVE',
@@ -28,7 +50,18 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   },
   ref
 ) {
+  const [permission, requestPermission] = useCameraPermissions();
+  const hasPermission = permission?.granted === true;
+
+  const [internalFacing, setInternalFacing] = useState('front');
+  const facing = controlledFacing || internalFacing;
+
+  const [webReady, setWebReady] = useState(false);
+  const [webCamLive, setWebCamLive] = useState(false);
+  const [useNativeFallback, setUseNativeFallback] = useState(false);
+
   const webViewRef = useRef(null);
+  const nativeCamRef = useRef(null);
   const padRef = useRef(null);
   const padRectRef = useRef({ w: 320, h: 240 });
   const lastTouchSentRef = useRef(0);
@@ -36,46 +69,120 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const puckPos = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
   const pendingSnapResolversRef = useRef({});
   const snapCounterRef = useRef(0);
+  const autoRequestedRef = useRef(false);
 
   const [touchCoords, setTouchCoords] = useState(null);
-  const [webReady, setWebReady] = useState(false);
 
   const onMessageRef = useRef(onVisorMessage);
   onMessageRef.current = onVisorMessage;
   const onSendActionRef = useRef(onSendAction);
   onSendActionRef.current = onSendAction;
 
-  useImperativeHandle(ref, () => ({
-    captureSnapshot: (includeOverlay = false) =>
-      new Promise((resolve) => {
-        if (!webViewRef.current || !webReady) {
-          resolve('');
-          return;
-        }
-        const reqId = `snap_${Date.now()}_${++snapCounterRef.current}`;
-        const timer = setTimeout(() => {
-          if (pendingSnapResolversRef.current[reqId]) {
-            delete pendingSnapResolversRef.current[reqId];
-            resolve('');
-          }
-        }, 1600);
-
-        pendingSnapResolversRef.current[reqId] = (dataUrl) => {
-          clearTimeout(timer);
-          resolve(dataUrl || '');
-        };
-
-        webViewRef.current.injectJavaScript(
-          `window.captureSadSnapshot && window.captureSadSnapshot(${JSON.stringify(reqId)}, ${Boolean(includeOverlay)}); true;`
-        );
-      }),
-  }), [webReady]);
+  // Automatically request camera permission on mount and refresh when AppState returns to 'active'
+  useEffect(() => {
+    if (permission && !permission.granted && permission.canAskAgain && !autoRequestedRef.current) {
+      autoRequestedRef.current = true;
+      requestPermission().catch(() => {});
+    }
+  }, [permission, requestPermission]);
 
   useEffect(() => {
-    if (!webReady || !webViewRef.current) return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        requestPermission().catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [requestPermission]);
+
+  // Safety timeout: if WebView getUserMedia does not report CAMERA_READY in 2.4s, mount native CameraView
+  useEffect(() => {
+    if (!hasPermission) {
+      setWebCamLive(false);
+      setUseNativeFallback(false);
+      return;
+    }
+    if (webCamLive || useNativeFallback) return;
+    const timer = setTimeout(() => {
+      if (!webCamLive) {
+        setUseNativeFallback(true);
+      }
+    }, 2400);
+    return () => clearTimeout(timer);
+  }, [hasPermission, webCamLive, useNativeFallback]);
+
+  const handleEnableCamera = useCallback(async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    try {
+      const res = await requestPermission();
+      if (!res?.granted && (res?.canAskAgain === false || permission?.canAskAgain === false)) {
+        await Linking.openSettings();
+      }
+    } catch (_e) {
+      Linking.openSettings().catch(() => {});
+    }
+  }, [permission?.canAskAgain, requestPermission]);
+
+  const handleSwitchFacing = useCallback(() => {
+    Haptics.selectionAsync().catch(() => {});
+    if (onToggleFacing) {
+      onToggleFacing();
+    } else {
+      setInternalFacing((f) => (f === 'front' ? 'back' : 'front'));
+    }
+  }, [onToggleFacing]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      captureSnapshot: async (includeOverlay = false) => {
+        if (useNativeFallback && nativeCamRef.current) {
+          try {
+            const pic = await nativeCamRef.current.takePictureAsync({
+              base64: true,
+              quality: 0.45,
+              skipProcessing: true,
+            });
+            if (pic?.base64) {
+              return `data:image/jpeg;base64,${pic.base64}`;
+            }
+          } catch (_e) {}
+          return '';
+        }
+
+        return new Promise((resolve) => {
+          if (!webViewRef.current || !webReady) {
+            resolve('');
+            return;
+          }
+          const reqId = `snap_${Date.now()}_${++snapCounterRef.current}`;
+          const timer = setTimeout(() => {
+            if (pendingSnapResolversRef.current[reqId]) {
+              delete pendingSnapResolversRef.current[reqId];
+              resolve('');
+            }
+          }, 1600);
+
+          pendingSnapResolversRef.current[reqId] = (dataUrl) => {
+            clearTimeout(timer);
+            resolve(dataUrl || '');
+          };
+
+          webViewRef.current.injectJavaScript(
+            `window.captureSadSnapshot && window.captureSadSnapshot(${JSON.stringify(reqId)}, ${Boolean(includeOverlay)}); true;`
+          );
+        });
+      },
+    }),
+    [webReady, useNativeFallback]
+  );
+
+  useEffect(() => {
+    if (!webReady || !webViewRef.current || useNativeFallback) return;
     const payload = JSON.stringify({
       mode,
       fps,
+      facing,
       authActive,
       authHighlightIndex,
       voiceEnabled,
@@ -84,13 +191,20 @@ const SpatialVisor = forwardRef(function SpatialVisor(
     webViewRef.current.injectJavaScript(
       `window.setSadVisorConfig && window.setSadVisorConfig(${payload}); true;`
     );
-  }, [mode, fps, authActive, authHighlightIndex, voiceEnabled, sensitivity, webReady]);
+  }, [mode, fps, facing, authActive, authHighlightIndex, voiceEnabled, sensitivity, webReady, useNativeFallback]);
 
   const handleWebMessage = (event) => {
     try {
       const msg = JSON.parse(event.nativeEvent.data);
-      if (msg.type === 'CAMERA_READY' || msg.type === 'MEDIAPIPE_READY') {
+      if (msg.type === 'CAMERA_READY') {
         setWebReady(true);
+        setWebCamLive(true);
+        setUseNativeFallback(false);
+      } else if (msg.type === 'MEDIAPIPE_READY') {
+        setWebReady(true);
+      } else if (msg.type === 'CAMERA_ERROR') {
+        setWebCamLive(false);
+        setUseNativeFallback(true);
       }
       if (msg.type === 'SNAPSHOT_CAPTURED' && msg.reqId) {
         const resolver = pendingSnapResolversRef.current[msg.reqId];
@@ -176,7 +290,27 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           isShieldActive && styles.visorShellAlert,
         ]}
       >
-        {hasCameraPermission ? (
+        {!hasPermission ? (
+          <View style={styles.permCard}>
+            <Text style={styles.permTitle}>[+] CAMERA ACCESS REQUIRED</Text>
+            <Text style={styles.permSub}>
+              Allow S.A.D. to access your camera for biometric login and Air Mouse hand tracking.
+            </Text>
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={handleEnableCamera}
+              style={styles.enableCamBtn}
+            >
+              <Text style={styles.enableCamText}>[ENABLE CAMERA ACCESS]</Text>
+            </TouchableOpacity>
+          </View>
+        ) : useNativeFallback ? (
+          <CameraView
+            ref={nativeCamRef}
+            facing={facing}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : (
           <WebView
             ref={webViewRef}
             source={{ html: VISOR_HTML, baseUrl: 'https://localhost' }}
@@ -195,6 +329,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
                 const payload = JSON.stringify({
                   mode,
                   fps,
+                  facing,
                   authActive,
                   authHighlightIndex,
                   voiceEnabled,
@@ -208,17 +343,10 @@ const SpatialVisor = forwardRef(function SpatialVisor(
             onMessage={handleWebMessage}
             style={styles.webView}
           />
-        ) : (
-          <View style={styles.permPlaceholder}>
-            <Text style={styles.permTitle}>[+] CAMERA PERMISSION REQUIRED</Text>
-            <Text style={styles.permSub}>
-              Grant Camera & Microphone permissions to arm MediaPipe Spatial Tracking
-            </Text>
-          </View>
         )}
 
         {/* Low-Light Touch-Drag Cursor Fallback Layer */}
-        {mode === 'PC_MOUSE' && !authActive && !authorityLocked && (
+        {hasPermission && mode === 'PC_MOUSE' && !authActive && !authorityLocked && (
           <View style={StyleSheet.absoluteFill} {...touchFallbackResponder.panHandlers}>
             {touchCoords && (
               <Animated.View
@@ -229,9 +357,9 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           </View>
         )}
 
-        {/* Top Registration + Visor Telemetry Badge */}
-        <View pointerEvents="none" style={styles.topBadgeRow}>
-          <View style={[styles.badgePill, isShieldActive && styles.badgePillAlert]}>
+        {/* Top Registration + Visor Telemetry Badge + Switch Front/Back Cam */}
+        <View pointerEvents="box-none" style={styles.topBadgeRow}>
+          <View pointerEvents="none" style={[styles.badgePill, isShieldActive && styles.badgePillAlert]}>
             <View
               style={[
                 styles.badgeDot,
@@ -246,14 +374,26 @@ const SpatialVisor = forwardRef(function SpatialVisor(
             </Text>
           </View>
 
-          {touchCoords && (
-            <View style={[styles.badgePill, { borderColor: COLORS.amber }]}>
-              <Text style={[styles.badgeText, { color: COLORS.amber }]}>
-                TOUCH {touchCoords.x.toFixed(2)},{touchCoords.y.toFixed(2)}
+          {hasPermission && (
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={handleSwitchFacing}
+              style={styles.switchCamPill}
+            >
+              <Text style={styles.switchCamText}>
+                {facing === 'front' ? 'CAM: FRONT' : 'CAM: BACK'}
               </Text>
-            </View>
+            </TouchableOpacity>
           )}
         </View>
+
+        {touchCoords && (
+          <View pointerEvents="none" style={styles.touchCoordPill}>
+            <Text style={[styles.badgeText, { color: COLORS.amber }]}>
+              TOUCH {touchCoords.x.toFixed(2)},{touchCoords.y.toFixed(2)}
+            </Text>
+          </View>
+        )}
 
         {children}
       </View>
@@ -299,25 +439,42 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bg,
   },
-  permPlaceholder: {
+  permCard: {
     flex: 1,
+    backgroundColor: COLORS.block,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
-    gap: 8,
+    paddingHorizontal: 22,
+    gap: 10,
   },
   permTitle: {
     color: COLORS.amber,
     fontSize: 12,
     fontFamily: 'monospace',
-    fontWeight: '700',
+    fontWeight: '900',
     letterSpacing: 1,
   },
   permSub: {
     color: COLORS.textSecondary,
-    fontSize: 11,
+    fontSize: 10.5,
+    fontFamily: 'monospace',
     textAlign: 'center',
-    lineHeight: 16,
+    lineHeight: 15,
+  },
+  enableCamBtn: {
+    backgroundColor: COLORS.blockAlt,
+    borderWidth: 2,
+    borderColor: COLORS.accent,
+    borderRadius: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  enableCamText: {
+    color: COLORS.accent,
+    fontSize: 10.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+    letterSpacing: 0.7,
   },
   topBadgeRow: {
     position: 'absolute',
@@ -327,7 +484,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
   },
   badgePill: {
     flexDirection: 'row',
@@ -339,7 +496,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    maxWidth: '78%',
+    maxWidth: '68%',
   },
   badgePillAlert: {
     borderColor: COLORS.alert,
@@ -354,7 +511,32 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     fontFamily: 'monospace',
     fontWeight: '700',
-    letterSpacing: 0.7,
+    letterSpacing: 0.6,
+  },
+  switchCamPill: {
+    backgroundColor: 'rgba(28, 32, 41, 0.92)',
+    borderWidth: 2,
+    borderColor: COLORS.amber,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  switchCamText: {
+    color: COLORS.amber,
+    fontSize: 9,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  touchCoordPill: {
+    position: 'absolute',
+    bottom: 10,
+    left: 10,
+    backgroundColor: 'rgba(28, 32, 41, 0.9)',
+    borderWidth: 2,
+    borderColor: COLORS.amber,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
   },
   touchPuck: {
     position: 'absolute',
