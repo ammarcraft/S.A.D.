@@ -122,18 +122,6 @@ function SadAppShell() {
   } = useReliableCameraPermission({ autoRequestWhen: isAccessEnabled });
 
   useEffect(() => {
-    (async () => {
-      try {
-        const update = await Updates.checkForUpdateAsync();
-        if (update?.isAvailable) {
-          await Updates.fetchUpdateAsync();
-          await Updates.reloadAsync();
-        }
-      } catch (_otaErr) {}
-    })();
-  }, []);
-
-  useEffect(() => {
     let mounted = true;
     (async () => {
       const [loadedUsers, loadedLogs] = await Promise.all([
@@ -154,18 +142,6 @@ function SadAppShell() {
   }, []);
 
   // Request camera & microphone permissions ONLY when Master Privacy Switch is toggled ON
-  useEffect(() => {
-    (async () => {
-      try {
-        const update = await Updates.checkForUpdateAsync();
-        if (update?.isAvailable) {
-          await Updates.fetchUpdateAsync();
-          await Updates.reloadAsync();
-        }
-      } catch (_otaErr) {}
-    })();
-  }, []);
-
   useEffect(() => {
     if (!isAccessEnabled) {
       setEclipseAlert(null);
@@ -351,18 +327,6 @@ function SadAppShell() {
   });
 
   // Sync real incoming Calls & Notifications from useRealCommsBridge -> Eclipse Orb flare
-  useEffect(() => {
-    (async () => {
-      try {
-        const update = await Updates.checkForUpdateAsync();
-        if (update?.isAvailable) {
-          await Updates.fetchUpdateAsync();
-          await Updates.reloadAsync();
-        }
-      } catch (_otaErr) {}
-    })();
-  }, []);
-
   useEffect(() => {
     if (commsBridge.latestCommsAlert) {
       setEclipseAlert(commsBridge.latestCommsAlert);
