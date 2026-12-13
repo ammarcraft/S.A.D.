@@ -467,6 +467,25 @@ export default function EclipseFloatingOrb({
             {/* Center Dead-Zone Indicator */}
             <View style={styles.deadZoneRing} />
 
+            {/* Subtle DAEMON Brand Badge when Omniverse Radial Dial Opens */}
+            <View
+              pointerEvents="none"
+              style={[
+                styles.daemonBadge,
+                snappedSide === 'right' ? { right: 54 } : { left: 54 },
+                { borderColor: hasAlert ? '#FF6D00' : COLORS.border },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.daemonBadgeText,
+                  { color: hasAlert ? '#FF6D00' : '#FFFFFF' },
+                ]}
+              >
+                {hasAlert ? 'DAEMON // ALERT' : 'DAEMON // STANDBY'}
+              </Text>
+            </View>
+
             {/* Radial Pointer Arrow + Glowing Selector Dot */}
             {pointerAngle !== null && pointerOffset && (
               <>
@@ -657,6 +676,21 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderColor: COLORS.border,
     backgroundColor: 'rgba(19, 22, 28, 0.55)',
+  },
+  daemonBadge: {
+    position: 'absolute',
+    top: -18,
+    backgroundColor: 'rgba(19, 22, 28, 0.94)',
+    borderWidth: 1.5,
+    borderRadius: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  daemonBadgeText: {
+    fontSize: 8.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+    letterSpacing: 0.9,
   },
   pointerArmPivot: {
     position: 'absolute',
