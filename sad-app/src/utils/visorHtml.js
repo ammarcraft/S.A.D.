@@ -130,6 +130,9 @@ export const VISOR_HTML = `<!DOCTYPE html>
       lastMediaTs: 0,
       lastThrowTs: 0,
       gestureBadge: 'IDLE',
+      validHandStreak: 0,
+      prevCandidateWrist: null,
+      hadHand: false,
       trailPoints: [],
       flash: { label: '', color: '#00E5FF', until: 0 },
     };
@@ -287,6 +290,62 @@ export const VISOR_HTML = `<!DOCTYPE html>
 
     function clamp01(v) {
       return Math.max(0, Math.min(1, v));
+    }
+
+    function isInCentralFaceZone(mx, my) {
+      return mx >= 0.28 && mx <= 0.72 && my >= 0.12 && my <= 0.58;
+    }
+
+    function isValidNonFaceHandCluster(lm, faceBox, prevWrist) {
+      if (!lm || lm.length < 21) return false;
+      const wristX = 1 - lm[0].x;
+      const wristY = lm[0].y;
+      const palmPts = [0, 5, 9, 13, 17];
+      let cx = 0;
+      let cy = 0;
+      for (let i = 0; i < palmPts.length; i++) {
+        cx += 1 - lm[palmPts[i]].x;
+        cy += lm[palmPts[i]].y;
+      }
+      cx /= palmPts.length;
+      cy /= palmPts.length;
+
+      const tipX = 1 - lm[8].x;
+      const tipY = lm[8].y;
+      const palmW = Math.hypot((1 - lm[5].x) - (1 - lm[17].x), lm[5].y - lm[17].y);
+      if (palmW < 0.045) return false;
+
+      const palmInCenterFace = isInCentralFaceZone(cx, cy);
+      const wristInCenterFace = isInCentralFaceZone(wristX, wristY);
+      const tipInCenterFace = isInCentralFaceZone(tipX, tipY);
+
+      if (
+        faceBox &&
+        cx >= faceBox.x1 &&
+        cx <= faceBox.x2 &&
+        cy >= faceBox.y1 &&
+        cy <= faceBox.y2 &&
+        wristX >= faceBox.x1 &&
+        wristX <= faceBox.x2 &&
+        wristY >= faceBox.y1 &&
+        wristY <= faceBox.y2
+      ) {
+        return false;
+      }
+
+      // Exclude central face bounding region (x: 0.28..0.72, y: 0.12..0.58) from triggering hand detection
+      if (!state.hadHand && (palmInCenterFace || wristInCenterFace)) {
+        return false;
+      }
+      if (palmInCenterFace && wristInCenterFace && tipInCenterFace) {
+        return false;
+      }
+
+      if (!state.hadHand && prevWrist) {
+        const jumpDist = Math.hypot(wristX - prevWrist.x, wristY - prevWrist.y);
+        if (jumpDist > 0.35) return false;
+      }
+      return true;
     }
 
     function mapActiveZone(val) {
@@ -568,9 +627,9 @@ export const VISOR_HTML = `<!DOCTYPE html>
           },
           runningMode: 'VIDEO',
           numHands: 1,
-          minHandDetectionConfidence: 0.35,
-          minTrackingConfidence: 0.35,
-          minHandPresenceConfidence: 0.35,
+          minHandDetectionConfidence: 0.55,
+          minTrackingConfidence: 0.5,
+          minHandPresenceConfidence: 0.55,
         })
       );
 
@@ -844,17 +903,31 @@ export const VISOR_HTML = `<!DOCTYPE html>
 
       if (state.mode === 'PC_MOUSE') {
         const nowMs = Date.now();
-        if (handInfo && hands[0]) {
+        const candidateLm = hands[0];
+        const validCluster = Boolean(
+          handInfo &&
+          candidateLm &&
+          isValidNonFaceHandCluster(candidateLm, faceBox, state.prevCandidateWrist)
+        );
+        if (validCluster && candidateLm) {
+          state.prevCandidateWrist = { x: 1 - candidateLm[0].x, y: candidateLm[0].y };
+          state.validHandStreak += 1;
+        } else {
+          state.prevCandidateWrist = null;
+          state.validHandStreak = 0;
+        }
+
+        if (validCluster && state.validHandStreak >= 3) {
           state.hadHand = true;
-          processAirMouseGestures(hands[0], handInfo, nowMs);
+          processAirMouseGestures(candidateLm, handInfo, nowMs);
 
           if (nowMs - state.lastPostTs >= 45) {
             state.lastPostTs = nowMs;
             const packed = [];
-            for (let i = 0; i < hands[0].length; i++) {
+            for (let i = 0; i < candidateLm.length; i++) {
               packed.push([
-                Number((1 - hands[0][i].x).toFixed(3)),
-                Number(hands[0][i].y.toFixed(3)),
+                Number((1 - candidateLm[i].x).toFixed(3)),
+                Number(candidateLm[i].y.toFixed(3)),
               ]);
             }
             postToRN({
@@ -883,6 +956,8 @@ export const VISOR_HTML = `<!DOCTYPE html>
           state.gestureBadge = 'NO HAND';
         }
       } else {
+        state.validHandStreak = 0;
+        state.prevCandidateWrist = null;
         state.trailPoints = [];
       }
     }
