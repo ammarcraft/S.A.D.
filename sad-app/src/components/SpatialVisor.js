@@ -23,6 +23,7 @@ import * as Haptics from 'expo-haptics';
 import { COLORS } from '../constants/theme';
 import { VISOR_HTML } from '../utils/visorHtml';
 import { usePrivacy } from '../context/PrivacyContext';
+import HandSkeletonOverlay from './HandSkeletonOverlay';
 
 /**
  * Hacktoberfest-style Modular Bento "Spatial Tactical Visor".
@@ -75,6 +76,16 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const autoRequestedRef = useRef(false);
 
   const [touchCoords, setTouchCoords] = useState(null);
+  const [visorSize, setVisorSize] = useState({ w: 320, h: 240 });
+  const [liveLandmarks, setLiveLandmarks] = useState(null);
+  const [liveAirCursor, setLiveAirCursor] = useState(null);
+
+  useEffect(() => {
+    if (mode !== 'PC_MOUSE') {
+      setLiveLandmarks(null);
+      setLiveAirCursor(null);
+    }
+  }, [mode]);
 
   const onMessageRef = useRef(onVisorMessage);
   onMessageRef.current = onVisorMessage;
@@ -225,6 +236,17 @@ const SpatialVisor = forwardRef(function SpatialVisor(
         }
         return;
       }
+      if (msg.type === 'HAND_FRAME' && Array.isArray(msg.landmarks)) {
+        setLiveLandmarks(msg.landmarks);
+        return;
+      }
+      if (msg.type === 'HAND_LOST') {
+        setLiveLandmarks(null);
+        return;
+      }
+      if (msg.type === 'CURSOR' && typeof msg.x === 'number' && typeof msg.y === 'number') {
+        setLiveAirCursor({ x: msg.x, y: msg.y });
+      }
       if (onMessageRef.current) {
         onMessageRef.current(msg);
       }
@@ -293,10 +315,10 @@ const SpatialVisor = forwardRef(function SpatialVisor(
       <View
         ref={padRef}
         onLayout={(e) => {
-          padRectRef.current = {
-            w: e.nativeEvent.layout.width,
-            h: e.nativeEvent.layout.height,
-          };
+          const w = e.nativeEvent.layout.width;
+          const h = e.nativeEvent.layout.height;
+          padRectRef.current = { w, h };
+          setVisorSize({ w, h });
         }}
         style={[
           styles.visorShell,
@@ -373,6 +395,22 @@ const SpatialVisor = forwardRef(function SpatialVisor(
             style={styles.webView}
           />
         )}
+
+        {/* Pure React Native 21-Point Hand Skeleton & Ray-Tracing Overlay in 02 AIR MOUSE */}
+        {isAccessEnabled &&
+          hasPermission &&
+          mode === 'PC_MOUSE' &&
+          !authActive &&
+          !authorityLocked && (
+            <HandSkeletonOverlay
+              width={visorSize.w}
+              height={visorSize.h}
+              landmarks={liveLandmarks}
+              cursor={touchCoords || liveAirCursor}
+              lastGestureLabel={lastGestureLabel}
+              hasLiveHand={Boolean(liveLandmarks)}
+            />
+          )}
 
         {/* Low-Light Touch-Drag Cursor Fallback Layer with Crosshair Reticle */}
         {isAccessEnabled &&
