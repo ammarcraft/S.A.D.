@@ -102,6 +102,7 @@ export default function App() {
     return () => {
       mounted = false;
       if (gestureClearTimerRef.current) clearTimeout(gestureClearTimerRef.current);
+      if (ackTimerRef.current) clearTimeout(ackTimerRef.current);
     };
   }, []);
 
