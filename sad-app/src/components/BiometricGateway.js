@@ -15,9 +15,9 @@ import {
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as FileSystem from 'expo-file-system/legacy';
+import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { AVATAR_PRESETS, COLORS } from '../constants/theme';
-import PrivacyControlCard from './PrivacyControlCard';
 import { SegmentedBar, TacticalBlock } from './TacticalBlock';
 import { usePrivacy } from '../context/PrivacyContext';
 import {
@@ -42,6 +42,7 @@ function BiometricGateway({
   onCreateAccount,
   onLoginSuccess,
   onDeleteUser,
+  onOpenSettings,
   onLogSecurityEvent,
 }) {
   const { isAccessEnabled, setAccessEnabled } = usePrivacy();
@@ -561,9 +562,27 @@ function BiometricGateway({
     <View style={[styles.root, { paddingTop: topInset }]}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>[+] S.A.D. // BIOMETRIC GATEWAY</Text>
+        {onOpenSettings && (
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              onOpenSettings();
+            }}
+            style={[
+              styles.headerGearBtn,
+              !isAccessEnabled && { borderColor: COLORS.alert },
+            ]}
+            accessibilityLabel="Privacy and System Settings"
+          >
+            <Ionicons
+              name="settings-outline"
+              size={14}
+              color={isAccessEnabled ? COLORS.accent : COLORS.alert}
+            />
+          </TouchableOpacity>
+        )}
       </View>
-
-      <PrivacyControlCard compact style={{ width: '94%', alignSelf: 'center', marginBottom: 6 }} />
 
       <View style={styles.tabBar}>
         <TouchableOpacity
@@ -1052,9 +1071,22 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
   },
   header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingTop: 4,
-    paddingBottom: 6,
+    paddingBottom: 8,
+  },
+  headerGearBtn: {
+    width: 28,
+    height: 26,
+    borderRadius: 6,
+    backgroundColor: COLORS.block,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitle: {
     color: COLORS.textPrimary,

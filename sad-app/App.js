@@ -519,8 +519,8 @@ function SadAppShell() {
     Platform.OS === 'android'
       ? Math.max(0, Math.min(64, screenHeight - winHeight - topInset))
       : 20;
-  const bottomClearance = Math.max(inferredNavBar, 28) + 24;
-  const visorHeight = Math.max(210, Math.round(winHeight * 0.40));
+  const bottomClearance = Math.max(inferredNavBar, 32) + 28;
+  const visorHeight = Math.max(200, Math.round(winHeight * 0.37));
 
   const visorStatusBadge = currentModeLocked
     ? '[AUTHORITY LOCKED BY PC ADMIN]'
@@ -547,6 +547,7 @@ function SadAppShell() {
           onCreateAccount={handleCreateAccount}
           onLoginSuccess={handleLoginSuccess}
           onDeleteUser={handleDeleteUser}
+          onOpenSettings={() => setSettingsOpen(true)}
           onLogSecurityEvent={logSecurityEvent}
         />
       ) : (
@@ -653,16 +654,16 @@ function SadAppShell() {
             }
             onGrantNotiAccess={commsBridge.openNotificationAccessSettings}
           />
-
-          <PrivacySettingsModal
-            visible={settingsOpen}
-            onClose={() => setSettingsOpen(false)}
-            hasNativeCommsModule={commsBridge.hasNativeCommsModule}
-            notificationAccessEnabled={commsBridge.notificationAccessEnabled}
-            onOpenNotificationAccess={commsBridge.openNotificationAccessSettings}
-          />
         </>
       )}
+
+      <PrivacySettingsModal
+        visible={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        hasNativeCommsModule={commsBridge.hasNativeCommsModule}
+        notificationAccessEnabled={commsBridge.notificationAccessEnabled}
+        onOpenNotificationAccess={commsBridge.openNotificationAccessSettings}
+      />
 
       {/* Floating "Knock! Knock!" Sound Radar Banner (zIndex: 9998) */}
       <SoundRadarBanner
