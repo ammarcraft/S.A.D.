@@ -15,6 +15,7 @@ import { BlurTargetView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 
 import { COLORS, MODES } from './src/constants/theme';
+import { PrivacyProvider, usePrivacy } from './src/context/PrivacyContext';
 import {
   appendSecurityLog,
   clearSecurityLogs,
@@ -41,8 +42,10 @@ import SoundRadarBanner from './src/components/SoundRadarBanner';
 import DeskDoubleTapWave from './src/components/DeskDoubleTapWave';
 import PrivacyShutterOverlay from './src/components/PrivacyShutterOverlay';
 import EclipseFloatingOrb from './src/components/EclipseFloatingOrb';
+import PrivacyControlCard from './src/components/PrivacyControlCard';
 
-export default function App() {
+function SadAppShell() {
+  const { isAccessEnabled, accessChangeSeq } = usePrivacy();
   const [users, setUsers] = useState([]);
   const [securityLogs, setSecurityLogs] = useState([]);
   const [activeUser, setActiveUser] = useState(null);
@@ -89,15 +92,6 @@ export default function App() {
       if (!mounted) return;
       setUsers(loadedUsers);
       setSecurityLogs(loadedLogs);
-
-      try {
-        if (!cameraPermission?.granted) {
-          await requestCameraPermission();
-        }
-      } catch (_e) {}
-      try {
-        await requestRecordingPermissionsAsync();
-      } catch (_e) {}
     })();
     return () => {
       mounted = false;
@@ -105,6 +99,26 @@ export default function App() {
       if (ackTimerRef.current) clearTimeout(ackTimerRef.current);
     };
   }, []);
+
+  // Request camera & microphone permissions ONLY when Master Privacy Switch is toggled ON
+  useEffect(() => {
+    if (!isAccessEnabled) {
+      setEclipseAlert(null);
+      return;
+    }
+    if (accessChangeSeq > 0) {
+      (async () => {
+        try {
+          if (!cameraPermission?.granted) {
+            await requestCameraPermission();
+          }
+        } catch (_e) {}
+        try {
+          await requestRecordingPermissionsAsync();
+        } catch (_e) {}
+      })();
+    }
+  }, [isAccessEnabled, accessChangeSeq, cameraPermission?.granted, requestCameraPermission]);
 
   const requestBothPermissions = useCallback(async () => {
     try {
@@ -160,6 +174,8 @@ export default function App() {
   }, []);
 
   const bridge = usePcBridge({
+    isAccessEnabled,
+    accessChangeSeq,
     onConnected: handleBridgeConnected,
     onUsersList: handleUsersListFromPc,
     onSensitivityUpdate: (val) => setSensitivity(val),
@@ -170,6 +186,8 @@ export default function App() {
   const commsBridge = useRealCommsBridge({
     isConnected: bridge.isConnected,
     sendAction: bridge.sendAction,
+    isAccessEnabled,
+    accessChangeSeq,
   });
 
   const handleLogBreach = useCallback(
@@ -188,12 +206,13 @@ export default function App() {
 
   const privacy = usePrivacyPresence({
     activeMode,
-    isAuthenticated: Boolean(activeUser),
+    isAuthenticated: Boolean(activeUser) && isAccessEnabled,
     onLogBreach: handleLogBreach,
   });
 
   const handleKnockDetected = useCallback(
     (source) => {
+      if (!isAccessEnabled) return;
       setEclipseAlert({
         id: `knock_${Date.now()}`,
         kind: 'KNOCK',
@@ -211,11 +230,12 @@ export default function App() {
         detail: `Knock! Knock! (${source})`,
       });
     },
-    [bridge.sendAction, activeUser, logSecurityEvent]
+    [isAccessEnabled, bridge.sendAction, activeUser, logSecurityEvent]
   );
 
   const soundRadar = useSoundRadar({
     onKnockDetected: handleKnockDetected,
+    isAccessEnabled,
   });
 
   // Sync real incoming Calls & Notifications from useRealCommsBridge -> Eclipse Orb flare
@@ -255,10 +275,11 @@ export default function App() {
     if (ackTimerRef.current) clearTimeout(ackTimerRef.current);
     ackTimerRef.current = setTimeout(() => {
       setAckAlertCard(null);
-    }, 3400);
+    }, 6500);
   }, [eclipseAlert, commsBridge]);
 
   const handleDeskDoubleTap = useCallback(() => {
+    if (!isAccessEnabled) return;
     if (activeUserRef.current?.permissions?.deskMute === false) return;
     bridge.sendAction({ action: 'TABLE_DOUBLE_TAP' });
     logSecurityEvent({
@@ -266,10 +287,10 @@ export default function App() {
       userName: activeUser?.name || 'OPERATOR',
       detail: 'Stealth desk double-tap -> PC mute toggled',
     });
-  }, [bridge.sendAction, activeUser, logSecurityEvent]);
+  }, [isAccessEnabled, bridge.sendAction, activeUser, logSecurityEvent]);
 
   const deskTap = useDeskDoubleTap({
-    enabled: Boolean(activeUser),
+    enabled: Boolean(activeUser) && isAccessEnabled,
     onDoubleTap: handleDeskDoubleTap,
   });
 
@@ -514,6 +535,8 @@ export default function App() {
             ref={blurTargetRef}
             style={[styles.hudStage, { paddingTop: topInset }]}
           >
+            <PrivacyControlCard />
+
             <TopBridgeBar
               activeUser={activeUser}
               eyewearTag={eyewearTag}
@@ -541,6 +564,7 @@ export default function App() {
               statusBadgeText={visorStatusBadge}
               onVisorMessage={handleVisorMessage}
               onSendAction={bridge.sendAction}
+              customHeightStyle={styles.hudVisor}
             >
               <DeskDoubleTapWave triggerId={deskTap.waveTriggerId} />
             </SpatialVisor>
@@ -610,7 +634,7 @@ export default function App() {
         source={soundRadar.lastTriggerSource}
       />
 
-      {/* Acknowledged Alert Toast from Eclipse Radial ALERT Sector */}
+      {/* Acknowledged Alert Toast + Quick Privacy Control from Eclipse Radial ALERT Sector */}
       {ackAlertCard && (
         <View style={[styles.ackCard, { top: topInset + 10 }]}>
           <View style={styles.ackHead}>
@@ -622,15 +646,18 @@ export default function App() {
           <Text numberOfLines={2} style={styles.ackBody}>
             {ackAlertCard.body}
           </Text>
-          {commsBridge.hasNativeCommsModule && !commsBridge.notificationAccessEnabled && (
-            <TouchableOpacity
-              onPress={commsBridge.openNotificationAccessSettings}
-              style={styles.grantNotiBtn}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.grantNotiBtnText}>[GRANT NOTI ACCESS]</Text>
-            </TouchableOpacity>
-          )}
+          {commsBridge.hasNativeCommsModule &&
+            isAccessEnabled &&
+            !commsBridge.notificationAccessEnabled && (
+              <TouchableOpacity
+                onPress={commsBridge.openNotificationAccessSettings}
+                style={styles.grantNotiBtn}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.grantNotiBtnText}>[GRANT NOTI ACCESS]</Text>
+              </TouchableOpacity>
+            )}
+          <PrivacyControlCard compact style={{ marginTop: 6 }} />
         </View>
       )}
 
@@ -639,12 +666,21 @@ export default function App() {
         <EclipseFloatingOrb
           hasAlert={Boolean(eclipseAlert)}
           alertId={eclipseAlert?.id || null}
+          privacyLocked={!isAccessEnabled}
           onSelectMouse={handleOrbSelectMouse}
           onSelectProfile={handleOrbSelectProfile}
           onSelectAlert={handleOrbSelectAlert}
         />
       </View>
     </View>
+  );
+}
+
+export default function App() {
+  return (
+    <PrivacyProvider>
+      <SadAppShell />
+    </PrivacyProvider>
   );
 }
 
@@ -663,6 +699,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
     justifyContent: 'space-between',
     paddingBottom: 36,
+  },
+  hudVisor: {
+    height: '37%',
   },
   ackCard: {
     position: 'absolute',

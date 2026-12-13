@@ -13,6 +13,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { COLORS } from '../constants/theme';
 import { TacticalBlock } from './TacticalBlock';
+import PrivacyControlCard from './PrivacyControlCard';
 
 function formatLogTime(iso) {
   try {
@@ -84,6 +85,8 @@ export default function AdminDashboardModal({
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
+          <PrivacyControlCard compact style={{ marginBottom: 8 }} />
+
           <Text style={styles.sectionHeader}>[01 // SYSTEM OVERVIEW KPI]</Text>
           <View style={styles.kpiRow}>
             <TacticalBlock style={styles.kpiCard} padding={12}>

@@ -69,6 +69,7 @@ function resolveSectorFromAngle(deg, side) {
 export default function EclipseFloatingOrb({
   hasAlert = false,
   alertId = null,
+  privacyLocked = false,
   onSelectMouse,
   onSelectProfile,
   onSelectAlert,
@@ -473,16 +474,32 @@ export default function EclipseFloatingOrb({
               style={[
                 styles.daemonBadge,
                 snappedSide === 'right' ? { right: 54 } : { left: 54 },
-                { borderColor: hasAlert ? '#FF6D00' : COLORS.border },
+                {
+                  borderColor: hasAlert
+                    ? '#FF6D00'
+                    : privacyLocked
+                    ? COLORS.alert
+                    : COLORS.border,
+                },
               ]}
             >
               <Text
                 style={[
                   styles.daemonBadgeText,
-                  { color: hasAlert ? '#FF6D00' : '#FFFFFF' },
+                  {
+                    color: hasAlert
+                      ? '#FF6D00'
+                      : privacyLocked
+                      ? COLORS.alert
+                      : '#FFFFFF',
+                  },
                 ]}
               >
-                {hasAlert ? 'DAEMON // ALERT' : 'DAEMON // STANDBY'}
+                {hasAlert
+                  ? 'DAEMON // ALERT'
+                  : privacyLocked
+                  ? 'DAEMON // LOCKED'
+                  : 'DAEMON // STANDBY'}
               </Text>
             </View>
 
