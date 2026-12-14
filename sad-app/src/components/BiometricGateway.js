@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { CameraView } from 'expo-camera';
+import { WebView } from 'react-native-webview';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -26,16 +27,13 @@ import {
   matchDirectionalFace,
   matchDirectionalHand,
 } from '../utils/biometricMath';
-import {
-  PALM_EMA_ALPHA,
-  articulateHand21,
-} from '../utils/handSkeletonKinematics';
+import { PALM_EMA_ALPHA, articulateHand21 } from '../utils/handSkeletonKinematics';
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
+import { VISOR_HTML } from '../utils/visorHtml';
 
-const AUTO_SCAN_INTERVAL_MS = 750;
-const HAND_TRACK_INTERVAL_MS = 280;
 const FACE_MIN_CONFIDENCE = 0.65;
 const HAND_MIN_CONFIDENCE = 0.64;
+const NATIVE_FALLBACK_INTERVAL_MS = 900;
 
 const LOGIN_STAGES = ['FACE_RIGHT', 'FACE_LEFT', 'HAND_RIGHT', 'HAND_LEFT'];
 
@@ -106,10 +104,11 @@ const ENROLL_STEPS = [
 ];
 
 /**
- * 4-Step Dual-Ray Biometric Gateway ("S.A.D. // BIOMETRIC GATEWAY"):
- * - Enrollment: Sequential FACE_RIGHT -> FACE_LEFT -> HAND_RIGHT -> HAND_LEFT captures.
- * - Login: 100% hands-free 800ms auto-advance through all 4 poses -> auto onAuthenticated(operator).
- * - Strict Presence Gate: Hides all ray-tracing/skeleton overlays completely on empty walls.
+ * 60 FPS GPU MediaPipe Biometric Gateway ("S.A.D. // BIOMETRIC GATEWAY"):
+ * - Runs @mediapipe/tasks-vision (FaceLandmarker + HandLandmarker, runningMode: 'VIDEO') inside WebView
+ *   so zero high-frequency takePictureAsync() camera shutter loop chokes the JS thread.
+ * - Falls back cleanly to CameraView only if WebView camera fails.
+ * - 100% hands-free 4-step auto-advance login -> automatic onAuthenticated(operator).
  */
 function BiometricGateway({
   users,
@@ -129,14 +128,20 @@ function BiometricGateway({
   const [tab, setTab] = useState(defaultTab);
   const [facing, setFacing] = useState('front');
   const [isCameraReady, setIsCameraReady] = useState(false);
+  const [mediapipeArmed, setMediapipeArmed] = useState(false);
+  const [useNativeFallback, setUseNativeFallback] = useState(false);
   const [captureError, setCaptureError] = useState(null);
   const [visorRect, setVisorRect] = useState({ w: 320, h: 220 });
 
+  const webViewRef = useRef(null);
   const cameraRef = useRef(null);
+  const pendingSnapResolversRef = useRef({});
+  const snapCounterRef = useRef(0);
   const isCapturingRef = useRef(false);
-  const verifyTimerRef = useRef(null);
+  const lastVerifyAttemptRef = useRef(0);
   const stageCooldownUntilRef = useRef(0);
   const lockTimerRef = useRef(null);
+  const fallbackTimerRef = useRef(null);
   const prevScanSigRef = useRef(null);
   const handCentroidEmaRef = useRef({ x: 0.5, y: 0.56, vx: 0, vy: 0 });
   const mountedRef = useRef(true);
@@ -150,12 +155,14 @@ function BiometricGateway({
   const [loginStage, setLoginStage] = useState('FACE_RIGHT');
   const [verifiedStages, setVerifiedStages] = useState([]);
   const [stageLockFlash, setStageLockFlash] = useState(false);
-  const [loginFeedback, setLoginFeedback] = useState('TURN FACE RIGHT (AUTO 750ms)');
+  const [loginFeedback, setLoginFeedback] = useState('TURN FACE RIGHT (MEDIAPIPE LIVE)');
   const [matchConfidence, setMatchConfidence] = useState(0);
   const [accessDeniedAlert, setAccessDeniedAlert] = useState(false);
   const [faceOverlayVisible, setFaceOverlayVisible] = useState(false);
+  const [liveFaceBox, setLiveFaceBox] = useState(null);
   const [handOverlayVisible, setHandOverlayVisible] = useState(false);
   const [stageHandLandmarks, setStageHandLandmarks] = useState(null);
+  const [stagePinchActive, setStagePinchActive] = useState(false);
 
   // 4-Step CREATE ACCOUNT Wizard state
   const [enrollStep, setEnrollStep] = useState(1);
@@ -175,8 +182,8 @@ function BiometricGateway({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (verifyTimerRef.current) clearInterval(verifyTimerRef.current);
       if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
+      if (fallbackTimerRef.current) clearInterval(fallbackTimerRef.current);
     };
   }, []);
 
@@ -194,22 +201,44 @@ function BiometricGateway({
 
   useEffect(() => {
     if (initialTab && (users.length > 0 || initialTab === 'CREATE')) {
-      setTab((prev) => {
-        if (prev !== initialTab) {
-          setIsCameraReady(false);
-        }
-        return initialTab;
-      });
+      setTab(initialTab);
     }
   }, [initialTab, users.length]);
 
   useEffect(() => {
     if (!isAccessEnabled || !hasPermission) {
       setIsCameraReady(false);
+      setMediapipeArmed(false);
+      setUseNativeFallback(false);
       setFaceOverlayVisible(false);
       setHandOverlayVisible(false);
+      setStageHandLandmarks(null);
+      return;
     }
-  }, [isAccessEnabled, hasPermission]);
+    if (isCameraReady || useNativeFallback) return;
+    const safety = setTimeout(() => {
+      if (mountedRef.current && !isCameraReady) {
+        setUseNativeFallback(true);
+      }
+    }, 5500);
+    return () => clearTimeout(safety);
+  }, [isAccessEnabled, hasPermission, isCameraReady, useNativeFallback]);
+
+  // Push config into WebView whenever facing changes
+  useEffect(() => {
+    if (!webViewRef.current || useNativeFallback || !isCameraReady) return;
+    const payload = JSON.stringify({
+      mode: 'GUARD',
+      fps: 30,
+      facing,
+      authActive: true,
+      authHighlightIndex: true,
+      voiceEnabled: false,
+    });
+    webViewRef.current.injectJavaScript(
+      `window.setSadVisorConfig && window.setSadVisorConfig(${payload}); true;`
+    );
+  }, [facing, isCameraReady, useNativeFallback]);
 
   const handleEnableCameraAccess = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -227,15 +256,18 @@ function BiometricGateway({
     }
     prevScanSigRef.current = null;
     handCentroidEmaRef.current = { x: 0.5, y: 0.56, vx: 0, vy: 0 };
+    lastVerifyAttemptRef.current = 0;
     setLoginStage('FACE_RIGHT');
     setVerifiedStages([]);
     setStageLockFlash(false);
     setMatchConfidence(0);
     setAccessDeniedAlert(false);
     setFaceOverlayVisible(false);
+    setLiveFaceBox(null);
     setHandOverlayVisible(false);
     setStageHandLandmarks(null);
-    setLoginFeedback('TURN FACE RIGHT (AUTO 750ms)');
+    setStagePinchActive(false);
+    setLoginFeedback('TURN FACE RIGHT (MEDIAPIPE LIVE)');
     stageCooldownUntilRef.current = 0;
   }, []);
 
@@ -243,7 +275,6 @@ function BiometricGateway({
     (nextTab) => {
       Haptics.selectionAsync().catch(() => {});
       setCaptureError(null);
-      setIsCameraReady(false);
       setTab(nextTab);
       resetLoginFlow();
       if (nextTab === 'CREATE') {
@@ -256,24 +287,78 @@ function BiometricGateway({
   const handleToggleFacing = useCallback(() => {
     Haptics.selectionAsync().catch(() => {});
     setCaptureError(null);
-    setIsCameraReady(false);
+    if (useNativeFallback) {
+      setIsCameraReady(false);
+    }
     setFacing((prev) => (prev === 'front' ? 'back' : 'front'));
-  }, []);
+  }, [useNativeFallback]);
 
   const selectedProfile = users.find((u) => u.id === selectedUserId) || users[0] || null;
 
-  const persistPhotoSafe = useCallback(async (rawUri) => {
-    let savedUri = rawUri;
-    if (FileSystem.documentDirectory) {
+  /**
+   * Captures a single instant JPEG frame from WebView <video> canvas (zero shutter click),
+   * or falls back to CameraView.takePictureAsync ONLY if running in native fallback mode.
+   */
+  const captureFrameBase64 = useCallback(async () => {
+    if (!useNativeFallback && webViewRef.current) {
+      const dataUrl = await new Promise((resolve) => {
+        const reqId = `bio_${Date.now()}_${++snapCounterRef.current}`;
+        const timer = setTimeout(() => {
+          if (pendingSnapResolversRef.current[reqId]) {
+            delete pendingSnapResolversRef.current[reqId];
+            resolve('');
+          }
+        }, 1200);
+        pendingSnapResolversRef.current[reqId] = (url) => {
+          clearTimeout(timer);
+          resolve(url || '');
+        };
+        webViewRef.current.injectJavaScript(
+          `window.captureSadSnapshot && window.captureSadSnapshot(${JSON.stringify(reqId)}, false); true;`
+        );
+      });
+      if (!dataUrl || !dataUrl.includes('base64,')) {
+        throw new Error('Video stream snapshot returned empty frame.');
+      }
+      const b64 = dataUrl.split('base64,')[1];
+      return { base64: b64, dataUrl, uri: '', width: 240, height: 180 };
+    }
+
+    if (cameraRef.current) {
+      const pic = await cameraRef.current.takePictureAsync({
+        quality: 0.35,
+        base64: true,
+      });
+      if (!pic?.base64) {
+        throw new Error('Camera capture returned empty base64 data.');
+      }
+      return {
+        base64: pic.base64,
+        dataUrl: `data:image/jpeg;base64,${pic.base64}`,
+        uri: pic.uri || '',
+        width: pic.width || 640,
+        height: pic.height || 480,
+      };
+    }
+
+    throw new Error('Camera optics are not initialized.');
+  }, [useNativeFallback]);
+
+  const persistCaptureFile = useCallback(async (frame) => {
+    if (FileSystem.documentDirectory && frame.base64) {
       try {
         const destUri = `${FileSystem.documentDirectory}sad_${Date.now()}.jpg`;
-        await FileSystem.copyAsync({ from: rawUri, to: destUri });
-        savedUri = destUri;
-      } catch (_copyErr) {
-        savedUri = rawUri;
-      }
+        if (frame.uri) {
+          await FileSystem.copyAsync({ from: frame.uri, to: destUri });
+        } else {
+          await FileSystem.writeAsStringAsync(destUri, frame.base64, {
+            encoding: FileSystem.EncodingType.Base64,
+          });
+        }
+        return destUri;
+      } catch (_e) {}
     }
-    return savedUri;
+    return frame.uri || frame.dataUrl;
   }, []);
 
   const handleCaptureEnrollment = useCallback(
@@ -284,7 +369,7 @@ function BiometricGateway({
         return;
       }
       if (!isCameraReady || isCapturingRef.current) return;
-      if (!cameraRef.current || !isAccessEnabled || !hasPermission) {
+      if (!isAccessEnabled || !hasPermission) {
         setCaptureError('Camera is not active or PHONE ACCESS is OFF.');
         return;
       }
@@ -295,25 +380,18 @@ function BiometricGateway({
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
       try {
-        const photo = await cameraRef.current.takePictureAsync({
-          quality: 0.4,
-          base64: true,
-        });
-        if (!photo?.uri || !photo?.base64) {
-          throw new Error('Camera capture returned empty base64 data.');
-        }
-
+        const frame = await captureFrameBase64();
         const fp = extractMultiZoneFingerprint(
-          photo.base64,
-          photo.width || 0,
-          photo.height || 0,
+          frame.base64,
+          frame.width,
+          frame.height,
           tag || 'CAP'
         );
         if (!fp) {
           throw new Error('Could not compute multi-zone biometric signature.');
         }
 
-        const savedUri = await persistPhotoSafe(photo.uri);
+        const savedUri = await persistCaptureFile(frame);
         if (!mountedRef.current) return;
 
         setCaptureError(null);
@@ -342,7 +420,7 @@ function BiometricGateway({
         if (mountedRef.current) setIsCapturing(false);
       }
     },
-    [isCameraReady, isAccessEnabled, hasPermission, nameInput, persistPhotoSafe]
+    [isCameraReady, isAccessEnabled, hasPermission, nameInput, captureFrameBase64, persistCaptureFile]
   );
 
   const handleSaveOperatorAccount = useCallback(async () => {
@@ -388,7 +466,6 @@ function BiometricGateway({
         avatarIcon: defaultPreset.icon,
         avatarLabel: defaultPreset.label,
         avatarPhoto: faceRightUri,
-        // 4-step primary fields
         faceRightHash,
         faceLeftHash,
         handRightHash,
@@ -401,7 +478,6 @@ function BiometricGateway({
         faceLeftPhoto: faceLeftUri,
         handRightPhoto: handRightUri,
         handLeftPhoto: handLeftUri,
-        // Backward compatibility aliases for Admin / PC Sync
         faceWithoutGlasses: faceRightSig,
         faceWithGlasses: faceLeftSig,
         leftIndexSignature: handLeftSig,
@@ -488,16 +564,14 @@ function BiometricGateway({
     onCreateAccount,
   ]);
 
-  // 100% Hands-Free 800ms 4-Step Auto-Advance Login Verification
-  const verifyLoginStage = useCallback(
-    async (isManual = false) => {
+  const verifySingleSnapshotForStage = useCallback(
+    async (isManual = false, mpHints = null) => {
       if (
         tab !== 'LOGIN' ||
         !selectedProfile ||
         !isAccessEnabled ||
         !hasPermission ||
-        !isCameraReady ||
-        !cameraRef.current
+        !isCameraReady
       ) {
         return;
       }
@@ -505,6 +579,7 @@ function BiometricGateway({
       if (!isManual && Date.now() < stageCooldownUntilRef.current) return;
 
       isCapturingRef.current = true;
+      lastVerifyAttemptRef.current = Date.now();
       if (isManual) {
         setIsCapturing(true);
         setCaptureError(null);
@@ -516,20 +591,13 @@ function BiometricGateway({
       let tempUri = '';
 
       try {
-        const isHandStep = stage === 'HAND_RIGHT' || stage === 'HAND_LEFT';
-        const photo = await cameraRef.current.takePictureAsync({
-          quality: isHandStep ? 0.3 : 0.4,
-          base64: true,
-        });
-        if (!photo?.base64) {
-          throw new Error('Camera returned empty biometric scan frame.');
-        }
-        tempUri = photo.uri || '';
+        const frame = await captureFrameBase64();
+        tempUri = frame.uri || '';
 
         const fp = extractMultiZoneFingerprint(
-          photo.base64,
-          photo.width || 0,
-          photo.height || 0,
+          frame.base64,
+          frame.width,
+          frame.height,
           stage.startsWith('FACE') ? 'LF' : 'HAND'
         );
         if (!mountedRef.current || !fp) return;
@@ -549,10 +617,8 @@ function BiometricGateway({
           const res = matchDirectionalFace(fp, targetSig, meta.threshold);
           const pct = Math.round((res.confidence || 0) * 100);
           setMatchConfidence(res.confidence || 0);
-          setHandOverlayVisible(false);
 
-          // Strict Presence Gate: completely hide face mesh/brackets on empty walls
-          if (res.isWallOrEmpty) {
+          if (res.isWallOrEmpty && (!mpHints || mpHints.faceCount === 0)) {
             setFaceOverlayVisible(false);
             setAccessDeniedAlert(true);
             setLoginFeedback(`ACCESS DENIED — BIOMETRIC MISMATCH (${pct}%)`);
@@ -580,7 +646,7 @@ function BiometricGateway({
               if (nextStage === 'HAND_RIGHT') {
                 setFaceOverlayVisible(false);
               }
-            }, 380);
+            }, 360);
           } else if (pct < 55) {
             setStageLockFlash(false);
             setAccessDeniedAlert(true);
@@ -612,8 +678,9 @@ function BiometricGateway({
           setMatchConfidence(res.confidence || 0);
           setFaceOverlayVisible(false);
 
-          // Strict Presence Gate: hide hand skeleton completely on empty wall OR face-only frame
-          if (res.isWallOrEmpty) {
+          const hasLiveMediaPipeHand = Boolean(mpHints && mpHints.handDetected);
+
+          if (res.isWallOrEmpty && !hasLiveMediaPipeHand) {
             setHandOverlayVisible(false);
             setStageHandLandmarks(null);
             setAccessDeniedAlert(true);
@@ -621,7 +688,7 @@ function BiometricGateway({
             return;
           }
 
-          if (res.faceOnlyBlocked) {
+          if (res.faceOnlyBlocked && !hasLiveMediaPipeHand) {
             setHandOverlayVisible(false);
             setStageHandLandmarks(null);
             setAccessDeniedAlert(true);
@@ -635,27 +702,30 @@ function BiometricGateway({
             return;
           }
 
-          const handAlive = Boolean(res.handPresent || res.matched);
-          setHandOverlayVisible(handAlive);
-          if (handAlive) {
-            const rawC = res.trackedCentroid || { x: 0.5, y: 0.56 };
-            const prevEma = handCentroidEmaRef.current;
-            const nx = prevEma.x * (1 - PALM_EMA_ALPHA) + rawC.x * PALM_EMA_ALPHA;
-            const ny = prevEma.y * (1 - PALM_EMA_ALPHA) + rawC.y * PALM_EMA_ALPHA;
-            const vx = nx - prevEma.x;
-            const vy = ny - prevEma.y;
-            handCentroidEmaRef.current = { x: nx, y: ny, vx, vy };
-            setStageHandLandmarks(
-              articulateHand21({
-                palmX: nx,
-                palmY: ny,
-                vx,
-                vy,
-                side: stage === 'HAND_RIGHT' ? 'Right' : 'Left',
-              })
-            );
-          } else {
-            setStageHandLandmarks(null);
+          // In native fallback mode without live MediaPipe landmarks, animate centroid skeleton
+          if (useNativeFallback) {
+            const handAlive = Boolean(res.handPresent || res.matched);
+            setHandOverlayVisible(handAlive);
+            if (handAlive) {
+              const rawC = res.trackedCentroid || { x: 0.5, y: 0.56 };
+              const prevEma = handCentroidEmaRef.current;
+              const nx = prevEma.x * (1 - PALM_EMA_ALPHA) + rawC.x * PALM_EMA_ALPHA;
+              const ny = prevEma.y * (1 - PALM_EMA_ALPHA) + rawC.y * PALM_EMA_ALPHA;
+              const vx = nx - prevEma.x;
+              const vy = ny - prevEma.y;
+              handCentroidEmaRef.current = { x: nx, y: ny, vx, vy };
+              setStageHandLandmarks(
+                articulateHand21({
+                  palmX: nx,
+                  palmY: ny,
+                  vx,
+                  vy,
+                  side: stage === 'HAND_RIGHT' ? 'Right' : 'Left',
+                })
+              );
+            } else {
+              setStageHandLandmarks(null);
+            }
           }
 
           if (res.matched) {
@@ -676,7 +746,6 @@ function BiometricGateway({
                 setLoginStage('HAND_LEFT');
               }, 320);
             } else {
-              // Stage 4/4 Verified -> Auto-Unlock into Main HUD
               setLoginFeedback(`4/4 VERIFIED (${pct}%) -> UNLOCKING HUD`);
               onLogSecurityEvent({
                 type: 'LOGIN_4STEP_VERIFIED',
@@ -688,7 +757,7 @@ function BiometricGateway({
                 unlockCb(selectedProfile, '4STEP_VERIFIED');
               }
             }
-          } else if (pct < 55) {
+          } else if (pct < 55 && !hasLiveMediaPipeHand) {
             setAccessDeniedAlert(true);
             setLoginFeedback(`ACCESS DENIED — BIOMETRIC MISMATCH (${pct}%)`);
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
@@ -724,20 +793,111 @@ function BiometricGateway({
       hasPermission,
       isCameraReady,
       loginStage,
+      useNativeFallback,
+      captureFrameBase64,
       onLogSecurityEvent,
       onLoginSuccess,
       onAuthenticated,
     ]
   );
 
-  // Hands-Free auto-advance loop: 750ms on Face Steps 1-2, 280ms live hand tracker on Steps 3-4
+  // Incoming 30-60 FPS WebView GPU MediaPipe handler (ZERO shutter loop)
+  const handleWebViewMessage = useCallback(
+    (event) => {
+      try {
+        const msg = JSON.parse(event.nativeEvent.data);
+        if (!msg || !msg.type) return;
+
+        if (msg.type === 'CAMERA_READY') {
+          setIsCameraReady(true);
+          setUseNativeFallback(false);
+          return;
+        }
+        if (msg.type === 'MEDIAPIPE_READY') {
+          setMediapipeArmed(true);
+          return;
+        }
+        if (msg.type === 'CAMERA_ERROR') {
+          setUseNativeFallback(true);
+          return;
+        }
+        if (msg.type === 'SNAPSHOT_CAPTURED' && msg.reqId) {
+          const resolver = pendingSnapResolversRef.current[msg.reqId];
+          if (resolver) {
+            delete pendingSnapResolversRef.current[msg.reqId];
+            resolver(msg.dataUrl || '');
+          }
+          return;
+        }
+        if (msg.type === 'BIOMETRIC_FRAME') {
+          const faceCount = msg.faceCount ?? 0;
+          const handLive = Boolean(msg.handDetected && Array.isArray(msg.landmarks) && msg.landmarks.length === 21);
+
+          if (tab === 'CREATE') {
+            if (enrollStep <= 2) {
+              setFaceOverlayVisible(faceCount > 0);
+              setLiveFaceBox(faceCount > 0 ? msg.faceBox || null : null);
+              setHandOverlayVisible(false);
+              setStageHandLandmarks(null);
+            } else {
+              setFaceOverlayVisible(false);
+              setHandOverlayVisible(handLive);
+              setStageHandLandmarks(handLive ? msg.landmarks : null);
+              setStagePinchActive(Boolean(msg.pinchActive));
+            }
+            return;
+          }
+
+          if (tab === 'LOGIN' && selectedProfile) {
+            const isFaceStep = loginStage === 'FACE_RIGHT' || loginStage === 'FACE_LEFT';
+            const now = Date.now();
+
+            if (isFaceStep) {
+              setHandOverlayVisible(false);
+              setStageHandLandmarks(null);
+              if (faceCount > 0) {
+                setFaceOverlayVisible(true);
+                setLiveFaceBox(msg.faceBox || null);
+                if (!isCapturingRef.current && now - lastVerifyAttemptRef.current >= 820) {
+                  verifySingleSnapshotForStage(false, msg);
+                }
+              } else {
+                setFaceOverlayVisible(false);
+                setLiveFaceBox(null);
+              }
+            } else {
+              // Stages 3 & 4: real 21-pt MediaPipe HandLandmarker streamed at 30-60 FPS
+              setFaceOverlayVisible(false);
+              setHandOverlayVisible(handLive);
+              setStageHandLandmarks(handLive ? msg.landmarks : null);
+              setStagePinchActive(Boolean(msg.pinchActive));
+
+              if (handLive) {
+                if (!isCapturingRef.current && now - lastVerifyAttemptRef.current >= 580) {
+                  verifySingleSnapshotForStage(false, msg);
+                }
+              } else if (faceCount > 0 && now - lastVerifyAttemptRef.current >= 900) {
+                lastVerifyAttemptRef.current = now;
+                setAccessDeniedAlert(true);
+                setLoginFeedback(`${STAGE_META[loginStage].prompt} — FACE ALONE BLOCKED`);
+              }
+            }
+          }
+        }
+      } catch (_err) {}
+    },
+    [tab, enrollStep, selectedProfile, loginStage, verifySingleSnapshotForStage]
+  );
+
+  // Native Fallback scan timer ONLY runs if WebView camera fell back to <CameraView />
   useEffect(() => {
-    if (verifyTimerRef.current) {
-      clearInterval(verifyTimerRef.current);
-      verifyTimerRef.current = null;
+    if (fallbackTimerRef.current) {
+      clearInterval(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
     }
 
     if (
+      !useNativeFallback ||
       tab !== 'LOGIN' ||
       !selectedProfile ||
       !isAccessEnabled ||
@@ -747,24 +907,27 @@ function BiometricGateway({
       return;
     }
 
-    const scanMs =
-      loginStage === 'HAND_RIGHT' || loginStage === 'HAND_LEFT'
-        ? HAND_TRACK_INTERVAL_MS
-        : AUTO_SCAN_INTERVAL_MS;
-
-    verifyTimerRef.current = setInterval(() => {
+    fallbackTimerRef.current = setInterval(() => {
       if (!isCapturingRef.current) {
-        verifyLoginStage(false);
+        verifySingleSnapshotForStage(false, null);
       }
-    }, scanMs);
+    }, NATIVE_FALLBACK_INTERVAL_MS);
 
     return () => {
-      if (verifyTimerRef.current) {
-        clearInterval(verifyTimerRef.current);
-        verifyTimerRef.current = null;
+      if (fallbackTimerRef.current) {
+        clearInterval(fallbackTimerRef.current);
+        fallbackTimerRef.current = null;
       }
     };
-  }, [tab, selectedProfile, isAccessEnabled, hasPermission, isCameraReady, loginStage, verifyLoginStage]);
+  }, [
+    useNativeFallback,
+    tab,
+    selectedProfile,
+    isAccessEnabled,
+    hasPermission,
+    isCameraReady,
+    verifySingleSnapshotForStage,
+  ]);
 
   const activeStageMeta = STAGE_META[loginStage];
   const isFaceLoginStage = loginStage === 'FACE_RIGHT' || loginStage === 'FACE_LEFT';
@@ -790,7 +953,7 @@ function BiometricGateway({
     : !hasPermission
     ? 'CAMERA ACCESS REQUIRED'
     : !isCameraReady
-    ? 'INITIALIZING CAMERA...'
+    ? 'INITIALIZING MEDIAPIPE...'
     : accessDeniedAlert
     ? 'ACCESS DENIED // MISMATCH'
     : tab === 'LOGIN'
@@ -847,7 +1010,7 @@ function BiometricGateway({
         </TouchableOpacity>
       </View>
 
-      {/* Native CameraView Visor */}
+      {/* GPU MediaPipe WebView Visor (with automatic CameraView fallback) */}
       <View style={styles.visorWrap}>
         <View style={styles.visorShadow} pointerEvents="none" />
         <View
@@ -895,19 +1058,50 @@ function BiometricGateway({
                 <Text style={styles.enableCamText}>[ENABLE CAMERA ACCESS]</Text>
               </TouchableOpacity>
             </View>
-          ) : (
+          ) : useNativeFallback ? (
             <CameraView
-              key={`${tab}-${facing}`}
+              key={`${tab}-${facing}-native`}
               ref={cameraRef}
               facing={facing}
               animateShutter={false}
               onCameraReady={() => setIsCameraReady(true)}
               style={StyleSheet.absoluteFill}
             />
+          ) : (
+            <WebView
+              ref={webViewRef}
+              source={{ html: VISOR_HTML, baseUrl: 'https://localhost' }}
+              originWhitelist={['*']}
+              mediaPlaybackRequiresUserAction={false}
+              allowsInlineMediaPlayback={true}
+              javaScriptEnabled={true}
+              domStorageEnabled={true}
+              mixedContentMode="always"
+              scrollEnabled={false}
+              bounces={false}
+              overScrollMode="never"
+              onLoadEnd={() => {
+                if (webViewRef.current) {
+                  const payload = JSON.stringify({
+                    mode: 'GUARD',
+                    fps: 30,
+                    facing,
+                    authActive: true,
+                    authHighlightIndex: true,
+                    voiceEnabled: false,
+                  });
+                  webViewRef.current.injectJavaScript(
+                    `window.setSadVisorConfig && window.setSadVisorConfig(${payload}); true;`
+                  );
+                }
+              }}
+              onMessage={handleWebViewMessage}
+              style={StyleSheet.absoluteFill}
+            />
           )}
 
-          {/* Multi-Node Face Ray-Tracing Overlay ONLY inside BiometricGateway (CREATE Steps 1-2 & LOGIN Steps 1-2) */}
-          {((tab === 'CREATE' && enrollStep <= 2) ||
+          {/* Multi-Node Face Ray-Tracing Overlay ONLY inside BiometricGateway (CREATE & LOGIN Steps 1-2) */}
+          {((tab === 'CREATE' && enrollStep <= 2 && (faceOverlayVisible || !mediapipeArmed)) ||
             (tab === 'LOGIN' && isFaceLoginStage && faceOverlayVisible)) &&
             isAccessEnabled &&
             hasPermission &&
@@ -916,6 +1110,7 @@ function BiometricGateway({
                 width={visorRect.w}
                 height={visorRect.h}
                 visible={true}
+                faceBox={liveFaceBox}
                 direction={
                   tab === 'CREATE'
                     ? enrollStep === 1
@@ -930,9 +1125,9 @@ function BiometricGateway({
               />
             )}
 
-          {/* Stages 3 & 4 Live 21-Point Tactical Hand Skeleton (strict hand presence gate) */}
+          {/* Stages 3 & 4 Live 21-Point MediaPipe Hand Skeleton (strict hand presence gate) */}
           {((tab === 'LOGIN' && !isFaceLoginStage && handOverlayVisible) ||
-            (tab === 'CREATE' && enrollStep >= 3 && Boolean(activeStepUri))) &&
+            (tab === 'CREATE' && enrollStep >= 3 && (handOverlayVisible || Boolean(activeStepUri)))) &&
             isAccessEnabled &&
             hasPermission &&
             isCameraReady && (
@@ -940,7 +1135,8 @@ function BiometricGateway({
                 width={visorRect.w}
                 height={visorRect.h}
                 handDetected={true}
-                landmarks={tab === 'LOGIN' ? stageHandLandmarks : null}
+                landmarks={stageHandLandmarks}
+                pinchActive={stagePinchActive}
                 alertMode={tab === 'LOGIN' && accessDeniedAlert}
               />
             )}
@@ -1007,8 +1203,8 @@ function BiometricGateway({
                 ]}
               >
                 {isCameraReady
-                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • AUTO ${isFaceLoginStage ? '750ms' : '280ms'}`
-                  : 'INITIALIZING CAMERA...'}
+                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • ${mediapipeArmed ? '60 FPS MP' : useNativeFallback ? 'NATIVE' : 'LIVE'}`
+                  : 'INITIALIZING...'}
               </Text>
             </View>
           )}
@@ -1172,7 +1368,7 @@ function BiometricGateway({
               <TouchableOpacity
                 activeOpacity={0.82}
                 disabled={!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission}
-                onPress={() => verifyLoginStage(true)}
+                onPress={() => verifySingleSnapshotForStage(true, null)}
                 style={[
                   styles.verifyNowBtn,
                   (!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission) &&
@@ -1181,9 +1377,9 @@ function BiometricGateway({
               >
                 <Text style={styles.verifyNowText}>
                   {!isCameraReady
-                    ? 'INITIALIZING CAMERA...'
+                    ? 'INITIALIZING MEDIAPIPE...'
                     : isCapturing
-                    ? 'SCANNING...'
+                    ? 'VERIFYING...'
                     : `[SCAN NOW] (${activeStageMeta.index}/4)`}
                 </Text>
               </TouchableOpacity>
@@ -1196,7 +1392,6 @@ function BiometricGateway({
               <Text style={styles.stepCounter}>{enrollStep}/4</Text>
             </View>
 
-            {/* 4-Step Wizard Progress Strip */}
             <View style={styles.stageChipRow}>
               {ENROLL_STEPS.map((st) => {
                 const done = Boolean(enrollUriMap[st.step] && enrollSigMap[st.step]);
@@ -1274,7 +1469,7 @@ function BiometricGateway({
                 >
                   <Text style={enrollStep <= 2 ? styles.primaryBtnText : styles.amberBtnText}>
                     {!isCameraReady
-                      ? 'INITIALIZING CAMERA...'
+                      ? 'INITIALIZING MEDIAPIPE...'
                       : isCapturing
                       ? 'CAPTURING...'
                       : currentEnrollCfg.cta}
