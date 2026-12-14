@@ -8,10 +8,9 @@ const LAST_WS_URL_KEY = '@sad_last_ws_url';
 const PRIORITY_ANCHORS = [
   'ws://10.245.166.220:8765',
   'ws://127.0.0.1:8765',
-  'ws://192.168.1.248:8765',
 ];
 const SUBNET_BATCH_SIZE = 30;
-const PRIMARY_RACE_TIMEOUT_MS = 1200;
+const FIRST_BATCH_TIMEOUT_MS = 1000;
 const BATCH_PROBE_TIMEOUT_MS = 450;
 
 function sanitizeWsUrl(raw) {
@@ -28,42 +27,35 @@ function isValidWsUrl(url) {
   return /^ws:\/\/[a-zA-Z0-9._-]+(:\d{1,5})?(\/.*)?$/.test(url);
 }
 
-function buildDiscoveryQueue(currentCleanUrl) {
-  const prioritySet = [];
-  const addPriority = (u) => {
+function buildDiscoveryUrls(currentCleanUrl) {
+  const ordered = [];
+  const seen = new Set();
+  const pushUrl = (u) => {
     const clean = sanitizeWsUrl(u);
-    if (isValidWsUrl(clean) && !prioritySet.includes(clean)) {
-      prioritySet.push(clean);
+    if (isValidWsUrl(clean) && !seen.has(clean)) {
+      seen.add(clean);
+      ordered.push(clean);
     }
   };
 
-  addPriority(currentCleanUrl);
-  for (const anchor of PRIORITY_ANCHORS) addPriority(anchor);
+  pushUrl(currentCleanUrl);
+  for (const anchor of PRIORITY_ANCHORS) pushUrl(anchor);
 
-  const subnetCandidates = [];
-  const seen = new Set(prioritySet);
   const pushSubnetRange = (prefix, maxHost = 254) => {
     for (let host = 1; host <= maxHost; host++) {
-      const url = `ws://${prefix}.${host}:8765`;
-      if (!seen.has(url)) {
-        seen.add(url);
-        subnetCandidates.push(url);
-      }
+      pushUrl(`ws://${prefix}.${host}:8765`);
     }
   };
 
-  // Prioritize custom current subnet if user entered another local IP
+  // Prioritize 10.245.166.1-254 plus custom entered subnet if different
+  pushSubnetRange('10.245.166', 254);
+
   const ipMatch = String(currentCleanUrl || '').match(/^ws:\/\/(\d+\.\d+\.\d+)\.\d+(?::\d+)?/i);
-  if (ipMatch && ipMatch[1]) {
+  if (ipMatch && ipMatch[1] && ipMatch[1] !== '10.245.166' && ipMatch[1] !== '127.0.0') {
     pushSubnetRange(ipMatch[1], 254);
   }
 
-  pushSubnetRange('10.245.166', 254);
-  pushSubnetRange('192.168.43', 254);
-  pushSubnetRange('192.168.137', 254);
-  pushSubnetRange('172.20.10', 15);
-
-  return { priorityUrls: prioritySet, subnetUrls: subnetCandidates };
+  return ordered;
 }
 
 /**
@@ -363,24 +355,16 @@ export function usePcBridge({
     const myToken = scanTokenRef.current;
     isScanningRef.current = true;
     const cleanUrl = sanitizeWsUrl(addressRef.current);
-    const { priorityUrls, subnetUrls } = buildDiscoveryQueue(cleanUrl);
+    const allCandidates = buildDiscoveryUrls(cleanUrl);
 
     setStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting');
 
-    // Phase 1 (0-1200ms): Race current URL, 10.245.166.220, 127.0.0.1, and 192.168.1.248
-    const primaryWinner = await probeBatchAsync(priorityUrls, PRIMARY_RACE_TIMEOUT_MS, myToken);
-    if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
-
-    if (primaryWinner) {
-      activateWinnerSocket(primaryWinner.sock, primaryWinner.url);
-      return;
-    }
-
-    // Phase 2: Auto-discover across active hotspot/Wi-Fi subnets in parallel batches of 30
-    for (let i = 0; i < subnetUrls.length; i += SUBNET_BATCH_SIZE) {
+    // Simultaneously probe entered URL, ws://127.0.0.1:8765, and 10.245.166.1-254 in parallel batches of 30
+    for (let i = 0; i < allCandidates.length; i += SUBNET_BATCH_SIZE) {
       if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
-      const chunk = subnetUrls.slice(i, i + SUBNET_BATCH_SIZE);
-      const found = await probeBatchAsync(chunk, BATCH_PROBE_TIMEOUT_MS, myToken);
+      const chunk = allCandidates.slice(i, i + SUBNET_BATCH_SIZE);
+      const timeoutMs = i === 0 ? FIRST_BATCH_TIMEOUT_MS : BATCH_PROBE_TIMEOUT_MS;
+      const found = await probeBatchAsync(chunk, timeoutMs, myToken);
       if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
 
       if (found) {
