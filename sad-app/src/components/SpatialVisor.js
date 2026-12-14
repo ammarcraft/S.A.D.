@@ -126,7 +126,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
       if (!webCamLive) {
         setUseNativeFallback(true);
       }
-    }, 2400);
+    }, 5500);
     return () => clearTimeout(timer);
   }, [hasPermission, isAccessEnabled, webCamLive, useNativeFallback]);
 

@@ -174,7 +174,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
         if (includeOverlay && canvas && canvas.width > 0 && canvas.height > 0) {
           snapCtx.drawImage(canvas, 0, 0, w, h);
         }
-        const dataUrl = snapCanvas.toDataURL('image/png', 0.6);
+        const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.58);
         postToRN({ type: 'SNAPSHOT_CAPTURED', reqId, dataUrl });
       } catch (err) {
         postToRN({ type: 'SNAPSHOT_CAPTURED', reqId, dataUrl: '', error: String(err) });
@@ -811,9 +811,9 @@ export const VISOR_HTML = `<!DOCTYPE html>
       if (!video || video.readyState < 2) return;
 
       const intervalMs = state.authActive
-        ? 95
+        ? 33
         : state.mode === 'PC_MOUSE'
-        ? 40
+        ? 32
         : Math.max(45, Math.round(1000 / Math.max(1, state.fps || 3)));
       if (now - state.lastProcessTs < intervalMs) return;
       state.lastProcessTs = now;
@@ -840,9 +840,6 @@ export const VISOR_HTML = `<!DOCTYPE html>
           const hRes = handLandmarker.detectForVideo(video, now);
           hands = hRes && hRes.landmarks ? hRes.landmarks : [];
           if (hands.length > 0) {
-            if (state.authActive) {
-              drawHandSkeleton(hands, w, h, state.authHighlightIndex);
-            }
             const hdObj = hRes.handednesses && hRes.handednesses[0] && hRes.handednesses[0][0];
             const rawHand = hdObj ? hdObj.categoryName : 'Right';
             handScore = hdObj && typeof hdObj.score === 'number' ? hdObj.score : 0.6;
@@ -852,14 +849,56 @@ export const VISOR_HTML = `<!DOCTYPE html>
       } catch (_detErr) {}
 
       if (state.authActive) {
-        if (now - state.lastPostTs >= 110) {
+        let authFaceBox = null;
+        let faceTurn = 'NONE';
+        if (faces.length > 0) {
+          const flm = faces[0];
+          let minX = 1, minY = 1, maxX = 0, maxY = 0;
+          for (let i = 0; i < flm.length; i += 4) {
+            const mx = 1 - flm[i].x;
+            const my = flm[i].y;
+            if (mx < minX) minX = mx;
+            if (mx > maxX) maxX = mx;
+            if (my < minY) minY = my;
+            if (my > maxY) maxY = my;
+          }
+          authFaceBox = {
+            x1: Number(Math.max(0.06, minX - 0.04).toFixed(3)),
+            y1: Number(Math.max(0.06, minY - 0.04).toFixed(3)),
+            x2: Number(Math.min(0.94, maxX + 0.04).toFixed(3)),
+            y2: Number(Math.min(0.94, maxY + 0.04).toFixed(3)),
+          };
+          const noseX = 1 - flm[4].x;
+          const leftCheekX = 1 - flm[234].x;
+          const rightCheekX = 1 - flm[454].x;
+          const faceMid = (leftCheekX + rightCheekX) / 2;
+          const yawOffset = (noseX - faceMid) / Math.max(0.05, Math.abs(rightCheekX - leftCheekX));
+          faceTurn = yawOffset > 0.05 ? 'RIGHT' : yawOffset < -0.05 ? 'LEFT' : 'CENTER';
+        }
+
+        let packedHand = null;
+        if (handInfo && hands[0]) {
+          const emaPts = applyLandmarkEMA(hands[0]);
+          packedHand = [];
+          for (let i = 0; i < emaPts.length; i++) {
+            packedHand.push([Number(emaPts[i][0].toFixed(3)), Number(emaPts[i][1].toFixed(3))]);
+          }
+        } else {
+          state.emaLandmarks = null;
+        }
+
+        if (now - state.lastPostTs >= 33) {
           state.lastPostTs = now;
           postToRN({
             type: 'BIOMETRIC_FRAME',
             faceCount: faces.length,
+            faceTurn,
+            faceBox: authFaceBox,
             faceRatio: faces.length > 0 ? extractFaceRatio(faces[0]) : null,
-            handDetected: Boolean(handInfo),
+            handDetected: Boolean(packedHand),
             handedness: handInfo ? handInfo.handedness : null,
+            landmarks: packedHand,
+            pinchActive: Boolean(handInfo && handInfo.pinchIndexDist < 0.058),
             indexExtended: handInfo ? handInfo.idxUp : false,
             indexRatio: handInfo ? handInfo.indexRatio : null,
           });
