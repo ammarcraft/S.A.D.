@@ -4,6 +4,12 @@
       "compartmentTitle": "Backup in progress",
       "items": [
         {
+          "id": "n_1797285814743",
+          "time": "03:33 AM",
+          "summary": "Uploading: 387 MB of 387 MB (100%)",
+          "deletedOnPhone": true
+        },
+        {
           "id": "n_1797285810237",
           "time": "03:33 AM",
           "summary": "Uploading: 385 MB of 387 MB (99%)",
