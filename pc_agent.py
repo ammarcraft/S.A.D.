@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import websockets
@@ -217,6 +219,116 @@ cursor_sensitivity = 0.70
 is_dragging = False
 CONNECTED_CLIENTS = set()
 WS_SERVER_ACTIVE = False
+MAIN_EVENT_LOOP = None
+NTFY_TOPIC_URL = "https://ntfy.sh/sad_ammar_bridge_8765"
+ACTIVE_TUNNEL_URL = ""
+TUNNEL_PROCESS = None
+TUNNEL_LOCK = threading.Lock()
+
+def normalize_tunnel_to_wss(raw_url: str) -> str:
+    clean = re.sub(r"\s+", "", str(raw_url or "")).rstrip("/")
+    if not clean:
+        return ""
+    if clean.lower().startswith("https://"):
+        return "wss://" + clean[8:]
+    if clean.lower().startswith("http://"):
+        return "ws://" + clean[7:]
+    if clean.lower().startswith("wss://") or clean.lower().startswith("ws://"):
+        return clean
+    if ".lhr.life" in clean.lower() or ".trycloudflare.com" in clean.lower():
+        return "wss://" + clean
+    return "ws://" + clean
+
+def publish_tunnel_url(raw_url: str, source: str = "manual") -> dict:
+    global ACTIVE_TUNNEL_URL
+    wss_url = normalize_tunnel_to_wss(raw_url)
+    if not wss_url:
+        return {"ok": False, "error": "Empty tunnel URL", "wssUrl": ""}
+
+    with TUNNEL_LOCK:
+        ACTIVE_TUNNEL_URL = wss_url
+
+    ntfy_ok = False
+    ntfy_error = ""
+    try:
+        req = urllib.request.Request(
+            NTFY_TOPIC_URL,
+            data=wss_url.encode("utf-8"),
+            method="POST",
+            headers={
+                "Title": "SAD WSS Bridge URL",
+                "Tags": "satellite,link",
+                "Content-Type": "text/plain; charset=utf-8",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            ntfy_ok = 200 <= resp.status < 300
+    except Exception as pub_err:
+        ntfy_error = str(pub_err)
+
+    print(f"[TUNNEL:{source}] Active={wss_url} | ntfy_published={ntfy_ok}")
+    if MAIN_EVENT_LOOP is not None and MAIN_EVENT_LOOP.is_running():
+        try:
+            asyncio.run_coroutine_threadsafe(
+                broadcast({"type": "TUNNEL_UPDATE", "wssUrl": wss_url, "ntfyPublished": ntfy_ok}),
+                MAIN_EVENT_LOOP,
+            )
+            asyncio.run_coroutine_threadsafe(
+                emit_log("TUNNEL_PUB", f"{wss_url} (ntfy={'OK' if ntfy_ok else 'LOCAL'})", "PASS"),
+                MAIN_EVENT_LOOP,
+            )
+        except Exception:
+            pass
+
+    return {
+        "ok": True,
+        "wssUrl": wss_url,
+        "ntfyPublished": ntfy_ok,
+        "ntfyTopic": NTFY_TOPIC_URL,
+        "ntfyError": ntfy_error,
+    }
+
+def _localhost_run_worker():
+    global TUNNEL_PROCESS
+    url_re = re.compile(r"https?://[a-zA-Z0-9._-]+\.(?:lhr\.life|trycloudflare\.com)[^\s\"'<>]*", re.I)
+    cmd = [
+        "ssh",
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "UserKnownHostsFile=/dev/null",
+        "-o", "ServerAliveInterval=15",
+        "-o", "ExitOnForwardFailure=yes",
+        "-R", "80:localhost:8765",
+        "nokey@localhost.run",
+    ]
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            bufsize=1,
+        )
+        TUNNEL_PROCESS = proc
+        if proc.stdout is not None:
+            for line in proc.stdout:
+                m = url_re.search(line)
+                if m:
+                    found = m.group(0)
+                    if "admin.localhost.run" in found.lower():
+                        continue
+                    publish_tunnel_url(found, source="ssh_auto")
+    except Exception as ssh_err:
+        print(f"[TUNNEL:ssh_auto] Disabled/unavailable: {ssh_err}")
+
+def start_auto_tunnel_if_idle():
+    if os.environ.get("SAD_DISABLE_AUTO_TUNNEL") == "1":
+        return
+    with TUNNEL_LOCK:
+        has_active = bool(ACTIVE_TUNNEL_URL)
+    if has_active:
+        return
+    threading.Thread(target=_localhost_run_worker, daemon=True).start()
 
 def load_json(path, default):
     if os.path.exists(path):
@@ -531,6 +643,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <span id="wsStatus" class="pill warn">BRIDGE: CONNECTING...</span>
       <button class="btn amber" onclick="runTests()">RUN SELF-TESTS</button>
     </div>
+  </div>
+
+  <div class="block" style="margin-bottom:12px; padding:10px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+    <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:260px;">
+      <span style="color:var(--amber); font-weight:900; font-size:11px; white-space:nowrap;">[WSS TUNNEL AUTO-PUBLISH]</span>
+      <input id="tunnelUrlInput" class="search-input" style="max-width:460px;" placeholder="Paste https://*.lhr.life or https://*.trycloudflare.com ..." />
+      <button class="btn" onclick="publishTunnel()">PUBLISH WSS</button>
+    </div>
+    <span id="tunnelStatusBadge" class="pill warn">TUNNEL: STANDBY</span>
   </div>
 
   <div id="viewTelemetry" class="grid">
@@ -897,6 +1018,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         document.getElementById("testDetail").textContent = msg.summary;
       }
       if (msg.type === "USERS_LIST") renderUsers(msg.users || []);
+      if (msg.type === "TUNNEL_UPDATE" && msg.wssUrl) {
+        const badge = document.getElementById("tunnelStatusBadge");
+        if (badge) {
+          badge.textContent = "WSS: " + msg.wssUrl + (msg.ntfyPublished ? " (NTFY LIVE)" : "");
+          badge.className = "pill ok";
+        }
+        const inp = document.getElementById("tunnelUrlInput");
+        if (inp && !inp.value) inp.value = msg.wssUrl;
+      }
       if (msg.type === "LOG") {
         totalEvents++;
         document.getElementById("packetCount").textContent = totalEvents + " EVENTS";
@@ -961,6 +1091,41 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   function runTests() { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ action: "RUN_SELF_TEST" })); }
   function copyVault() { navigator.clipboard.writeText(document.getElementById("ocrVault").textContent); }
   function clearVault() { document.getElementById("ocrVault").textContent = ""; }
+  async function publishTunnel() {
+    const inp = document.getElementById("tunnelUrlInput");
+    const badge = document.getElementById("tunnelStatusBadge");
+    const url = (inp && inp.value || "").trim();
+    if (!url) return;
+    if (badge) { badge.textContent = "PUBLISHING..."; badge.className = "pill warn"; }
+    try {
+      const res = await fetch("/api/set-tunnel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json();
+      if (data && data.ok) {
+        if (inp) inp.value = data.wssUrl;
+        if (badge) {
+          badge.textContent = "WSS: " + data.wssUrl + (data.ntfyPublished ? " (NTFY LIVE)" : " (LOCAL ONLY)");
+          badge.className = "pill ok";
+        }
+      } else if (badge) {
+        badge.textContent = "PUBLISH FAILED";
+        badge.className = "pill warn";
+      }
+    } catch (_e) {
+      if (badge) { badge.textContent = "PUBLISH ERROR"; badge.className = "pill warn"; }
+    }
+  }
+  fetch("/api/tunnel").then(r => r.json()).then(d => {
+    if (d && d.wssUrl) {
+      const inp = document.getElementById("tunnelUrlInput");
+      const badge = document.getElementById("tunnelStatusBadge");
+      if (inp && !inp.value) inp.value = d.wssUrl;
+      if (badge) { badge.textContent = "WSS: " + d.wssUrl; badge.className = "pill ok"; }
+    }
+  }).catch(() => {});
   function handleDrop(e) {
     e.preventDefault();
     const txt = e.dataTransfer.getData("text");
