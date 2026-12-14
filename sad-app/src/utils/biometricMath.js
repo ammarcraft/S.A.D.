@@ -266,20 +266,32 @@ function pearsonCorrelation(arrA, arrB) {
 }
 
 /**
- * Lighting-normalized facial ROI similarity score [0..1].
- * Caps empty walls / flat scenes strictly below 0.35.
+ * Lighting- and pose-normalized facial ROI similarity score [0..1].
+ * Combines face-centered 16-zone luminance correlation, 3x3 normalized RGB chrominance,
+ * and facial region gradients. Caps empty walls / flat scenes strictly below 0.35.
  */
 export function scoreFaceSimilarity(liveSig, enrolledSig) {
   if (!liveSig || !enrolledSig || liveSig.isFlatOrCovered) {
     return 0.24;
   }
 
-  // Prefer lighting-normalized 16-zone RGB pixel descriptor when present on both captures
+  // Prefer lighting-normalized face-centered 16-zone + rgbNorm9 pixel descriptor
   const pA = liveSig.pixelDescriptor;
   const pB = enrolledSig.pixelDescriptor;
   if (pA && pB && Array.isArray(pA.zones16) && Array.isArray(pB.zones16)) {
     const zCorr = pearsonCorrelation(pA.zones16, pB.zones16);
-    const zoneScore = Math.max(0, Math.min(1, 0.44 + zCorr * 0.56));
+    const zoneScore = Math.max(0, Math.min(1, 0.46 + zCorr * 0.54));
+
+    let rgbSim = 0.72;
+    if (Array.isArray(pA.rgbNorm9) && Array.isArray(pB.rgbNorm9) && pA.rgbNorm9.length === pB.rgbNorm9.length) {
+      let l1 = 0;
+      for (let i = 0; i < pA.rgbNorm9.length; i++) {
+        l1 += Math.abs(pA.rgbNorm9[i] - pB.rgbNorm9[i]);
+      }
+      const meanL1 = l1 / Math.max(1, pA.rgbNorm9.length);
+      rgbSim = Math.max(0, Math.min(1, 1 - meanL1 * 5.2));
+    }
+
     const skinDiff = Math.abs((pA.skinChrominanceRatio || 0) - (pB.skinChrominanceRatio || 0));
     const eyeDiff = Math.abs((pA.eyeSocketContrast || 0) - (pB.eyeSocketContrast || 0));
     const browDiff = Math.abs((pA.eyeBrowBand || 0) - (pB.eyeBrowBand || 0));
@@ -287,18 +299,20 @@ export function scoreFaceSimilarity(liveSig, enrolledSig) {
     const jawDiff = Math.abs((pA.jawContour || 0) - (pB.jawContour || 0));
 
     const regionPenalty = Math.min(
-      0.38,
-      skinDiff * 1.1 + eyeDiff * 0.18 + browDiff * 0.22 + noseDiff * 0.22 + jawDiff * 0.22
+      0.34,
+      skinDiff * 0.75 + eyeDiff * 0.14 + browDiff * 0.16 + noseDiff * 0.16 + jawDiff * 0.16
     );
+    const mismatchDrop = zCorr < 0.12 ? 0.22 : rgbSim < 0.35 ? 0.12 : 0;
     const score =
-      zoneScore * 0.72 +
-      (1 - regionPenalty / 0.38) * 0.28 -
-      (zCorr < 0.15 ? 0.18 : 0);
+      zoneScore * 0.54 +
+      rgbSim * 0.28 +
+      (1 - regionPenalty / 0.34) * 0.18 -
+      mismatchDrop;
     return Number(Math.max(0, Math.min(0.99, score)).toFixed(3));
   }
 
   const corr = pearsonCorrelation(liveSig.bands24, enrolledSig.bands24);
-  const corrScore = Math.max(0, Math.min(1, 0.50 + corr * 0.50));
+  const corrScore = Math.max(0, Math.min(1, 0.52 + corr * 0.48));
 
   const eyeDiff = Math.abs((liveSig.eyeBandContrast || 0) - (enrolledSig.eyeBandContrast || 0));
   const skinDiff = Math.abs((liveSig.skinRatio || 0) - (enrolledSig.skinRatio || 0));
@@ -309,11 +323,11 @@ export function scoreFaceSimilarity(liveSig, enrolledSig) {
   );
 
   const metricPenalty = Math.min(
-    0.42,
-    eyeDiff * 1.8 + skinDiff * 1.1 + aspectDiff * 1.4 + ratioDiff * 1.2
+    0.38,
+    eyeDiff * 1.15 + skinDiff * 0.85 + aspectDiff * 1.1 + ratioDiff * 0.9
   );
 
-  const raw = corrScore * 0.68 + (1 - metricPenalty / 0.42) * 0.32 - (corr < 0.08 ? 0.12 : 0);
+  const raw = corrScore * 0.70 + (1 - metricPenalty / 0.38) * 0.30 - (corr < 0.05 ? 0.14 : 0);
   return Number(Math.max(0, Math.min(0.99, raw)).toFixed(3));
 }
 
