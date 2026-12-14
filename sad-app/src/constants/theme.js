@@ -60,4 +60,4 @@ export const SENSITIVITY_PRESETS = [
   { value: 1.10, label: '1.10x FAST' },
 ];
 
-export const DEFAULT_BRIDGE_ADDRESS = 'ws://127.0.0.1:8765';
+export const DEFAULT_BRIDGE_ADDRESS = 'wss://5cba4e99ef1d82.app.lhr.life';
