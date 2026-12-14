@@ -14,7 +14,7 @@ import { COLORS } from '../constants/theme';
 /**
  * Hacktoberfest Modular Block Top HUD Bar:
  * - Operator Avatar/Logo + Name + Eyewear Tag + [ADMIN] + [LOGOUT]
- * - WebSocket PC Bridge bar (192.168.1.248:8765, LINK toggle, live ms ping)
+ * - WebSocket PC Bridge bar (10.245.166.220:8765, CONNECT/LIVE toggle, live ms ping)
  * - Sensor Cascading FPS pill (3 FPS [ECO] vs 20 FPS [BOOST])
  */
 export default function TopBridgeBar({
@@ -129,7 +129,7 @@ export default function TopBridgeBar({
           <TextInput
             value={address}
             onChangeText={(txt) => onChangeAddress(String(txt || '').replace(/\s+/g, ''))}
-            placeholder="ws://192.168.1.248:8765"
+            placeholder="ws://10.245.166.220:8765"
             placeholderTextColor={COLORS.textSecondary}
             autoCapitalize="none"
             autoCorrect={false}

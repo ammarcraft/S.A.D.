@@ -1,12 +1,74 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_BRIDGE_ADDRESS } from '../constants/theme';
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 
 const HIGH_FREQ_ACTIONS = new Set(['CURSOR', 'SCROLL']);
+const LAST_WS_URL_KEY = '@sad_last_ws_url';
+const PRIORITY_ANCHORS = [
+  'ws://10.245.166.220:8765',
+  'ws://127.0.0.1:8765',
+  'ws://192.168.1.248:8765',
+];
+const SUBNET_BATCH_SIZE = 30;
+const PRIMARY_RACE_TIMEOUT_MS = 1200;
+const BATCH_PROBE_TIMEOUT_MS = 450;
+
+function sanitizeWsUrl(raw) {
+  const compact = String(raw || '').replace(/\s+/g, '');
+  if (!compact) return '';
+  const withScheme = /^ws:\/\//i.test(compact)
+    ? compact
+    : compact.replace(/^ws:\/*/i, 'ws://');
+  const finalUrl = /^ws:\/\//i.test(withScheme) ? withScheme : `ws://${withScheme}`;
+  return finalUrl.replace(/^ws:\/+/i, 'ws://');
+}
+
+function isValidWsUrl(url) {
+  return /^ws:\/\/[a-zA-Z0-9._-]+(:\d{1,5})?(\/.*)?$/.test(url);
+}
+
+function buildDiscoveryQueue(currentCleanUrl) {
+  const prioritySet = [];
+  const addPriority = (u) => {
+    const clean = sanitizeWsUrl(u);
+    if (isValidWsUrl(clean) && !prioritySet.includes(clean)) {
+      prioritySet.push(clean);
+    }
+  };
+
+  addPriority(currentCleanUrl);
+  for (const anchor of PRIORITY_ANCHORS) addPriority(anchor);
+
+  const subnetCandidates = [];
+  const seen = new Set(prioritySet);
+  const pushSubnetRange = (prefix, maxHost = 254) => {
+    for (let host = 1; host <= maxHost; host++) {
+      const url = `ws://${prefix}.${host}:8765`;
+      if (!seen.has(url)) {
+        seen.add(url);
+        subnetCandidates.push(url);
+      }
+    }
+  };
+
+  // Prioritize custom current subnet if user entered another local IP
+  const ipMatch = String(currentCleanUrl || '').match(/^ws:\/\/(\d+\.\d+\.\d+)\.\d+(?::\d+)?/i);
+  if (ipMatch && ipMatch[1]) {
+    pushSubnetRange(ipMatch[1], 254);
+  }
+
+  pushSubnetRange('10.245.166', 254);
+  pushSubnetRange('192.168.43', 254);
+  pushSubnetRange('192.168.137', 254);
+  pushSubnetRange('172.20.10', 15);
+
+  return { priorityUrls: prioritySet, subnetUrls: subnetCandidates };
+}
 
 /**
- * WebSocket PC Bridge client synced with pc_agent.py (ws://192.168.1.248:8765).
- * Enforces Master Privacy Kill-Switch (isAccessEnabled) at the outbound send() gate.
+ * Zero-Config WebSocket PC Bridge client (defaults to ws://10.245.166.220:8765).
+ * Persists last working URL in @sad_last_ws_url and auto-discovers changing hotspot/Wi-Fi IPs.
  */
 export function usePcBridge({
   isAccessEnabled = false,
@@ -24,10 +86,12 @@ export function usePcBridge({
   const wsRef = useRef(null);
   const probeSocketsRef = useRef([]);
   const shouldConnectRef = useRef(false);
+  const isScanningRef = useRef(false);
+  const scanTokenRef = useRef(0);
   const reconnectTimerRef = useRef(null);
   const heartbeatTimerRef = useRef(null);
   const connectTimeoutRef = useRef(null);
-  const addressRef = useRef(address);
+  const addressRef = useRef(DEFAULT_BRIDGE_ADDRESS);
   const attemptRef = useRef(0);
   const openConnectionRef = useRef(null);
   const pendingQueueRef = useRef([]);
@@ -50,8 +114,28 @@ export function usePcBridge({
   const onVoiceResultRef = useRef(onVoiceResult);
   onVoiceResultRef.current = onVoiceResult;
 
+  // Restore last working WebSocket URL from AsyncStorage on mount
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(LAST_WS_URL_KEY)
+      .then((saved) => {
+        if (!mounted || !saved) return;
+        const clean = sanitizeWsUrl(saved);
+        if (isValidWsUrl(clean)) {
+          addressRef.current = clean;
+          setAddress(clean);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const updateAddress = useCallback((nextVal) => {
-    setAddress(String(nextVal || '').replace(/\s+/g, ''));
+    const clean = String(nextVal || '').replace(/\s+/g, '');
+    addressRef.current = clean;
+    setAddress(clean);
   }, []);
 
   useEffect(() => {
@@ -73,9 +157,10 @@ export function usePcBridge({
     }
   }, []);
 
-  const closeSocketOnly = useCallback(() => {
+  const closeProbesOnly = useCallback((exceptSock = null) => {
     if (probeSocketsRef.current.length > 0) {
       for (const sock of probeSocketsRef.current) {
+        if (sock === exceptSock) continue;
         try {
           sock.onopen = null;
           sock.onclose = null;
@@ -84,8 +169,14 @@ export function usePcBridge({
           sock.close();
         } catch (_err) {}
       }
-      probeSocketsRef.current = [];
+      probeSocketsRef.current = exceptSock ? [exceptSock] : [];
     }
+  }, []);
+
+  const closeSocketOnly = useCallback(() => {
+    scanTokenRef.current += 1;
+    isScanningRef.current = false;
+    closeProbesOnly(null);
     if (wsRef.current) {
       try {
         wsRef.current.onopen = null;
@@ -96,7 +187,7 @@ export function usePcBridge({
       } catch (_err) {}
       wsRef.current = null;
     }
-  }, []);
+  }, [closeProbesOnly]);
 
   const scheduleReconnect = useCallback(() => {
     if (!shouldConnectRef.current) return;
@@ -106,102 +197,29 @@ export function usePcBridge({
       if (shouldConnectRef.current && openConnectionRef.current) {
         openConnectionRef.current();
       }
-    }, 2000);
+    }, 2200);
   }, []);
 
-  const openConnection = useCallback(() => {
-    clearTimers();
-    closeSocketOnly();
-    lastAttemptAtRef.current = Date.now();
-
-    const rawUrl = String(addressRef.current || '').trim();
-    const compact = rawUrl.replace(/\s+/g, '');
-    const withScheme = /^ws:/i.test(compact) ? compact : `ws://${compact}`;
-    const cleanUrl = withScheme.replace(/\s+/g, '').replace(/^ws:\/+/i, 'ws://');
-
-    const usbFallbackUrl = 'ws://127.0.0.1:8765';
-    const isValidWsUrl = (u) => /^ws:\/\/[a-zA-Z0-9._-]+(:\d{1,5})?(\/.*)?$/.test(u);
-    const candidates = Array.from(new Set([cleanUrl, usbFallbackUrl].filter(isValidWsUrl)));
-
-    if (candidates.length === 0) {
-      setStatus('disconnected');
-      return;
-    }
-
-    setStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting');
-
-    let settled = false;
-    const activeProbes = [];
-
-    for (const candidateUrl of candidates) {
-      let sock;
-      try {
-        sock = new WebSocket(candidateUrl);
-      } catch (_err) {
-        continue;
+  const activateWinnerSocket = useCallback(
+    (sock, winningUrl) => {
+      if (connectTimeoutRef.current) {
+        clearTimeout(connectTimeoutRef.current);
+        connectTimeoutRef.current = null;
       }
-      activeProbes.push(sock);
+      scanTokenRef.current += 1;
+      isScanningRef.current = false;
+      closeProbesOnly(sock);
+      probeSocketsRef.current = [];
+      wsRef.current = sock;
+      attemptRef.current = 0;
 
-      sock.onopen = () => {
-        if (settled) {
-          try {
-            sock.onopen = null;
-            sock.onclose = null;
-            sock.onerror = null;
-            sock.onmessage = null;
-            sock.close();
-          } catch (_e) {}
-          return;
-        }
-        settled = true;
-        if (connectTimeoutRef.current) {
-          clearTimeout(connectTimeoutRef.current);
-          connectTimeoutRef.current = null;
-        }
+      if (winningUrl) {
+        addressRef.current = winningUrl;
+        setAddress(winningUrl);
+        AsyncStorage.setItem(LAST_WS_URL_KEY, winningUrl).catch(() => {});
+      }
 
-        // Close any slower sibling probes without triggering reconnects
-        for (const other of probeSocketsRef.current) {
-          if (other !== sock) {
-            try {
-              other.onopen = null;
-              other.onclose = null;
-              other.onerror = null;
-              other.onmessage = null;
-              other.close();
-            } catch (_e) {}
-          }
-        }
-        probeSocketsRef.current = [];
-        wsRef.current = sock;
-        attemptRef.current = 0;
-        setStatus('connected');
-
-        if (pendingQueueRef.current.length > 0) {
-          const queued = [...pendingQueueRef.current];
-          pendingQueueRef.current = [];
-          if (isAccessEnabledRef.current) {
-            for (const item of queued) {
-              try {
-                sock.send(JSON.stringify(item));
-              } catch (_e) {}
-            }
-          }
-        }
-
-        if (onConnectedRef.current && isAccessEnabledRef.current) {
-          onConnectedRef.current();
-        }
-
-        const sendPing = () => {
-          if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-            try {
-              wsRef.current.send(JSON.stringify({ action: 'PING', t: Date.now() }));
-            } catch (_e) {}
-          }
-        };
-        sendPing();
-        heartbeatTimerRef.current = setInterval(sendPing, 2500);
-      };
+      setStatus('connected');
 
       sock.onmessage = (event) => {
         if (wsRef.current !== sock) return;
@@ -223,51 +241,162 @@ export function usePcBridge({
       sock.onerror = () => {};
 
       sock.onclose = () => {
-        // Ignore close from an unselected probe unless ALL probes failed
-        if (wsRef.current === sock) {
-          wsRef.current = null;
-          clearTimers();
-          setLatencyMs(null);
-          if (shouldConnectRef.current) {
-            setStatus('reconnecting');
-            scheduleReconnect();
-          } else {
-            setStatus('disconnected');
-          }
-          return;
-        }
-        if (!settled && probeSocketsRef.current.length > 0) {
-          probeSocketsRef.current = probeSocketsRef.current.filter((p) => p !== sock);
-          if (probeSocketsRef.current.length === 0) {
-            clearTimers();
-            if (shouldConnectRef.current) {
-              setStatus('reconnecting');
-              scheduleReconnect();
-            } else {
-              setStatus('disconnected');
-            }
-          }
+        if (wsRef.current !== sock) return;
+        wsRef.current = null;
+        clearTimers();
+        setLatencyMs(null);
+        if (shouldConnectRef.current) {
+          setStatus('reconnecting');
+          scheduleReconnect();
+        } else {
+          setStatus('disconnected');
         }
       };
-    }
 
-    probeSocketsRef.current = activeProbes;
-    if (activeProbes.length === 0) {
-      setStatus(shouldConnectRef.current ? 'reconnecting' : 'disconnected');
-      if (shouldConnectRef.current) scheduleReconnect();
+      if (pendingQueueRef.current.length > 0) {
+        const queued = [...pendingQueueRef.current];
+        pendingQueueRef.current = [];
+        if (isAccessEnabledRef.current) {
+          for (const item of queued) {
+            try {
+              sock.send(JSON.stringify(item));
+            } catch (_e) {}
+          }
+        }
+      }
+
+      if (onConnectedRef.current && isAccessEnabledRef.current) {
+        onConnectedRef.current();
+      }
+
+      const sendPing = () => {
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          try {
+            wsRef.current.send(JSON.stringify({ action: 'PING', t: Date.now() }));
+          } catch (_e) {}
+        }
+      };
+      sendPing();
+      heartbeatTimerRef.current = setInterval(sendPing, 2500);
+    },
+    [clearTimers, closeProbesOnly, scheduleReconnect]
+  );
+
+  const probeBatchAsync = useCallback(
+    (urls, timeoutMs, token) =>
+      new Promise((resolve) => {
+        if (scanTokenRef.current !== token || !shouldConnectRef.current || !urls.length) {
+          resolve(null);
+          return;
+        }
+
+        let finished = false;
+        let remaining = urls.length;
+        const batchSockets = [];
+
+        const finishBatch = (winner) => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          for (const s of batchSockets) {
+            if (!winner || s !== winner.sock) {
+              try {
+                s.onopen = null;
+                s.onclose = null;
+                s.onerror = null;
+                s.onmessage = null;
+                s.close();
+              } catch (_e) {}
+            }
+          }
+          probeSocketsRef.current = winner ? [winner.sock] : [];
+          resolve(winner);
+        };
+
+        const timer = setTimeout(() => finishBatch(null), timeoutMs);
+
+        for (const url of urls) {
+          let sock;
+          try {
+            sock = new WebSocket(url);
+          } catch (_err) {
+            remaining -= 1;
+            if (remaining <= 0) finishBatch(null);
+            continue;
+          }
+          batchSockets.push(sock);
+          probeSocketsRef.current.push(sock);
+
+          sock.onopen = () => {
+            if (finished || scanTokenRef.current !== token || !shouldConnectRef.current) {
+              try {
+                sock.close();
+              } catch (_e) {}
+              return;
+            }
+            finishBatch({ sock, url });
+          };
+
+          const handleFail = () => {
+            remaining -= 1;
+            if (!finished && remaining <= 0) {
+              finishBatch(null);
+            }
+          };
+
+          sock.onerror = () => {};
+          sock.onclose = handleFail;
+        }
+
+        if (batchSockets.length === 0) {
+          finishBatch(null);
+        }
+      }),
+    []
+  );
+
+  const openConnection = useCallback(async () => {
+    clearTimers();
+    closeSocketOnly();
+    lastAttemptAtRef.current = Date.now();
+
+    const myToken = scanTokenRef.current;
+    isScanningRef.current = true;
+    const cleanUrl = sanitizeWsUrl(addressRef.current);
+    const { priorityUrls, subnetUrls } = buildDiscoveryQueue(cleanUrl);
+
+    setStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting');
+
+    // Phase 1 (0-1200ms): Race current URL, 10.245.166.220, 127.0.0.1, and 192.168.1.248
+    const primaryWinner = await probeBatchAsync(priorityUrls, PRIMARY_RACE_TIMEOUT_MS, myToken);
+    if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
+
+    if (primaryWinner) {
+      activateWinnerSocket(primaryWinner.sock, primaryWinner.url);
       return;
     }
 
-    connectTimeoutRef.current = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      closeSocketOnly();
-      setStatus(shouldConnectRef.current ? 'reconnecting' : 'disconnected');
-      if (shouldConnectRef.current) {
-        scheduleReconnect();
+    // Phase 2: Auto-discover across active hotspot/Wi-Fi subnets in parallel batches of 30
+    for (let i = 0; i < subnetUrls.length; i += SUBNET_BATCH_SIZE) {
+      if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
+      const chunk = subnetUrls.slice(i, i + SUBNET_BATCH_SIZE);
+      const found = await probeBatchAsync(chunk, BATCH_PROBE_TIMEOUT_MS, myToken);
+      if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
+
+      if (found) {
+        activateWinnerSocket(found.sock, found.url);
+        return;
       }
-    }, 1900);
-  }, [clearTimers, closeSocketOnly, scheduleReconnect]);
+    }
+
+    isScanningRef.current = false;
+    if (scanTokenRef.current === myToken && shouldConnectRef.current) {
+      setStatus('reconnecting');
+      scheduleReconnect();
+    } else if (scanTokenRef.current === myToken) {
+      setStatus('disconnected');
+    }
+  }, [activateWinnerSocket, clearTimers, closeSocketOnly, probeBatchAsync, scheduleReconnect]);
 
   useEffect(() => {
     openConnectionRef.current = openConnection;
@@ -290,7 +419,7 @@ export function usePcBridge({
     setStatus('disconnected');
   }, [clearTimers, closeSocketOnly]);
 
-  // Tapping CONNECTED disconnects; tapping LINK or WAIT forces an immediate fresh attempt
+  // Tapping [LIVE] disconnects; tapping [CONNECT] immediately starts race + subnet discovery
   const toggleConnection = useCallback(() => {
     if (status === 'connected') {
       disconnect();
@@ -299,30 +428,32 @@ export function usePcBridge({
     }
   }, [status, connect, disconnect]);
 
-  // Auto-retry WebSocket every 2500ms while disconnected whenever isAccessEnabled is true
+  // Auto-retry every 2200ms while disconnected whenever isAccessEnabled is true (without interrupting active scan)
   useEffect(() => {
     if (!isAccessEnabled) {
       return;
     }
 
-    if (statusRef.current === 'disconnected' && !manualDisconnectRef.current) {
+    if (statusRef.current === 'disconnected' && !manualDisconnectRef.current && !isScanningRef.current) {
       shouldConnectRef.current = true;
       openConnectionRef.current && openConnectionRef.current();
     }
 
     const retryInterval = setInterval(() => {
-      if (!isAccessEnabledRef.current || manualDisconnectRef.current) return;
+      if (!isAccessEnabledRef.current || manualDisconnectRef.current || isScanningRef.current) {
+        return;
+      }
       const sock = wsRef.current;
       const isOpen = sock && sock.readyState === WebSocket.OPEN;
       if (isOpen || statusRef.current === 'connected') return;
 
-      if (Date.now() - lastAttemptAtRef.current >= 1950) {
+      if (Date.now() - lastAttemptAtRef.current >= 2150) {
         shouldConnectRef.current = true;
         if (openConnectionRef.current) {
           openConnectionRef.current();
         }
       }
-    }, 2000);
+    }, 2200);
 
     return () => clearInterval(retryInterval);
   }, [isAccessEnabled]);
