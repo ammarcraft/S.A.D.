@@ -6,12 +6,13 @@ import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 const HIGH_FREQ_ACTIONS = new Set(['CURSOR', 'SCROLL']);
 const LAST_WS_URL_KEY = '@sad_last_ws_url';
 const PRIORITY_ANCHORS = [
-  'ws://10.245.166.220:8765',
   'ws://127.0.0.1:8765',
+  'ws://10.245.166.220:8765',
 ];
 const SUBNET_BATCH_SIZE = 30;
 const FIRST_BATCH_TIMEOUT_MS = 1000;
 const BATCH_PROBE_TIMEOUT_MS = 450;
+const HEARTBEAT_INTERVAL_MS = 4000;
 
 function sanitizeWsUrl(raw) {
   const compact = String(raw || '').replace(/\s+/g, '');
@@ -47,7 +48,6 @@ function buildDiscoveryUrls(currentCleanUrl) {
     }
   };
 
-  // Prioritize 10.245.166.1-254 plus custom entered subnet if different
   pushSubnetRange('10.245.166', 254);
 
   const ipMatch = String(currentCleanUrl || '').match(/^ws:\/\/(\d+\.\d+\.\d+)\.\d+(?::\d+)?/i);
@@ -59,8 +59,8 @@ function buildDiscoveryUrls(currentCleanUrl) {
 }
 
 /**
- * Zero-Config WebSocket PC Bridge client (defaults to ws://10.245.166.220:8765).
- * Persists last working URL in @sad_last_ws_url and auto-discovers changing hotspot/Wi-Fi IPs.
+ * Rock-Solid WebSocket PC Bridge client (defaults to ws://127.0.0.1:8765, auto-probing 10.245.166.220 + subnet).
+ * Uses wsRef + empty [] unmount effect so React state updates never tear down the active socket.
  */
 export function usePcBridge({
   isAccessEnabled = false,
@@ -86,6 +86,8 @@ export function usePcBridge({
   const addressRef = useRef(DEFAULT_BRIDGE_ADDRESS);
   const attemptRef = useRef(0);
   const openConnectionRef = useRef(null);
+  const clearTimersRef = useRef(null);
+  const closeSocketOnlyRef = useRef(null);
   const pendingQueueRef = useRef([]);
   const isAccessEnabledRef = useRef(Boolean(isAccessEnabled));
   isAccessEnabledRef.current = Boolean(isAccessEnabled);
@@ -106,7 +108,7 @@ export function usePcBridge({
   const onVoiceResultRef = useRef(onVoiceResult);
   onVoiceResultRef.current = onVoiceResult;
 
-  // Restore last working WebSocket URL from AsyncStorage on mount
+  // Restore last working WebSocket URL from AsyncStorage once on mount
   useEffect(() => {
     let mounted = true;
     AsyncStorage.getItem(LAST_WS_URL_KEY)
@@ -130,10 +132,6 @@ export function usePcBridge({
     setAddress(clean);
   }, []);
 
-  useEffect(() => {
-    addressRef.current = String(address || '').replace(/\s+/g, '');
-  }, [address]);
-
   const clearTimers = useCallback(() => {
     if (reconnectTimerRef.current) {
       clearTimeout(reconnectTimerRef.current);
@@ -148,6 +146,7 @@ export function usePcBridge({
       connectTimeoutRef.current = null;
     }
   }, []);
+  clearTimersRef.current = clearTimers;
 
   const closeProbesOnly = useCallback((exceptSock = null) => {
     if (probeSocketsRef.current.length > 0) {
@@ -180,6 +179,7 @@ export function usePcBridge({
       wsRef.current = null;
     }
   }, [closeProbesOnly]);
+  closeSocketOnlyRef.current = closeSocketOnly;
 
   const scheduleReconnect = useCallback(() => {
     if (!shouldConnectRef.current) return;
@@ -194,10 +194,8 @@ export function usePcBridge({
 
   const activateWinnerSocket = useCallback(
     (sock, winningUrl) => {
-      if (connectTimeoutRef.current) {
-        clearTimeout(connectTimeoutRef.current);
-        connectTimeoutRef.current = null;
-      }
+      // Immediately clear all retry, discovery, and timeout timers on open
+      clearTimers();
       scanTokenRef.current += 1;
       isScanningRef.current = false;
       closeProbesOnly(sock);
@@ -218,8 +216,11 @@ export function usePcBridge({
         try {
           const msg = JSON.parse(event.data);
           if (!msg) return;
-          if (msg.type === 'PONG' && typeof msg.t === 'number') {
-            setLatencyMs(Math.max(1, Date.now() - msg.t));
+          if (msg.type === 'PONG') {
+            const pingTs = typeof msg.ts === 'number' ? msg.ts : msg.t;
+            if (typeof pingTs === 'number') {
+              setLatencyMs(Math.max(1, Date.now() - pingTs));
+            }
           } else if (msg.type === 'USERS_LIST' && Array.isArray(msg.users)) {
             if (onUsersListRef.current) onUsersListRef.current(msg.users);
           } else if (msg.type === 'SENSITIVITY_UPDATE' && typeof msg.value === 'number') {
@@ -264,12 +265,12 @@ export function usePcBridge({
       const sendPing = () => {
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
           try {
-            wsRef.current.send(JSON.stringify({ action: 'PING', t: Date.now() }));
+            wsRef.current.send(JSON.stringify({ type: 'PING', ts: Date.now() }));
           } catch (_e) {}
         }
       };
       sendPing();
-      heartbeatTimerRef.current = setInterval(sendPing, 2500);
+      heartbeatTimerRef.current = setInterval(sendPing, HEARTBEAT_INTERVAL_MS);
     },
     [clearTimers, closeProbesOnly, scheduleReconnect]
   );
@@ -359,7 +360,7 @@ export function usePcBridge({
 
     setStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting');
 
-    // Simultaneously probe entered URL, ws://127.0.0.1:8765, and 10.245.166.1-254 in parallel batches of 30
+    // Simultaneously probe entered URL, ws://127.0.0.1:8765, ws://10.245.166.220:8765, and 10.245.166.1-254 in batches of 30
     for (let i = 0; i < allCandidates.length; i += SUBNET_BATCH_SIZE) {
       if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
       const chunk = allCandidates.slice(i, i + SUBNET_BATCH_SIZE);
@@ -382,9 +383,7 @@ export function usePcBridge({
     }
   }, [activateWinnerSocket, clearTimers, closeSocketOnly, probeBatchAsync, scheduleReconnect]);
 
-  useEffect(() => {
-    openConnectionRef.current = openConnection;
-  }, [openConnection]);
+  openConnectionRef.current = openConnection;
 
   const connect = useCallback(() => {
     manualDisconnectRef.current = false;
@@ -403,7 +402,7 @@ export function usePcBridge({
     setStatus('disconnected');
   }, [clearTimers, closeSocketOnly]);
 
-  // Tapping [LIVE] disconnects; tapping [CONNECT] immediately starts race + subnet discovery
+  // Tapping [LIVE] disconnects; tapping [CONNECT] starts discovery race immediately
   const toggleConnection = useCallback(() => {
     if (status === 'connected') {
       disconnect();
@@ -412,13 +411,19 @@ export function usePcBridge({
     }
   }, [status, connect, disconnect]);
 
-  // Auto-retry every 2200ms while disconnected whenever isAccessEnabled is true (without interrupting active scan)
+  // Auto-retry while disconnected when isAccessEnabled is true (never aborts active LIVE socket or scan)
   useEffect(() => {
     if (!isAccessEnabled) {
       return;
     }
 
-    if (statusRef.current === 'disconnected' && !manualDisconnectRef.current && !isScanningRef.current) {
+    const activeSock = wsRef.current;
+    if (
+      (!activeSock || activeSock.readyState !== WebSocket.OPEN) &&
+      statusRef.current === 'disconnected' &&
+      !manualDisconnectRef.current &&
+      !isScanningRef.current
+    ) {
       shouldConnectRef.current = true;
       openConnectionRef.current && openConnectionRef.current();
     }
@@ -559,13 +564,14 @@ export function usePcBridge({
     [sendAction]
   );
 
+  // Strictly empty [] dependency array so React state updates never close wsRef
   useEffect(() => {
     return () => {
       shouldConnectRef.current = false;
-      clearTimers();
-      closeSocketOnly();
+      if (clearTimersRef.current) clearTimersRef.current();
+      if (closeSocketOnlyRef.current) closeSocketOnlyRef.current();
     };
-  }, [clearTimers, closeSocketOnly]);
+  }, []);
 
   return {
     address,
