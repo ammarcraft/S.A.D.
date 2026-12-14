@@ -31,8 +31,8 @@ import { PALM_EMA_ALPHA, articulateHand21 } from '../utils/handSkeletonKinematic
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 import { VISOR_HTML } from '../utils/visorHtml';
 
-const FACE_MIN_CONFIDENCE = 0.65;
-const HAND_MIN_CONFIDENCE = 0.64;
+const FACE_MIN_CONFIDENCE = 0.66;
+const HAND_MIN_CONFIDENCE = 0.66;
 const NATIVE_FALLBACK_INTERVAL_MS = 900;
 
 const LOGIN_STAGES = ['FACE_RIGHT', 'FACE_LEFT', 'HAND_RIGHT', 'HAND_LEFT'];
@@ -160,6 +160,7 @@ function BiometricGateway({
   const [accessDeniedAlert, setAccessDeniedAlert] = useState(false);
   const [faceOverlayVisible, setFaceOverlayVisible] = useState(false);
   const [liveFaceBox, setLiveFaceBox] = useState(null);
+  const [liveYawOffset, setLiveYawOffset] = useState(0);
   const [handOverlayVisible, setHandOverlayVisible] = useState(false);
   const [stageHandLandmarks, setStageHandLandmarks] = useState(null);
   const [stagePinchActive, setStagePinchActive] = useState(false);
@@ -264,6 +265,7 @@ function BiometricGateway({
     setAccessDeniedAlert(false);
     setFaceOverlayVisible(false);
     setLiveFaceBox(null);
+    setLiveYawOffset(0);
     setHandOverlayVisible(false);
     setStageHandLandmarks(null);
     setStagePinchActive(false);
@@ -301,27 +303,29 @@ function BiometricGateway({
    */
   const captureFrameBase64 = useCallback(async () => {
     if (!useNativeFallback && webViewRef.current) {
-      const dataUrl = await new Promise((resolve) => {
+      const snapRes = await new Promise((resolve) => {
         const reqId = `bio_${Date.now()}_${++snapCounterRef.current}`;
         const timer = setTimeout(() => {
           if (pendingSnapResolversRef.current[reqId]) {
             delete pendingSnapResolversRef.current[reqId];
-            resolve('');
+            resolve({ dataUrl: '', descriptor: null });
           }
         }, 1200);
-        pendingSnapResolversRef.current[reqId] = (url) => {
+        pendingSnapResolversRef.current[reqId] = (payload) => {
           clearTimeout(timer);
-          resolve(url || '');
+          resolve(payload || { dataUrl: '', descriptor: null });
         };
         webViewRef.current.injectJavaScript(
           `window.captureSadSnapshot && window.captureSadSnapshot(${JSON.stringify(reqId)}, false); true;`
         );
       });
+      const dataUrl = typeof snapRes === 'string' ? snapRes : snapRes?.dataUrl || '';
+      const descriptor = typeof snapRes === 'object' ? snapRes?.descriptor || null : null;
       if (!dataUrl || !dataUrl.includes('base64,')) {
         throw new Error('Video stream snapshot returned empty frame.');
       }
       const b64 = dataUrl.split('base64,')[1];
-      return { base64: b64, dataUrl, uri: '', width: 240, height: 180 };
+      return { base64: b64, dataUrl, descriptor, uri: '', width: 240, height: 180 };
     }
 
     if (cameraRef.current) {
@@ -335,6 +339,7 @@ function BiometricGateway({
       return {
         base64: pic.base64,
         dataUrl: `data:image/jpeg;base64,${pic.base64}`,
+        descriptor: null,
         uri: pic.uri || '',
         width: pic.width || 640,
         height: pic.height || 480,
@@ -385,7 +390,8 @@ function BiometricGateway({
           frame.base64,
           frame.width,
           frame.height,
-          tag || 'CAP'
+          tag || 'CAP',
+          frame.descriptor || null
         );
         if (!fp) {
           throw new Error('Could not compute multi-zone biometric signature.');
@@ -598,7 +604,8 @@ function BiometricGateway({
           frame.base64,
           frame.width,
           frame.height,
-          stage.startsWith('FACE') ? 'LF' : 'HAND'
+          stage.startsWith('FACE') ? 'LF' : 'HAND',
+          frame.descriptor || mpHints?.descriptor || null
         );
         if (!mountedRef.current || !fp) return;
         const prevSig = prevScanSigRef.current;
@@ -660,7 +667,7 @@ function BiometricGateway({
           } else {
             setStageLockFlash(false);
             setAccessDeniedAlert(false);
-            setLoginFeedback(`${meta.prompt} • ${pct}% (NEED 65%)`);
+            setLoginFeedback(`${meta.prompt} • ${pct}% (NEED 66%)`);
           }
         } else {
           // HAND_RIGHT or HAND_LEFT stage
@@ -768,7 +775,7 @@ function BiometricGateway({
             });
           } else {
             setAccessDeniedAlert(false);
-            setLoginFeedback(`${meta.prompt} • ${pct}% (NEED 64%)`);
+            setLoginFeedback(`${meta.prompt} • ${pct}% (NEED 66%)`);
           }
         }
       } catch (err) {
@@ -825,18 +832,20 @@ function BiometricGateway({
           const resolver = pendingSnapResolversRef.current[msg.reqId];
           if (resolver) {
             delete pendingSnapResolversRef.current[msg.reqId];
-            resolver(msg.dataUrl || '');
+            resolver({ dataUrl: msg.dataUrl || '', descriptor: msg.descriptor || null });
           }
           return;
         }
         if (msg.type === 'BIOMETRIC_FRAME') {
           const faceCount = msg.faceCount ?? 0;
           const handLive = Boolean(msg.handDetected && Array.isArray(msg.landmarks) && msg.landmarks.length === 21);
+          const frameYaw = typeof msg.yawOffset === 'number' ? msg.yawOffset : 0;
 
           if (tab === 'CREATE') {
             if (enrollStep <= 2) {
               setFaceOverlayVisible(faceCount > 0);
               setLiveFaceBox(faceCount > 0 ? msg.faceBox || null : null);
+              setLiveYawOffset((prev) => prev * 0.5 + frameYaw * 0.5);
               setHandOverlayVisible(false);
               setStageHandLandmarks(null);
             } else {
@@ -857,13 +866,25 @@ function BiometricGateway({
               setStageHandLandmarks(null);
               if (faceCount > 0) {
                 setFaceOverlayVisible(true);
-                setLiveFaceBox(msg.faceBox || null);
-                if (!isCapturingRef.current && now - lastVerifyAttemptRef.current >= 820) {
+                setLiveFaceBox((prevBox) => {
+                  const nb = msg.faceBox;
+                  if (!nb) return prevBox;
+                  if (!prevBox) return nb;
+                  return {
+                    x1: prevBox.x1 * 0.5 + nb.x1 * 0.5,
+                    y1: prevBox.y1 * 0.5 + nb.y1 * 0.5,
+                    x2: prevBox.x2 * 0.5 + nb.x2 * 0.5,
+                    y2: prevBox.y2 * 0.5 + nb.y2 * 0.5,
+                  };
+                });
+                setLiveYawOffset((prev) => prev * 0.5 + frameYaw * 0.5);
+                if (!isCapturingRef.current && now - lastVerifyAttemptRef.current >= 700) {
                   verifySingleSnapshotForStage(false, msg);
                 }
               } else {
                 setFaceOverlayVisible(false);
                 setLiveFaceBox(null);
+                setLiveYawOffset(0);
               }
             } else {
               // Stages 3 & 4: real 21-pt MediaPipe HandLandmarker streamed at 30-60 FPS
@@ -1100,7 +1121,7 @@ function BiometricGateway({
             />
           )}
 
-          {/* Multi-Node Face Ray-Tracing Overlay ONLY inside BiometricGateway (CREATE & LOGIN Steps 1-2) */}
+          {/* 3-Phase Dynamic 14-Node Face Topology Overlay ONLY inside BiometricGateway */}
           {((tab === 'CREATE' && enrollStep <= 2 && (faceOverlayVisible || !mediapipeArmed)) ||
             (tab === 'LOGIN' && isFaceLoginStage && faceOverlayVisible)) &&
             isAccessEnabled &&
@@ -1111,6 +1132,8 @@ function BiometricGateway({
                 height={visorRect.h}
                 visible={true}
                 faceBox={liveFaceBox}
+                yawOffset={liveYawOffset}
+                scanKey={`${tab}-${enrollStep}-${loginStage}`}
                 direction={
                   tab === 'CREATE'
                     ? enrollStep === 1
@@ -1196,6 +1219,8 @@ function BiometricGateway({
               ]}
             >
               <Text
+                numberOfLines={1}
+                ellipsizeMode="tail"
                 style={[
                   styles.confidenceText,
                   accessDeniedAlert && { color: COLORS.alert },
@@ -1203,7 +1228,7 @@ function BiometricGateway({
                 ]}
               >
                 {isCameraReady
-                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • ${mediapipeArmed ? '60 FPS MP' : useNativeFallback ? 'NATIVE' : 'LIVE'}`
+                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • LIVE TRACKING`
                   : 'INITIALIZING...'}
               </Text>
             </View>
@@ -1731,16 +1756,17 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 8,
     left: 8,
+    maxWidth: '64%',
     backgroundColor: 'rgba(19, 22, 28, 0.9)',
     borderWidth: 1.5,
     borderColor: COLORS.accent,
     borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
   },
   confidenceText: {
     color: COLORS.accent,
-    fontSize: 9,
+    fontSize: 8.5,
     fontFamily: 'monospace',
     fontWeight: '900',
   },
