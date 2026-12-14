@@ -6,6 +6,12 @@
     "logs": [
       {
         "dateLabel": "TODAY • 15 DEC 2026",
+        "time": "03:30 AM",
+        "duration": "00m 27s",
+        "turns": []
+      },
+      {
+        "dateLabel": "TODAY • 15 DEC 2026",
         "time": "03:29 AM",
         "duration": "00m 08s",
         "turns": []
