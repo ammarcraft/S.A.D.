@@ -3,53 +3,92 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_BRIDGE_ADDRESS } from '../constants/theme';
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 
-const HIGH_FREQ_ACTIONS = new Set(['CURSOR', 'SCROLL']);
+const HIGH_FREQ_ACTIONS = new Set(['CURSOR', 'AIR_MOUSE_MOVE', 'SCROLL']);
 const LAST_WS_URL_KEY = '@sad_last_ws_url';
 const NTFY_POLL_URL = 'https://ntfy.sh/sad_ammar_bridge_8765/json?poll=1';
 const FALLBACK_TUNNEL_URL = 'wss://5cba4e99ef1d82.app.lhr.life';
-const PRIORITY_ANCHORS = [
-  FALLBACK_TUNNEL_URL,
-  'ws://127.0.0.1:8765',
-  'ws://10.245.166.220:8765',
-];
-const SUBNET_BATCH_SIZE = 30;
-const FIRST_BATCH_TIMEOUT_MS = 2800;
-const BATCH_PROBE_TIMEOUT_MS = 450;
+const WS_HANDSHAKE_TIMEOUT_MS = 2500;
 const HEARTBEAT_INTERVAL_MS = 15000;
+const HTTPS_POLL_INTERVAL_MS = 1200;
 
+function isPrivateLanHost(host) {
+  if (!host) return false;
+  const cleanHost = String(host).split(':')[0].toLowerCase();
+  if (cleanHost === '127.0.0.1' || cleanHost === 'localhost') return false;
+  return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(cleanHost);
+}
+
+/**
+ * Normalizes any pasted https://, http://, wss://, ws://, or bare tunnel host:
+ * - Tunnel domains -> wss://<host>/ws
+ * - Local 127.0.0.1 / IP:port -> ws://<host>[:port]
+ */
 export function sanitizeWsUrl(raw) {
   let compact = String(raw || '').replace(/\s+/g, '');
   if (!compact) return '';
 
-  // Auto-convert https:// -> wss:// and http:// -> ws://
   compact = compact
     .replace(/^https:\/+/i, 'wss://')
     .replace(/^http:\/+/i, 'ws://')
     .replace(/^wss:\/+/i, 'wss://')
-    .replace(/^ws:\/+/i, 'ws://');
+    .replace(/^ws:\/+/i, 'ws://')
+    .replace(/\/+$/, '');
 
   if (!/^wss?:\/\//i.test(compact)) {
-    const looksLikeLocalIp = /^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/.*)?$/i.test(compact) || /^localhost(?::\d+)?/i.test(compact);
-    compact = `${looksLikeLocalIp ? 'ws' : 'wss'}://${compact}`;
+    const looksLocal =
+      /^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/.*)?$/i.test(compact) ||
+      /^localhost(?::\d+)?(?:\/.*)?$/i.test(compact);
+    compact = `${looksLocal ? 'ws' : 'wss'}://${compact}`;
   }
 
-  return compact.replace(/\/+$/, '');
+  // Upgrade wss:// tunnels lacking an explicit /ws path to wss://<host>/ws
+  if (/^wss:\/\/[a-zA-Z0-9._-]+(?::\d+)?$/i.test(compact)) {
+    compact = `${compact}/ws`;
+  }
+  return compact;
 }
 
 export function isValidWsUrl(url) {
   return /^wss?:\/\/[a-zA-Z0-9._-]+(:\d{1,5})?(\/.*)?$/i.test(String(url || ''));
 }
 
-async function fetchLatestNtfyTunnelUrl(timeoutMs = 2200) {
+export function deriveHttpsBaseUrl(rawUrl) {
+  const clean = String(rawUrl || '').replace(/\s+/g, '').replace(/\/+$/, '');
+  if (!clean) return '';
+  const noScheme = clean.replace(/^(?:wss?|https?):\/\//i, '');
+  const hostPort = noScheme.split('/')[0];
+  if (!hostPort) return '';
+  if (/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(hostPort)) {
+    const hostOnly = hostPort.split(':')[0];
+    return `http://${hostOnly}:8080`;
+  }
+  if (/^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?$/i.test(hostPort)) {
+    const hostOnly = hostPort.split(':')[0];
+    return `http://${hostOnly}:8080`;
+  }
+  return `https://${hostPort}`;
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 2400) {
   let timer = null;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  if (controller) {
+    timer = setTimeout(() => {
+      try {
+        controller.abort();
+      } catch (_e) {}
+    }, timeoutMs);
+  }
   try {
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    if (controller) {
-      timer = setTimeout(() => {
-        try { controller.abort(); } catch (_e) {}
-      }, timeoutMs);
-    }
-    const res = await fetch(NTFY_POLL_URL, controller ? { signal: controller.signal } : undefined);
+    return await fetch(url, controller ? { ...options, signal: controller.signal } : options);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function fetchLatestNtfyTunnelUrl(timeoutMs = 2200) {
+  try {
+    const res = await fetchWithTimeout(NTFY_POLL_URL, {}, timeoutMs);
     if (!res || !res.ok) return '';
     const text = await res.text();
     if (!text) return '';
@@ -68,47 +107,58 @@ async function fetchLatestNtfyTunnelUrl(timeoutMs = 2200) {
         }
       } catch (_parseErr) {}
     }
-  } catch (_err) {
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  } catch (_err) {}
   return '';
 }
 
-function buildDiscoveryUrls(currentCleanUrl, ntfyTunnelUrl = '') {
+function buildPriorityWsUrls(currentCleanUrl, ntfyTunnelUrl = '') {
   const ordered = [];
   const seen = new Set();
   const pushUrl = (u) => {
     const clean = sanitizeWsUrl(u);
-    if (isValidWsUrl(clean) && !seen.has(clean)) {
-      seen.add(clean);
-      ordered.push(clean);
-    }
+    if (!isValidWsUrl(clean) || seen.has(clean)) return;
+    seen.add(clean);
+    ordered.push(clean);
   };
 
   if (ntfyTunnelUrl) pushUrl(ntfyTunnelUrl);
-  pushUrl(currentCleanUrl);
-  for (const anchor of PRIORITY_ANCHORS) pushUrl(anchor);
-
-  const pushSubnetRange = (prefix, maxHost = 254) => {
-    for (let host = 1; host <= maxHost; host++) {
-      pushUrl(`ws://${prefix}.${host}:8765`);
+  if (currentCleanUrl) {
+    const host = currentCleanUrl.replace(/^wss?:\/\//i, '').split('/')[0];
+    if (!isPrivateLanHost(host)) {
+      pushUrl(currentCleanUrl);
     }
-  };
-
-  pushSubnetRange('10.245.166', 254);
-
-  const ipMatch = String(currentCleanUrl || '').match(/^ws:\/\/(\d+\.\d+\.\d+)\.\d+(?::\d+)?/i);
-  if (ipMatch && ipMatch[1] && ipMatch[1] !== '10.245.166' && ipMatch[1] !== '127.0.0') {
-    pushSubnetRange(ipMatch[1], 254);
   }
+  pushUrl(FALLBACK_TUNNEL_URL);
+  pushUrl('ws://127.0.0.1:8765');
 
   return ordered;
 }
 
+function buildHttpsFallbackBases(ntfyTunnelUrl, currentCleanUrl) {
+  const ordered = [];
+  const seen = new Set();
+  const pushBase = (u) => {
+    const base = deriveHttpsBaseUrl(u);
+    if (!base || seen.has(base)) return;
+    const host = base.replace(/^https?:\/\//i, '').split('/')[0];
+    if (isPrivateLanHost(host)) return;
+    seen.add(base);
+    ordered.push(base);
+  };
+
+  if (ntfyTunnelUrl) pushBase(ntfyTunnelUrl);
+  if (currentCleanUrl) pushBase(currentCleanUrl);
+  pushBase(FALLBACK_TUNNEL_URL);
+  pushBase('http://127.0.0.1:8080');
+  return ordered;
+}
+
 /**
- * Rock-Solid WebSocket PC Bridge client (defaults to ws://127.0.0.1:8765, auto-probing 10.245.166.220 + subnet).
- * Uses wsRef + empty [] unmount effect so React state updates never tear down the active socket.
+ * Dual-Transport WebSocket + Automatic HTTPS Relay PC Bridge Client:
+ * - Polls https://ntfy.sh/sad_ammar_bridge_8765/json?poll=1 for rotating localhost.run URLs
+ * - Tries wss://<host>/ws (and ws://127.0.0.1:8765 for USB/local) first with 2500ms handshake timeout
+ * - Automatically engages HTTPS_BRIDGE (POST /api/cmd + 1200ms GET /api/state poll) if WS upgrades throttle
+ * - Strictly empty [] unmount lifecycle so UI updates never tear down an active bridge
  */
 export function usePcBridge({
   isAccessEnabled = false,
@@ -119,24 +169,33 @@ export function usePcBridge({
   onSensitivityUpdate,
   onVoiceResult,
 } = {}) {
-  const [address, setAddress] = useState(DEFAULT_BRIDGE_ADDRESS);
+  const [address, setAddress] = useState(() => sanitizeWsUrl(DEFAULT_BRIDGE_ADDRESS));
   const [status, setStatus] = useState('disconnected'); // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
+  const [transportMode, setTransportMode] = useState('NONE'); // 'NONE' | 'WS' | 'HTTPS'
   const [latencyMs, setLatencyMs] = useState(null);
   const [lastPayload, setLastPayload] = useState(null);
 
   const wsRef = useRef(null);
   const probeSocketsRef = useRef([]);
+  const transportModeRef = useRef('NONE');
+  const httpsBaseUrlRef = useRef('');
+  const httpsSeqRef = useRef(0);
+  const httpsFailCountRef = useRef(0);
+  const httpsCursorInFlightRef = useRef(false);
+  const lastHttpsCursorAtRef = useRef(0);
+
   const shouldConnectRef = useRef(false);
   const isScanningRef = useRef(false);
   const scanTokenRef = useRef(0);
   const reconnectTimerRef = useRef(null);
   const heartbeatTimerRef = useRef(null);
+  const httpsPollTimerRef = useRef(null);
   const connectTimeoutRef = useRef(null);
-  const addressRef = useRef(DEFAULT_BRIDGE_ADDRESS);
+  const addressRef = useRef(sanitizeWsUrl(DEFAULT_BRIDGE_ADDRESS));
   const attemptRef = useRef(0);
   const openConnectionRef = useRef(null);
   const clearTimersRef = useRef(null);
-  const closeSocketOnlyRef = useRef(null);
+  const closeTransportOnlyRef = useRef(null);
   const pendingQueueRef = useRef([]);
   const isAccessEnabledRef = useRef(Boolean(isAccessEnabled));
   isAccessEnabledRef.current = Boolean(isAccessEnabled);
@@ -144,7 +203,6 @@ export function usePcBridge({
   const lastPayloadRef = useRef(null);
   const lastPayloadUiAtRef = useRef(0);
   const manualDisconnectRef = useRef(false);
-  const lastAttemptAtRef = useRef(0);
   const statusRef = useRef(status);
   statusRef.current = status;
 
@@ -159,14 +217,32 @@ export function usePcBridge({
   const onVoiceResultRef = useRef(onVoiceResult);
   onVoiceResultRef.current = onVoiceResult;
 
-  // Restore last working URL from AsyncStorage and pre-fetch latest ntfy WSS tunnel URL on mount
+  const handleServerEvent = useCallback((msg) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (onMessageRef.current) onMessageRef.current(msg);
+    if (msg.type === 'PONG') {
+      const pingTs = typeof msg.ts === 'number' ? msg.ts : msg.t;
+      if (typeof pingTs === 'number') {
+        setLatencyMs(Math.max(1, Date.now() - pingTs));
+      }
+    } else if (msg.type === 'USERS_LIST' && Array.isArray(msg.users)) {
+      if (onUsersListRef.current) onUsersListRef.current(msg.users);
+    } else if (msg.type === 'SENSITIVITY_UPDATE' && typeof msg.value === 'number') {
+      if (onSensitivityRef.current) onSensitivityRef.current(msg.value);
+    } else if (msg.type === 'VOICE_COMMAND_RESULT') {
+      if (onVoiceResultRef.current) onVoiceResultRef.current(msg);
+    }
+  }, []);
+
+  // Restore valid tunnel URL (ignoring stale private LAN IPs) and fetch newest ntfy.sh tunnel on mount
   useEffect(() => {
     let mounted = true;
     AsyncStorage.getItem(LAST_WS_URL_KEY)
       .then((saved) => {
         if (!mounted || !saved) return;
         const clean = sanitizeWsUrl(saved);
-        if (isValidWsUrl(clean)) {
+        const host = clean.replace(/^wss?:\/\//i, '').split('/')[0];
+        if (isValidWsUrl(clean) && !isPrivateLanHost(host)) {
           addressRef.current = clean;
           setAddress(clean);
         }
@@ -204,6 +280,10 @@ export function usePcBridge({
       clearInterval(heartbeatTimerRef.current);
       heartbeatTimerRef.current = null;
     }
+    if (httpsPollTimerRef.current) {
+      clearInterval(httpsPollTimerRef.current);
+      httpsPollTimerRef.current = null;
+    }
     if (connectTimeoutRef.current) {
       clearTimeout(connectTimeoutRef.current);
       connectTimeoutRef.current = null;
@@ -227,9 +307,12 @@ export function usePcBridge({
     }
   }, []);
 
-  const closeSocketOnly = useCallback(() => {
+  const closeTransportOnly = useCallback(() => {
     scanTokenRef.current += 1;
     isScanningRef.current = false;
+    transportModeRef.current = 'NONE';
+    httpsBaseUrlRef.current = '';
+    setTransportMode('NONE');
     closeProbesOnly(null);
     if (wsRef.current) {
       try {
@@ -242,7 +325,7 @@ export function usePcBridge({
       wsRef.current = null;
     }
   }, [closeProbesOnly]);
-  closeSocketOnlyRef.current = closeSocketOnly;
+  closeTransportOnlyRef.current = closeTransportOnly;
 
   const scheduleReconnect = useCallback(() => {
     if (!shouldConnectRef.current) return;
@@ -252,18 +335,63 @@ export function usePcBridge({
       if (shouldConnectRef.current && openConnectionRef.current) {
         openConnectionRef.current();
       }
-    }, 2200);
+    }, 2400);
   }, []);
+
+  const postHttpCommand = useCallback(
+    async (payload) => {
+      const base = httpsBaseUrlRef.current;
+      if (!base || transportModeRef.current !== 'HTTPS') return false;
+      try {
+        const res = await fetchWithTimeout(
+          `${base}/api/cmd`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          },
+          3000
+        );
+        if (!res || !res.ok) return false;
+        const data = await res.json();
+        if (data && Array.isArray(data.replies)) {
+          for (const r of data.replies) handleServerEvent(r);
+        }
+        return true;
+      } catch (_err) {
+        return false;
+      }
+    },
+    [handleServerEvent]
+  );
+
+  const flushPendingQueue = useCallback(() => {
+    if (!isAccessEnabledRef.current || pendingQueueRef.current.length === 0) return;
+    const queued = [...pendingQueueRef.current];
+    pendingQueueRef.current = [];
+    if (transportModeRef.current === 'WS' && wsRef.current?.readyState === WebSocket.OPEN) {
+      for (const item of queued) {
+        try {
+          wsRef.current.send(JSON.stringify(item));
+        } catch (_e) {}
+      }
+    } else if (transportModeRef.current === 'HTTPS') {
+      for (const item of queued) {
+        postHttpCommand(item);
+      }
+    }
+  }, [postHttpCommand]);
 
   const activateWinnerSocket = useCallback(
     (sock, winningUrl) => {
-      // Immediately clear all retry, discovery, and timeout timers on open
       clearTimers();
       scanTokenRef.current += 1;
       isScanningRef.current = false;
       closeProbesOnly(sock);
       probeSocketsRef.current = [];
       wsRef.current = sock;
+      transportModeRef.current = 'WS';
+      httpsBaseUrlRef.current = '';
       attemptRef.current = 0;
 
       if (winningUrl) {
@@ -272,26 +400,14 @@ export function usePcBridge({
         AsyncStorage.setItem(LAST_WS_URL_KEY, winningUrl).catch(() => {});
       }
 
+      setTransportMode('WS');
       setStatus('connected');
 
       sock.onmessage = (event) => {
         if (wsRef.current !== sock) return;
         try {
           const msg = JSON.parse(event.data);
-          if (!msg) return;
-          if (onMessageRef.current) onMessageRef.current(msg);
-          if (msg.type === 'PONG') {
-            const pingTs = typeof msg.ts === 'number' ? msg.ts : msg.t;
-            if (typeof pingTs === 'number') {
-              setLatencyMs(Math.max(1, Date.now() - pingTs));
-            }
-          } else if (msg.type === 'USERS_LIST' && Array.isArray(msg.users)) {
-            if (onUsersListRef.current) onUsersListRef.current(msg.users);
-          } else if (msg.type === 'SENSITIVITY_UPDATE' && typeof msg.value === 'number') {
-            if (onSensitivityRef.current) onSensitivityRef.current(msg.value);
-          } else if (msg.type === 'VOICE_COMMAND_RESULT') {
-            if (onVoiceResultRef.current) onVoiceResultRef.current(msg);
-          }
+          handleServerEvent(msg);
         } catch (_err) {}
       };
 
@@ -300,6 +416,8 @@ export function usePcBridge({
       sock.onclose = () => {
         if (wsRef.current !== sock) return;
         wsRef.current = null;
+        transportModeRef.current = 'NONE';
+        setTransportMode('NONE');
         clearTimers();
         setLatencyMs(null);
         if (shouldConnectRef.current) {
@@ -310,18 +428,7 @@ export function usePcBridge({
         }
       };
 
-      if (pendingQueueRef.current.length > 0) {
-        const queued = [...pendingQueueRef.current];
-        pendingQueueRef.current = [];
-        if (isAccessEnabledRef.current) {
-          for (const item of queued) {
-            try {
-              sock.send(JSON.stringify(item));
-            } catch (_e) {}
-          }
-        }
-      }
-
+      flushPendingQueue();
       if (onConnectedRef.current && isAccessEnabledRef.current) {
         onConnectedRef.current();
       }
@@ -336,7 +443,89 @@ export function usePcBridge({
       sendPing();
       heartbeatTimerRef.current = setInterval(sendPing, HEARTBEAT_INTERVAL_MS);
     },
-    [clearTimers, closeProbesOnly, scheduleReconnect]
+    [clearTimers, closeProbesOnly, flushPendingQueue, handleServerEvent, scheduleReconnect]
+  );
+
+  const activateHttpsBridge = useCallback(
+    (baseUrl, initialSeq = 0, initialLatency = null) => {
+      clearTimers();
+      scanTokenRef.current += 1;
+      isScanningRef.current = false;
+      closeProbesOnly(null);
+      if (wsRef.current) {
+        try {
+          wsRef.current.onclose = null;
+          wsRef.current.close();
+        } catch (_e) {}
+        wsRef.current = null;
+      }
+
+      transportModeRef.current = 'HTTPS';
+      httpsBaseUrlRef.current = baseUrl;
+      httpsSeqRef.current = initialSeq;
+      httpsFailCountRef.current = 0;
+      attemptRef.current = 0;
+
+      const displayWs = sanitizeWsUrl(baseUrl);
+      if (displayWs) {
+        addressRef.current = displayWs;
+        setAddress(displayWs);
+        AsyncStorage.setItem(LAST_WS_URL_KEY, displayWs).catch(() => {});
+      }
+
+      if (initialLatency !== null) setLatencyMs(initialLatency);
+      setTransportMode('HTTPS');
+      setStatus('connected');
+
+      flushPendingQueue();
+      postHttpCommand({ action: 'GET_USERS' });
+      if (onConnectedRef.current && isAccessEnabledRef.current) {
+        onConnectedRef.current();
+      }
+
+      httpsPollTimerRef.current = setInterval(async () => {
+        if (transportModeRef.current !== 'HTTPS' || !httpsBaseUrlRef.current || !shouldConnectRef.current) {
+          return;
+        }
+        const t0 = Date.now();
+        try {
+          const res = await fetchWithTimeout(
+            `${httpsBaseUrlRef.current}/api/state?since=${httpsSeqRef.current}`,
+            {},
+            2200
+          );
+          if (!res || !res.ok) throw new Error('HTTPS state poll failed');
+          const data = await res.json();
+          httpsFailCountRef.current = 0;
+          setLatencyMs(Math.max(1, Date.now() - t0));
+
+          if (typeof data?.seq === 'number' && data.seq > httpsSeqRef.current) {
+            httpsSeqRef.current = data.seq;
+          }
+          if (Array.isArray(data?.events)) {
+            for (const evt of data.events) {
+              if (evt?.payload) handleServerEvent(evt.payload);
+            }
+          }
+        } catch (_err) {
+          httpsFailCountRef.current += 1;
+          if (httpsFailCountRef.current >= 4) {
+            clearTimers();
+            transportModeRef.current = 'NONE';
+            httpsBaseUrlRef.current = '';
+            setTransportMode('NONE');
+            setLatencyMs(null);
+            if (shouldConnectRef.current) {
+              setStatus('reconnecting');
+              scheduleReconnect();
+            } else {
+              setStatus('disconnected');
+            }
+          }
+        }
+      }, HTTPS_POLL_INTERVAL_MS);
+    },
+    [clearTimers, closeProbesOnly, flushPendingQueue, handleServerEvent, postHttpCommand, scheduleReconnect]
   );
 
   const probeBatchAsync = useCallback(
@@ -412,19 +601,57 @@ export function usePcBridge({
     []
   );
 
+  const probeHttpsFallbacksAsync = useCallback(async (bases, token) => {
+    if (!bases.length) return null;
+    try {
+      const checks = bases.map(async (base) => {
+        const t0 = Date.now();
+        const res = await fetchWithTimeout(`${base}/api/state?since=0`, {}, 2500);
+        if (!res || !res.ok) throw new Error('bad status');
+        const data = await res.json();
+        if (!data || !data.ok) throw new Error('not sad');
+        if (scanTokenRef.current !== token || !shouldConnectRef.current) {
+          throw new Error('stale');
+        }
+        return { base, seq: data.seq || 0, latency: Math.max(1, Date.now() - t0) };
+      });
+
+      return await new Promise((resolve) => {
+        let pending = checks.length;
+        let done = false;
+        for (const p of checks) {
+          p.then((winner) => {
+            if (!done) {
+              done = true;
+              resolve(winner);
+            }
+          }).catch(() => {
+            pending -= 1;
+            if (!done && pending <= 0) resolve(null);
+          });
+        }
+      });
+    } catch (_e) {
+      return null;
+    }
+  }, []);
+
   const openConnection = useCallback(async () => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+    if (
+      (transportModeRef.current === 'WS' && wsRef.current?.readyState === WebSocket.OPEN) ||
+      (transportModeRef.current === 'HTTPS' && Boolean(httpsBaseUrlRef.current))
+    ) {
       return;
     }
+
     clearTimers();
-    closeSocketOnly();
-    lastAttemptAtRef.current = Date.now();
+    closeTransportOnly();
 
     const myToken = scanTokenRef.current;
     isScanningRef.current = true;
     setStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting');
 
-    // Poll ntfy.sh for the latest published wss:// tunnel URL on every connect attempt
+    // Poll ntfy.sh for the newest rotating localhost.run URL
     const ntfyTunnelUrl = await fetchLatestNtfyTunnelUrl();
     if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
 
@@ -434,20 +661,25 @@ export function usePcBridge({
     }
 
     const cleanUrl = sanitizeWsUrl(addressRef.current);
-    const allCandidates = buildDiscoveryUrls(cleanUrl, ntfyTunnelUrl);
+    const wsCandidates = buildPriorityWsUrls(cleanUrl, ntfyTunnelUrl);
 
-    // Simultaneously probe ntfy tunnel URL, entered URL, fallback wss://, 127.0.0.1:8765, and LAN batches
-    for (let i = 0; i < allCandidates.length; i += SUBNET_BATCH_SIZE) {
-      if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
-      const chunk = allCandidates.slice(i, i + SUBNET_BATCH_SIZE);
-      const timeoutMs = i === 0 ? FIRST_BATCH_TIMEOUT_MS : BATCH_PROBE_TIMEOUT_MS;
-      const found = await probeBatchAsync(chunk, timeoutMs, myToken);
-      if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
+    // 1. Try WSS /ws (and ws://127.0.0.1:8765) first for 2500ms
+    const wsWinner = await probeBatchAsync(wsCandidates, WS_HANDSHAKE_TIMEOUT_MS, myToken);
+    if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
 
-      if (found) {
-        activateWinnerSocket(found.sock, found.url);
-        return;
-      }
+    if (wsWinner) {
+      activateWinnerSocket(wsWinner.sock, wsWinner.url);
+      return;
+    }
+
+    // 2. Automatic HTTPS_BRIDGE Relay Fallback if WSS did not open within 2500ms
+    const httpsBases = buildHttpsFallbackBases(ntfyTunnelUrl, cleanUrl);
+    const httpsWinner = await probeHttpsFallbacksAsync(httpsBases, myToken);
+    if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
+
+    if (httpsWinner) {
+      activateHttpsBridge(httpsWinner.base, httpsWinner.seq, httpsWinner.latency);
+      return;
     }
 
     isScanningRef.current = false;
@@ -457,7 +689,15 @@ export function usePcBridge({
     } else if (scanTokenRef.current === myToken) {
       setStatus('disconnected');
     }
-  }, [activateWinnerSocket, clearTimers, closeSocketOnly, probeBatchAsync, scheduleReconnect]);
+  }, [
+    activateHttpsBridge,
+    activateWinnerSocket,
+    clearTimers,
+    closeTransportOnly,
+    probeBatchAsync,
+    probeHttpsFallbacksAsync,
+    scheduleReconnect,
+  ]);
 
   openConnectionRef.current = openConnection;
 
@@ -473,12 +713,11 @@ export function usePcBridge({
     shouldConnectRef.current = false;
     attemptRef.current = 0;
     clearTimers();
-    closeSocketOnly();
+    closeTransportOnly();
     setLatencyMs(null);
     setStatus('disconnected');
-  }, [clearTimers, closeSocketOnly]);
+  }, [clearTimers, closeTransportOnly]);
 
-  // Tapping [LIVE] disconnects; tapping [CONNECT] starts discovery race immediately
   const toggleConnection = useCallback(() => {
     if (status === 'connected') {
       disconnect();
@@ -487,36 +726,57 @@ export function usePcBridge({
     }
   }, [status, connect, disconnect]);
 
-  // Trigger initial connect once when Phone Access turns ON (only reconnects on actual onclose)
+  // Initial connect when Phone Access turns ON (only reconnects on true drop)
   useEffect(() => {
     if (!isAccessEnabled) {
       return;
     }
+    const alreadyOpen =
+      (transportModeRef.current === 'WS' && wsRef.current?.readyState === WebSocket.OPEN) ||
+      (transportModeRef.current === 'HTTPS' && Boolean(httpsBaseUrlRef.current));
 
-    const activeSock = wsRef.current;
-    if (
-      (!activeSock || activeSock.readyState !== WebSocket.OPEN) &&
-      statusRef.current === 'disconnected' &&
-      !manualDisconnectRef.current &&
-      !isScanningRef.current
-    ) {
+    if (!alreadyOpen && statusRef.current === 'disconnected' && !manualDisconnectRef.current && !isScanningRef.current) {
       shouldConnectRef.current = true;
       openConnectionRef.current && openConnectionRef.current();
     }
   }, [isAccessEnabled]);
 
-  const sendRaw = useCallback((payload) => {
-    const sock = wsRef.current;
-    if (sock && sock.readyState === WebSocket.OPEN) {
-      try {
-        sock.send(JSON.stringify(payload));
-        return true;
-      } catch (_err) {
+  const sendRaw = useCallback(
+    (payload) => {
+      if (transportModeRef.current === 'WS') {
+        const sock = wsRef.current;
+        if (sock && sock.readyState === WebSocket.OPEN) {
+          try {
+            sock.send(JSON.stringify(payload));
+            return true;
+          } catch (_err) {
+            return false;
+          }
+        }
         return false;
       }
-    }
-    return false;
-  }, []);
+
+      if (transportModeRef.current === 'HTTPS' && httpsBaseUrlRef.current) {
+        if (HIGH_FREQ_ACTIONS.has(payload.action)) {
+          const now = Date.now();
+          if (httpsCursorInFlightRef.current || now - lastHttpsCursorAtRef.current < 65) {
+            return true;
+          }
+          lastHttpsCursorAtRef.current = now;
+          httpsCursorInFlightRef.current = true;
+          postHttpCommand(payload).finally(() => {
+            httpsCursorInFlightRef.current = false;
+          });
+          return true;
+        }
+        postHttpCommand(payload);
+        return true;
+      }
+
+      return false;
+    },
+    [postHttpCommand]
+  );
 
   const sendAction = useCallback(
     (payload, options = {}) => {
@@ -526,7 +786,6 @@ export function usePcBridge({
       const stamped = { ...payload, ts: Date.now() };
       lastPayloadRef.current = stamped;
 
-      // Never trigger React root state re-renders on 60fps CURSOR / SCROLL telemetry
       if (!HIGH_FREQ_ACTIONS.has(payload.action)) {
         const now = Date.now();
         if (now - lastPayloadUiAtRef.current >= 220) {
@@ -546,7 +805,6 @@ export function usePcBridge({
     [sendRaw]
   );
 
-  // Send one explicit status alert whenever user toggles Master Privacy Switch
   useEffect(() => {
     if (accessChangeSeq === 0 || accessChangeSeq === lastHandledSeqRef.current) {
       if (!isAccessEnabled) {
@@ -566,7 +824,7 @@ export function usePcBridge({
       };
       setLastPayload({ ...grantNotice, ts: Date.now() });
       sendRaw(grantNotice);
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && onConnectedRef.current) {
+      if (statusRef.current === 'connected' && onConnectedRef.current) {
         onConnectedRef.current();
       }
     } else {
@@ -622,12 +880,12 @@ export function usePcBridge({
     [sendAction]
   );
 
-  // Strictly empty [] dependency array so React state updates never close wsRef
+  // Strictly empty [] dependency array so UI re-renders never tear down active bridge
   useEffect(() => {
     return () => {
       shouldConnectRef.current = false;
       if (clearTimersRef.current) clearTimersRef.current();
-      if (closeSocketOnlyRef.current) closeSocketOnlyRef.current();
+      if (closeTransportOnlyRef.current) closeTransportOnlyRef.current();
     };
   }, []);
 
@@ -635,6 +893,7 @@ export function usePcBridge({
     address,
     setAddress: updateAddress,
     status,
+    transportMode,
     isConnected: status === 'connected',
     latencyMs,
     lastPayload,
