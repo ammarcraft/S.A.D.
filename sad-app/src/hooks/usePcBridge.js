@@ -12,7 +12,7 @@ const PRIORITY_ANCHORS = [
 const SUBNET_BATCH_SIZE = 30;
 const FIRST_BATCH_TIMEOUT_MS = 1000;
 const BATCH_PROBE_TIMEOUT_MS = 450;
-const HEARTBEAT_INTERVAL_MS = 4000;
+const HEARTBEAT_INTERVAL_MS = 5000;
 
 function sanitizeWsUrl(raw) {
   const compact = String(raw || '').replace(/\s+/g, '');
@@ -66,6 +66,7 @@ export function usePcBridge({
   isAccessEnabled = false,
   accessChangeSeq = 0,
   onConnected,
+  onMessage,
   onUsersList,
   onSensitivityUpdate,
   onVoiceResult,
@@ -101,6 +102,8 @@ export function usePcBridge({
 
   const onConnectedRef = useRef(onConnected);
   onConnectedRef.current = onConnected;
+  const onMessageRef = useRef(onMessage);
+  onMessageRef.current = onMessage;
   const onUsersListRef = useRef(onUsersList);
   onUsersListRef.current = onUsersList;
   const onSensitivityRef = useRef(onSensitivityUpdate);
@@ -216,6 +219,7 @@ export function usePcBridge({
         try {
           const msg = JSON.parse(event.data);
           if (!msg) return;
+          if (onMessageRef.current) onMessageRef.current(msg);
           if (msg.type === 'PONG') {
             const pingTs = typeof msg.ts === 'number' ? msg.ts : msg.t;
             if (typeof pingTs === 'number') {
@@ -349,6 +353,9 @@ export function usePcBridge({
   );
 
   const openConnection = useCallback(async () => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      return;
+    }
     clearTimers();
     closeSocketOnly();
     lastAttemptAtRef.current = Date.now();
@@ -411,7 +418,7 @@ export function usePcBridge({
     }
   }, [status, connect, disconnect]);
 
-  // Auto-retry while disconnected when isAccessEnabled is true (never aborts active LIVE socket or scan)
+  // Trigger initial connect once when Phone Access turns ON (only reconnects on actual onclose)
   useEffect(() => {
     if (!isAccessEnabled) {
       return;
@@ -427,24 +434,6 @@ export function usePcBridge({
       shouldConnectRef.current = true;
       openConnectionRef.current && openConnectionRef.current();
     }
-
-    const retryInterval = setInterval(() => {
-      if (!isAccessEnabledRef.current || manualDisconnectRef.current || isScanningRef.current) {
-        return;
-      }
-      const sock = wsRef.current;
-      const isOpen = sock && sock.readyState === WebSocket.OPEN;
-      if (isOpen || statusRef.current === 'connected') return;
-
-      if (Date.now() - lastAttemptAtRef.current >= 2150) {
-        shouldConnectRef.current = true;
-        if (openConnectionRef.current) {
-          openConnectionRef.current();
-        }
-      }
-    }, 2200);
-
-    return () => clearInterval(retryInterval);
   }, [isAccessEnabled]);
 
   const sendRaw = useCallback((payload) => {
