@@ -516,3 +516,4 @@ export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold 
     trackedCentroid: liveSig.trackedCentroid || { x: 0.5, y: 0.56 },
     isWallOrEmpty: false,
   };
+}
