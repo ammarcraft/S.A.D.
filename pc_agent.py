@@ -1255,8 +1255,9 @@ async def handle_client(websocket):
             data = json.loads(message)
             action = data.get("action")
 
-            if action == "PING":
-                await websocket.send(json.dumps({"type": "PONG", "t": data.get("t")}))
+            if action == "PING" or data.get("type") == "PING":
+                ts_val = data.get("ts") if data.get("ts") is not None else data.get("t")
+                await websocket.send(json.dumps({"type": "PONG", "ts": ts_val, "t": ts_val}))
 
             elif action == "HELLO" or data.get("type") == "HELLO":
                 ts = datetime.now().strftime("%H:%M:%S")
@@ -1513,7 +1514,14 @@ async def main():
     print(" Continuous Edge-Glide + Knock Popup + Comms ACTIVE")
     print("====================================================")
     try:
-        async with websockets.serve(handle_client, "0.0.0.0", 8765, reuse_address=True):
+        async with websockets.serve(
+            handle_client,
+            "0.0.0.0",
+            8765,
+            reuse_address=True,
+            ping_interval=None,
+            ping_timeout=None,
+        ):
             await asyncio.Future()
     finally:
         glide_task.cancel()
