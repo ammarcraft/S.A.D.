@@ -27,6 +27,7 @@ export default function TopBridgeBar({
   address,
   onChangeAddress,
   bridgeStatus,
+  transportMode = 'NONE',
   latencyMs,
   onToggleConnect,
   activeMode,
@@ -44,7 +45,11 @@ export default function TopBridgeBar({
     ? COLORS.amber
     : COLORS.textSecondary;
 
-  const buttonLabel = isConnected ? 'LIVE' : 'CONNECT';
+  const buttonLabel = isConnected
+    ? transportMode === 'HTTPS'
+      ? 'LIVE [HTTPS]'
+      : 'LIVE'
+    : 'CONNECT';
   const pulseOn = frameTick % 2 === 0;
 
   return (
@@ -159,6 +164,7 @@ export default function TopBridgeBar({
           ]}
         >
           <Text
+            numberOfLines={1}
             style={[
               styles.linkBtnText,
               isConnected && styles.linkBtnTextActive,
