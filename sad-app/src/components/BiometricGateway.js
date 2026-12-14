@@ -26,9 +26,14 @@ import {
   matchDirectionalFace,
   matchDirectionalHand,
 } from '../utils/biometricMath';
+import {
+  PALM_EMA_ALPHA,
+  articulateHand21,
+} from '../utils/handSkeletonKinematics';
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 
 const AUTO_SCAN_INTERVAL_MS = 750;
+const HAND_TRACK_INTERVAL_MS = 280;
 const FACE_MIN_CONFIDENCE = 0.65;
 const HAND_MIN_CONFIDENCE = 0.64;
 
@@ -133,6 +138,7 @@ function BiometricGateway({
   const stageCooldownUntilRef = useRef(0);
   const lockTimerRef = useRef(null);
   const prevScanSigRef = useRef(null);
+  const handCentroidEmaRef = useRef({ x: 0.5, y: 0.56, vx: 0, vy: 0 });
   const mountedRef = useRef(true);
 
   const [isCapturing, setIsCapturing] = useState(false);
@@ -149,6 +155,7 @@ function BiometricGateway({
   const [accessDeniedAlert, setAccessDeniedAlert] = useState(false);
   const [faceOverlayVisible, setFaceOverlayVisible] = useState(false);
   const [handOverlayVisible, setHandOverlayVisible] = useState(false);
+  const [stageHandLandmarks, setStageHandLandmarks] = useState(null);
 
   // 4-Step CREATE ACCOUNT Wizard state
   const [enrollStep, setEnrollStep] = useState(1);
@@ -219,6 +226,7 @@ function BiometricGateway({
       lockTimerRef.current = null;
     }
     prevScanSigRef.current = null;
+    handCentroidEmaRef.current = { x: 0.5, y: 0.56, vx: 0, vy: 0 };
     setLoginStage('FACE_RIGHT');
     setVerifiedStages([]);
     setStageLockFlash(false);
@@ -226,6 +234,7 @@ function BiometricGateway({
     setAccessDeniedAlert(false);
     setFaceOverlayVisible(false);
     setHandOverlayVisible(false);
+    setStageHandLandmarks(null);
     setLoginFeedback('TURN FACE RIGHT (AUTO 750ms)');
     stageCooldownUntilRef.current = 0;
   }, []);
@@ -286,8 +295,9 @@ function BiometricGateway({
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
       try {
+        const isHandStep = stage === 'HAND_RIGHT' || stage === 'HAND_LEFT';
         const photo = await cameraRef.current.takePictureAsync({
-          quality: 0.4,
+          quality: isHandStep ? 0.3 : 0.4,
           base64: true,
         });
         if (!photo?.uri || !photo?.base64) {
@@ -507,8 +517,9 @@ function BiometricGateway({
       let tempUri = '';
 
       try {
+        const isHandStep = stage === 'HAND_RIGHT' || stage === 'HAND_LEFT';
         const photo = await cameraRef.current.takePictureAsync({
-          quality: 0.4,
+          quality: isHandStep ? 0.3 : 0.4,
           base64: true,
         });
         if (!photo?.base64) {
@@ -605,6 +616,7 @@ function BiometricGateway({
           // Strict Presence Gate: hide hand skeleton completely on empty wall OR face-only frame
           if (res.isWallOrEmpty) {
             setHandOverlayVisible(false);
+            setStageHandLandmarks(null);
             setAccessDeniedAlert(true);
             setLoginFeedback(`ACCESS DENIED — BIOMETRIC MISMATCH (${pct}%)`);
             return;
@@ -612,6 +624,7 @@ function BiometricGateway({
 
           if (res.faceOnlyBlocked) {
             setHandOverlayVisible(false);
+            setStageHandLandmarks(null);
             setAccessDeniedAlert(true);
             setLoginFeedback(`${meta.prompt} — FACE ALONE BLOCKED`);
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
@@ -623,7 +636,28 @@ function BiometricGateway({
             return;
           }
 
-          setHandOverlayVisible(Boolean(res.handPresent || res.matched));
+          const handAlive = Boolean(res.handPresent || res.matched);
+          setHandOverlayVisible(handAlive);
+          if (handAlive) {
+            const rawC = res.trackedCentroid || { x: 0.5, y: 0.56 };
+            const prevEma = handCentroidEmaRef.current;
+            const nx = prevEma.x * (1 - PALM_EMA_ALPHA) + rawC.x * PALM_EMA_ALPHA;
+            const ny = prevEma.y * (1 - PALM_EMA_ALPHA) + rawC.y * PALM_EMA_ALPHA;
+            const vx = nx - prevEma.x;
+            const vy = ny - prevEma.y;
+            handCentroidEmaRef.current = { x: nx, y: ny, vx, vy };
+            setStageHandLandmarks(
+              articulateHand21({
+                palmX: nx,
+                palmY: ny,
+                vx,
+                vy,
+                side: stage === 'HAND_RIGHT' ? 'Right' : 'Left',
+              })
+            );
+          } else {
+            setStageHandLandmarks(null);
+          }
 
           if (res.matched) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -633,14 +667,15 @@ function BiometricGateway({
 
             if (stage === 'HAND_RIGHT') {
               setLoginFeedback(`RIGHT HAND VERIFIED (${pct}%) -> RAISE LEFT HAND`);
-              stageCooldownUntilRef.current = Date.now() + 450;
+              stageCooldownUntilRef.current = Date.now() + 360;
               if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
               lockTimerRef.current = setTimeout(() => {
                 if (!mountedRef.current) return;
                 setStageLockFlash(false);
                 setHandOverlayVisible(false);
+                setStageHandLandmarks(null);
                 setLoginStage('HAND_LEFT');
-              }, 380);
+              }, 320);
             } else {
               // Stage 4/4 Verified -> Auto-Unlock into Main HUD
               setLoginFeedback(`4/4 VERIFIED (${pct}%) -> UNLOCKING HUD`);
@@ -696,7 +731,7 @@ function BiometricGateway({
     ]
   );
 
-  // Hands-Free 800ms auto-advance loop on [LOGIN]
+  // Hands-Free auto-advance loop: 750ms on Face Steps 1-2, 280ms live hand tracker on Steps 3-4
   useEffect(() => {
     if (verifyTimerRef.current) {
       clearInterval(verifyTimerRef.current);
@@ -713,11 +748,16 @@ function BiometricGateway({
       return;
     }
 
+    const scanMs =
+      loginStage === 'HAND_RIGHT' || loginStage === 'HAND_LEFT'
+        ? HAND_TRACK_INTERVAL_MS
+        : AUTO_SCAN_INTERVAL_MS;
+
     verifyTimerRef.current = setInterval(() => {
       if (!isCapturingRef.current) {
         verifyLoginStage(false);
       }
-    }, AUTO_SCAN_INTERVAL_MS);
+    }, scanMs);
 
     return () => {
       if (verifyTimerRef.current) {
@@ -725,7 +765,7 @@ function BiometricGateway({
         verifyTimerRef.current = null;
       }
     };
-  }, [tab, selectedProfile, isAccessEnabled, hasPermission, isCameraReady, verifyLoginStage]);
+  }, [tab, selectedProfile, isAccessEnabled, hasPermission, isCameraReady, loginStage, verifyLoginStage]);
 
   const activeStageMeta = STAGE_META[loginStage];
   const isFaceLoginStage = loginStage === 'FACE_RIGHT' || loginStage === 'FACE_LEFT';
@@ -891,7 +931,7 @@ function BiometricGateway({
               />
             )}
 
-          {/* Stages 3 & 4 Classic 21-Point Teal/Orange Hand Skeleton (strict hand presence gate) */}
+          {/* Stages 3 & 4 Live 21-Point Tactical Hand Skeleton (strict hand presence gate) */}
           {((tab === 'LOGIN' && !isFaceLoginStage && handOverlayVisible) ||
             (tab === 'CREATE' && enrollStep >= 3 && Boolean(activeStepUri))) &&
             isAccessEnabled &&
@@ -901,7 +941,7 @@ function BiometricGateway({
                 width={visorRect.w}
                 height={visorRect.h}
                 handDetected={true}
-                showFaceBrackets={false}
+                landmarks={tab === 'LOGIN' ? stageHandLandmarks : null}
                 alertMode={tab === 'LOGIN' && accessDeniedAlert}
               />
             )}
@@ -968,7 +1008,7 @@ function BiometricGateway({
                 ]}
               >
                 {isCameraReady
-                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • AUTO 750ms`
+                  ? `MATCH: ${Math.round(matchConfidence * 100)}% • AUTO ${isFaceLoginStage ? '750ms' : '280ms'}`
                   : 'INITIALIZING CAMERA...'}
               </Text>
             </View>

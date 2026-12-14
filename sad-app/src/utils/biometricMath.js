@@ -142,29 +142,62 @@ export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, 
   const upperEnergy = Number(avgRange(rawBands, 2, 11).toFixed(4));
   const lowerEnergy = Number(avgRange(rawBands, 13, 22).toFixed(4));
 
+  // Position-invariant skin-tone chrominance ratio & peripheral hand-zone energy
+  const skinChrominanceRatio = Number(
+    Math.max(
+      0,
+      Math.min(1, (skinDistribution * 0.65 + (1 - Math.abs(upperEnergy - lowerEnergy)) * 0.35))
+    ).toFixed(4)
+  );
+  const handZoneEnergy = Number(
+    ((avgRange(rawBands, 0, 6) + avgRange(rawBands, 16, 24)) / 2).toFixed(4)
+  );
+
+  // Spatial centroid estimation across bands for real-time 280ms hand tracking
+  let weightedY = 0;
+  let totalBandW = 0;
+  let evenSpread = 0;
+  let oddSpread = 0;
+  for (let b = 0; b < BAND_COUNT; b++) {
+    const w = rawBands[b] + 0.01;
+    weightedY += (b / (BAND_COUNT - 1)) * w;
+    totalBandW += w;
+    if (b % 2 === 0) evenSpread += rawSpread[b];
+    else oddSpread += rawSpread[b];
+  }
+  const centroidY = Number(
+    Math.max(0.28, Math.min(0.78, 0.28 + (weightedY / Math.max(0.01, totalBandW)) * 0.50)).toFixed(3)
+  );
+  const asym = (oddSpread - evenSpread) / Math.max(0.1, oddSpread + evenSpread);
+  const centroidX = Number(Math.max(0.26, Math.min(0.74, 0.5 + asym * 0.35)).toFixed(3));
+
   // Flat-scene anti-spoof indicator: empty walls or covered lens produce tiny variance & flat spread
   const isFlatOrCovered = !valid || aspectEnergy < 0.068 || bandStd < 0.011;
 
-  // Directional edge-gradient profile across upper / mid / lower third transitions
+  // Directional edge-gradient orientation & profile across upper / mid / lower third transitions
   const leftGradient = avgRange(rawBands, 2, 10) - avgRange(rawBands, 14, 22);
   const rightGradient = avgRange(rawSpread, 2, 10) - avgRange(rawSpread, 14, 22);
+  const gradOrientation = Number(
+    Math.atan2(leftGradient, Math.max(0.01, aspectEnergy)).toFixed(4)
+  );
   const directionalEdgeProfile = {
     slope: Number(leftGradient.toFixed(4)),
     spreadSlope: Number(rightGradient.toFixed(4)),
+    gradOrientation,
     centerToEdgeRatio: Number((centerDensity / Math.max(0.03, surroundDensity)).toFixed(4)),
   };
 
   const faceCenterHash = computeSignatureHash(tag, [
     ...bands24.slice(6, 18),
     eyeBandEnergy,
-    skinDistribution,
+    skinChrominanceRatio,
   ]);
 
   const handEdgeHash = computeSignatureHash('HH', [
     ...rawSpread.slice(4, 20),
     aspectEnergy,
-    upperEnergy,
-    lowerEnergy,
+    handZoneEnergy,
+    gradOrientation,
   ]);
 
   return {
@@ -175,7 +208,11 @@ export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, 
     eyeBandContrast: eyeBandEnergy,
     skinDistribution,
     skinRatio: skinDistribution,
+    skinChrominanceRatio,
     aspectEnergy,
+    handZoneEnergy,
+    gradOrientation,
+    trackedCentroid: { x: centroidX, y: centroidY },
     directionalEdgeProfile,
     handEdgeHash,
     handEdgeSignature: handEdgeHash,
@@ -188,7 +225,7 @@ export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, 
     isFlatOrCovered,
     aspect: width && height ? Number((width / height).toFixed(3)) : 0.75,
     capturedAt: Date.now(),
-    hash: computeSignatureHash(tag, [eyeBandEnergy, skinDistribution, aspectEnergy, ...bands24.slice(0, 8)]),
+    hash: computeSignatureHash(tag, [eyeBandEnergy, skinChrominanceRatio, aspectEnergy, ...bands24.slice(0, 8)]),
   };
 }
 
@@ -435,24 +472,40 @@ export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold 
   }
 
   const handConf = scoreHandSimilarity(liveSig, targetHandSig);
+  const orientShift =
+    faceCandidates.length > 0 && faceCandidates[0]?.gradOrientation !== undefined
+      ? Math.abs((liveSig.gradOrientation || 0) - (faceCandidates[0].gradOrientation || 0))
+      : 0;
+  const handEnergyGain =
+    faceCandidates.length > 0 && faceCandidates[0]?.handZoneEnergy !== undefined
+      ? Math.abs((liveSig.handZoneEnergy || 0) - (faceCandidates[0].handZoneEnergy || 0))
+      : 0;
+
   const handShiftedFromFace =
-    faceZoneDelta >= 0.085 ||
-    motionDelta >= 0.045 ||
+    faceZoneDelta >= 0.08 ||
+    motionDelta >= 0.042 ||
+    orientShift >= 0.14 ||
+    handEnergyGain >= 0.035 ||
     handConf >= bestFaceConf + 0.025 ||
     bestFaceConf < 0.68;
 
-  if (bestFaceConf >= 0.71 && !handShiftedFromFace) {
+  if (bestFaceConf >= 0.70 && !handShiftedFromFace) {
     return {
       matched: false,
       handPresent: false,
       faceOnlyBlocked: true,
       confidence: handConf,
       faceConfidence: bestFaceConf,
+      trackedCentroid: null,
       isWallOrEmpty: false,
     };
   }
 
-  const handPresent = handConf >= 0.48 || faceZoneDelta >= 0.08 || motionDelta >= 0.04;
+  const handPresent =
+    handConf >= 0.48 ||
+    faceZoneDelta >= 0.08 ||
+    motionDelta >= 0.04 ||
+    handEnergyGain >= 0.035;
 
   return {
     matched: handConf >= threshold && handPresent,
@@ -460,6 +513,6 @@ export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold 
     faceOnlyBlocked: false,
     confidence: handConf,
     faceConfidence: bestFaceConf,
+    trackedCentroid: liveSig.trackedCentroid || { x: 0.5, y: 0.56 },
     isWallOrEmpty: false,
   };
-}
