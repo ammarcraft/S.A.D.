@@ -5,30 +5,77 @@ import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 
 const HIGH_FREQ_ACTIONS = new Set(['CURSOR', 'SCROLL']);
 const LAST_WS_URL_KEY = '@sad_last_ws_url';
+const NTFY_POLL_URL = 'https://ntfy.sh/sad_ammar_bridge_8765/json?poll=1';
+const FALLBACK_TUNNEL_URL = 'wss://5cba4e99ef1d82.app.lhr.life';
 const PRIORITY_ANCHORS = [
+  FALLBACK_TUNNEL_URL,
   'ws://127.0.0.1:8765',
   'ws://10.245.166.220:8765',
 ];
 const SUBNET_BATCH_SIZE = 30;
-const FIRST_BATCH_TIMEOUT_MS = 1000;
+const FIRST_BATCH_TIMEOUT_MS = 2800;
 const BATCH_PROBE_TIMEOUT_MS = 450;
-const HEARTBEAT_INTERVAL_MS = 5000;
+const HEARTBEAT_INTERVAL_MS = 15000;
 
-function sanitizeWsUrl(raw) {
-  const compact = String(raw || '').replace(/\s+/g, '');
+export function sanitizeWsUrl(raw) {
+  let compact = String(raw || '').replace(/\s+/g, '');
   if (!compact) return '';
-  const withScheme = /^ws:\/\//i.test(compact)
-    ? compact
-    : compact.replace(/^ws:\/*/i, 'ws://');
-  const finalUrl = /^ws:\/\//i.test(withScheme) ? withScheme : `ws://${withScheme}`;
-  return finalUrl.replace(/^ws:\/+/i, 'ws://');
+
+  // Auto-convert https:// -> wss:// and http:// -> ws://
+  compact = compact
+    .replace(/^https:\/+/i, 'wss://')
+    .replace(/^http:\/+/i, 'ws://')
+    .replace(/^wss:\/+/i, 'wss://')
+    .replace(/^ws:\/+/i, 'ws://');
+
+  if (!/^wss?:\/\//i.test(compact)) {
+    const looksLikeLocalIp = /^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/.*)?$/i.test(compact) || /^localhost(?::\d+)?/i.test(compact);
+    compact = `${looksLikeLocalIp ? 'ws' : 'wss'}://${compact}`;
+  }
+
+  return compact.replace(/\/+$/, '');
 }
 
-function isValidWsUrl(url) {
-  return /^ws:\/\/[a-zA-Z0-9._-]+(:\d{1,5})?(\/.*)?$/.test(url);
+export function isValidWsUrl(url) {
+  return /^wss?:\/\/[a-zA-Z0-9._-]+(:\d{1,5})?(\/.*)?$/i.test(String(url || ''));
 }
 
-function buildDiscoveryUrls(currentCleanUrl) {
+async function fetchLatestNtfyTunnelUrl(timeoutMs = 2200) {
+  let timer = null;
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    if (controller) {
+      timer = setTimeout(() => {
+        try { controller.abort(); } catch (_e) {}
+      }, timeoutMs);
+    }
+    const res = await fetch(NTFY_POLL_URL, controller ? { signal: controller.signal } : undefined);
+    if (!res || !res.ok) return '';
+    const text = await res.text();
+    if (!text) return '';
+
+    const lines = text.trim().split('\n').reverse();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try {
+        const evt = JSON.parse(line);
+        if (evt && evt.event && evt.event !== 'message') continue;
+        const msg = String(evt?.message || '').trim();
+        const urlMatch = msg.match(/(?:wss?|https?):\/\/[^\s"'<>]+/i);
+        if (urlMatch && urlMatch[0]) {
+          const clean = sanitizeWsUrl(urlMatch[0]);
+          if (isValidWsUrl(clean)) return clean;
+        }
+      } catch (_parseErr) {}
+    }
+  } catch (_err) {
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  return '';
+}
+
+function buildDiscoveryUrls(currentCleanUrl, ntfyTunnelUrl = '') {
   const ordered = [];
   const seen = new Set();
   const pushUrl = (u) => {
@@ -39,6 +86,7 @@ function buildDiscoveryUrls(currentCleanUrl) {
     }
   };
 
+  if (ntfyTunnelUrl) pushUrl(ntfyTunnelUrl);
   pushUrl(currentCleanUrl);
   for (const anchor of PRIORITY_ANCHORS) pushUrl(anchor);
 
@@ -111,7 +159,7 @@ export function usePcBridge({
   const onVoiceResultRef = useRef(onVoiceResult);
   onVoiceResultRef.current = onVoiceResult;
 
-  // Restore last working WebSocket URL from AsyncStorage once on mount
+  // Restore last working URL from AsyncStorage and pre-fetch latest ntfy WSS tunnel URL on mount
   useEffect(() => {
     let mounted = true;
     AsyncStorage.getItem(LAST_WS_URL_KEY)
@@ -124,15 +172,27 @@ export function usePcBridge({
         }
       })
       .catch(() => {});
+
+    fetchLatestNtfyTunnelUrl()
+      .then((tunnelUrl) => {
+        if (!mounted || !tunnelUrl) return;
+        addressRef.current = tunnelUrl;
+        setAddress(tunnelUrl);
+      })
+      .catch(() => {});
+
     return () => {
       mounted = false;
     };
   }, []);
 
   const updateAddress = useCallback((nextVal) => {
-    const clean = String(nextVal || '').replace(/\s+/g, '');
-    addressRef.current = clean;
-    setAddress(clean);
+    const raw = String(nextVal || '').replace(/\s+/g, '');
+    const normalized = raw
+      .replace(/^https:\/+/i, 'wss://')
+      .replace(/^http:\/+/i, 'ws://');
+    addressRef.current = normalized;
+    setAddress(normalized);
   }, []);
 
   const clearTimers = useCallback(() => {
@@ -362,12 +422,21 @@ export function usePcBridge({
 
     const myToken = scanTokenRef.current;
     isScanningRef.current = true;
-    const cleanUrl = sanitizeWsUrl(addressRef.current);
-    const allCandidates = buildDiscoveryUrls(cleanUrl);
-
     setStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting');
 
-    // Simultaneously probe entered URL, ws://127.0.0.1:8765, ws://10.245.166.220:8765, and 10.245.166.1-254 in batches of 30
+    // Poll ntfy.sh for the latest published wss:// tunnel URL on every connect attempt
+    const ntfyTunnelUrl = await fetchLatestNtfyTunnelUrl();
+    if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
+
+    if (ntfyTunnelUrl && ntfyTunnelUrl !== addressRef.current) {
+      addressRef.current = ntfyTunnelUrl;
+      setAddress(ntfyTunnelUrl);
+    }
+
+    const cleanUrl = sanitizeWsUrl(addressRef.current);
+    const allCandidates = buildDiscoveryUrls(cleanUrl, ntfyTunnelUrl);
+
+    // Simultaneously probe ntfy tunnel URL, entered URL, fallback wss://, 127.0.0.1:8765, and LAN batches
     for (let i = 0; i < allCandidates.length; i += SUBNET_BATCH_SIZE) {
       if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
       const chunk = allCandidates.slice(i, i + SUBNET_BATCH_SIZE);
