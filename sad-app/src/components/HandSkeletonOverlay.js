@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { articulateHand21 } from '../utils/handSkeletonKinematics';
 
-const TEAL_BONES = [
+const CYAN_BONES = [
   // Thumb
   [0, 1], [1, 2], [2, 3], [3, 4],
   // Wrist -> Index MCP stem
@@ -12,52 +13,30 @@ const TEAL_BONES = [
   [0, 13], [13, 14], [14, 15], [15, 16],
   // Pinky
   [0, 17], [17, 18], [18, 19], [19, 20],
-  // Palm triangle & knuckle cross-webbing (Wrist -> Index MCP -> Pinky MCP -> Wrist)
+  // Palm webbing (Wrist -> Index MCP -> Pinky MCP -> Wrist)
   [5, 9], [9, 13], [13, 17], [5, 17],
 ];
 
-const ORANGE_INDEX_BONES = [
+const AMBER_INDEX_BONES = [
   [5, 6],
   [6, 7],
   [7, 8],
 ];
 
-const TEAL_DOT_INDICES = [0, 1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
-const ORANGE_INDEX_INDICES = [5, 6, 7, 8];
+// Hollow cyber-rings on MCP/PIP/DIP joints (non-index fingers)
+const HOLLOW_CYAN_JOINTS = [1, 2, 3, 9, 10, 11, 13, 14, 15, 17, 18, 19];
+const CYAN_TIP_JOINTS = [4, 12, 16, 20];
+const AMBER_INDEX_JOINTS = [5, 6, 7];
 
-function buildFallbackHand21(w, h) {
-  const cx = w * 0.52;
-  const cy = h * 0.34;
-  const wx = w * 0.50;
-  const wy = h * 0.84;
-  const span = Math.min(w, h) * 0.36;
-
-  return [
-    { x: wx, y: wy },                                  // 0 Wrist
-    { x: wx - span * 0.24, y: wy - span * 0.16 },      // 1 Thumb CMC
-    { x: wx - span * 0.38, y: wy - span * 0.34 },      // 2 Thumb MCP
-    { x: wx - span * 0.45, y: wy - span * 0.50 },      // 3 Thumb IP
-    { x: wx - span * 0.48, y: wy - span * 0.65 },      // 4 Thumb Tip
-    { x: wx - span * 0.14, y: wy - span * 0.46 },      // 5 Index MCP
-    { x: cx - span * 0.05, y: cy + span * 0.34 },      // 6 Index PIP
-    { x: cx - span * 0.02, y: cy + span * 0.16 },      // 7 Index DIP
-    { x: cx, y: cy },                                  // 8 Index Tip
-    { x: wx + span * 0.02, y: wy - span * 0.48 },      // 9 Middle MCP
-    { x: wx + span * 0.04, y: wy - span * 0.66 },      // 10 Middle PIP
-    { x: wx + span * 0.05, y: wy - span * 0.56 },      // 11 Middle DIP
-    { x: wx + span * 0.05, y: wy - span * 0.46 },      // 12 Middle Tip
-    { x: wx + span * 0.16, y: wy - span * 0.44 },      // 13 Ring MCP
-    { x: wx + span * 0.18, y: wy - span * 0.59 },      // 14 Ring PIP
-    { x: wx + span * 0.18, y: wy - span * 0.49 },      // 15 Ring DIP
-    { x: wx + span * 0.17, y: wy - span * 0.40 },      // 16 Ring Tip
-    { x: wx + span * 0.29, y: wy - span * 0.38 },      // 17 Pinky MCP
-    { x: wx + span * 0.32, y: wy - span * 0.50 },      // 18 Pinky PIP
-    { x: wx + span * 0.30, y: wy - span * 0.42 },      // 19 Pinky DIP
-    { x: wx + span * 0.28, y: wy - span * 0.34 },      // 20 Pinky Tip
-  ];
-}
-
-function BoneSegment({ p1, p2, color, thickness = 1.8, opacity = 0.88, dashed = false }) {
+function DualBoneSegment({
+  p1,
+  p2,
+  coreColor,
+  glowColor,
+  coreThickness = 2.0,
+  glowThickness = 5.5,
+  dashed = false,
+}) {
   const dx = p2.x - p1.x;
   const dy = p2.y - p1.y;
   const len = Math.hypot(dx, dy);
@@ -67,30 +46,54 @@ function BoneSegment({ p1, p2, color, thickness = 1.8, opacity = 0.88, dashed = 
   const midY = (p1.y + p2.y) / 2;
 
   return (
-    <View
-      pointerEvents="none"
-      style={[
-        styles.bone,
-        {
-          left: midX - len / 2,
-          top: midY - thickness / 2,
-          width: len,
-          height: thickness,
-          backgroundColor: dashed ? 'transparent' : color,
-          borderStyle: dashed ? 'dashed' : 'solid',
-          borderTopWidth: dashed ? thickness : 0,
-          borderColor: color,
-          opacity,
-          transform: [{ rotate: `${angle}rad` }],
-        },
-      ]}
-    />
+    <>
+      {!dashed && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.bone,
+            {
+              left: midX - len / 2,
+              top: midY - glowThickness / 2,
+              width: len,
+              height: glowThickness,
+              borderRadius: glowThickness / 2,
+              backgroundColor: glowColor,
+              opacity: 0.24,
+              transform: [{ rotate: `${angle}rad` }],
+            },
+          ]}
+        />
+      )}
+      <View
+        pointerEvents="none"
+        style={[
+          styles.bone,
+          {
+            left: midX - len / 2,
+            top: midY - coreThickness / 2,
+            width: len,
+            height: coreThickness,
+            borderRadius: coreThickness / 2,
+            backgroundColor: dashed ? 'transparent' : coreColor,
+            borderStyle: dashed ? 'dashed' : 'solid',
+            borderTopWidth: dashed ? coreThickness : 0,
+            borderColor: coreColor,
+            opacity: dashed ? 0.85 : 0.96,
+            transform: [{ rotate: `${angle}rad` }],
+          },
+        ]}
+      />
+    </>
   );
 }
 
 /**
- * Classic Face Corner Brackets + 21-Point Teal/Orange Hand Skeleton + Gold/Orange Pinch Sniper Scope.
- * Strictly hidden (returns null) when handDetected === false so zero phantom crosshair floats.
+ * Upgraded 21-Point Tactical Hand Skeleton UI:
+ * - Dual-layer glowing neon cyan (#2dd4bf) bone segments & hollow cyber-rings on MCP/PIP/DIP joints
+ * - Luminous amber-gold (#f59e0b) Index Finger trajectory beam (5->6->7->8) + live coordinate reticle at node 8
+ * - Gold tactical sniper scope (+ crosshairs + segmented ring) when Thumb (4) and Index (8) pinch
+ * - Strictly hidden (returns null) when handDetected === false
  */
 function HandSkeletonOverlay({
   width,
@@ -98,146 +101,161 @@ function HandSkeletonOverlay({
   handDetected = false,
   landmarks = null,
   pinchActive = false,
-  faceBox = null,
-  showFaceBrackets = true,
   alertMode = false,
 }) {
-  const points = useMemo(() => {
-    if (!handDetected || !width || !height) return null;
+  const normLandmarks = useMemo(() => {
+    if (!handDetected) return null;
     if (Array.isArray(landmarks) && landmarks.length === 21) {
-      return landmarks.map((pt) => ({
-        x: Math.max(4, Math.min(width - 4, pt[0] * width)),
-        y: Math.max(4, Math.min(height - 4, pt[1] * height)),
-      }));
+      return landmarks;
     }
-    return buildFallbackHand21(width, height);
-  }, [handDetected, width, height, landmarks]);
+    return articulateHand21({ palmX: 0.52, palmY: 0.56, side: 'Right' });
+  }, [handDetected, landmarks]);
+
+  const points = useMemo(() => {
+    if (!handDetected || !normLandmarks || !width || !height) return null;
+    return normLandmarks.map((pt) => ({
+      x: Math.max(4, Math.min(width - 4, pt[0] * width)),
+      y: Math.max(4, Math.min(height - 4, pt[1] * height)),
+    }));
+  }, [handDetected, normLandmarks, width, height]);
 
   const isPinching = useMemo(() => {
-    if (!handDetected || !points) return false;
+    if (!handDetected || !normLandmarks) return false;
     if (pinchActive) return true;
-    if (Array.isArray(landmarks) && landmarks.length === 21) {
-      const distNorm = Math.hypot(
-        landmarks[4][0] - landmarks[8][0],
-        landmarks[4][1] - landmarks[8][1]
-      );
-      return distNorm < 0.058;
-    }
-    return false;
-  }, [handDetected, points, pinchActive, landmarks]);
+    const distNorm = Math.hypot(
+      normLandmarks[4][0] - normLandmarks[8][0],
+      normLandmarks[4][1] - normLandmarks[8][1]
+    );
+    return distNorm < 0.058;
+  }, [handDetected, normLandmarks, pinchActive]);
 
-  if (!handDetected || !points || !width || !height) {
+  if (!handDetected || !points || !normLandmarks || !width || !height) {
     return null;
   }
 
-  const fb = faceBox || { x1: 0.24, y1: 0.14, x2: 0.76, y2: 0.72 };
-  const bx1 = Math.max(12, fb.x1 * width);
-  const by1 = Math.max(12, fb.y1 * height);
-  const bx2 = Math.min(width - 12, fb.x2 * width);
-  const by2 = Math.min(height - 12, fb.y2 * height);
-  const bw = Math.max(48, bx2 - bx1);
-  const bh = Math.max(48, by2 - by1);
-  const bracketColor = alertMode ? '#E57373' : '#22d3ee';
+  const cyanCore = alertMode ? '#E57373' : '#2dd4bf';
+  const wristPt = points[0];
+  const tipPt = points[8];
+  const tipNormX = normLandmarks[8][0];
+  const tipNormY = normLandmarks[8][1];
 
   const pinchPoint = {
     x: (points[4].x + points[8].x) / 2,
     y: (points[4].y + points[8].y) / 2,
   };
 
-  const OUTER_R = 21; // 42x42 outer dashed ring
-  const INNER_R = 9;  // 18x18 inner glowing orange target ring
+  const OUTER_R = 21; // 42x42 segmented scope ring
+  const INNER_R = 9;  // 18x18 inner target ring
   const BAR_LEN = 12;
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {/* 1. Cyan L-shaped corner brackets framing the detected face area */}
-      {showFaceBrackets && (
-        <View
-          style={[
-            styles.faceBox,
-            { left: bx1, top: by1, width: bw, height: bh },
-          ]}
-        >
-          <View style={[styles.corner, styles.cornerTL, { borderColor: bracketColor }]} />
-          <View style={[styles.corner, styles.cornerTR, { borderColor: bracketColor }]} />
-          <View style={[styles.corner, styles.cornerBL, { borderColor: bracketColor }]} />
-          <View style={[styles.corner, styles.cornerBR, { borderColor: bracketColor }]} />
-        </View>
-      )}
-
-      {/* 2. Thin teal/cyan (#2dd4bf) hand bone lines & palm triangle */}
-      {TEAL_BONES.map(([a, b], idx) => (
-        <BoneSegment
-          key={`tb-${idx}`}
+      {/* 1. Dual-layer glowing neon cyan (#2dd4bf) hand bone segments */}
+      {CYAN_BONES.map(([a, b], idx) => (
+        <DualBoneSegment
+          key={`cb-${idx}`}
           p1={points[a]}
           p2={points[b]}
-          color="#2dd4bf"
-          thickness={1.8}
-          opacity={0.86}
+          coreColor={cyanCore}
+          glowColor={cyanCore}
+          coreThickness={2.0}
+          glowThickness={5.5}
         />
       ))}
 
-      {/* 3. Thicker bright orange/amber (#f59e0b) Index finger bone chain (MCP -> Tip) */}
-      {ORANGE_INDEX_BONES.map(([a, b], idx) => (
-        <BoneSegment
-          key={`ob-${idx}`}
+      {/* 2. Luminous amber-gold (#f59e0b) Index Finger trajectory beam (nodes 5 -> 6 -> 7 -> 8) */}
+      {AMBER_INDEX_BONES.map(([a, b], idx) => (
+        <DualBoneSegment
+          key={`ab-${idx}`}
           p1={points[a]}
           p2={points[b]}
-          color="#f59e0b"
-          thickness={3.2}
-          opacity={0.98}
+          coreColor="#f59e0b"
+          glowColor="#f59e0b"
+          coreThickness={3.4}
+          glowThickness={7.5}
         />
       ))}
 
-      {/* 4. Small teal joint dots on Wrist / Thumb / Middle / Ring / Pinky */}
-      {TEAL_DOT_INDICES.map((idx) => {
+      {/* 3. Wrist hub cyber-ring (node 0) */}
+      <View
+        style={[
+          styles.wristHub,
+          { left: wristPt.x - 5.5, top: wristPt.y - 5.5, borderColor: cyanCore },
+        ]}
+      />
+
+      {/* 4. Hollow cyber-rings on MCP / PIP / DIP joints */}
+      {HOLLOW_CYAN_JOINTS.map((idx) => {
         const p = points[idx];
         return (
           <View
-            key={`td-${idx}`}
+            key={`hr-${idx}`}
             style={[
-              styles.tealDot,
-              { left: p.x - 2.5, top: p.y - 2.5 },
+              styles.hollowJoint,
+              { left: p.x - 3.5, top: p.y - 3.5, borderColor: cyanCore },
             ]}
           />
         );
       })}
 
-      {/* 5. Four larger bright orange (#f59e0b) Index joint circles with dark outlines */}
-      {ORANGE_INDEX_INDICES.map((idx) => {
+      {/* 5. Solid neon cyan fingertip caps (Thumb 4, Middle 12, Ring 16, Pinky 20) */}
+      {CYAN_TIP_JOINTS.map((idx) => {
         const p = points[idx];
-        const size = idx === 8 ? 11 : 9.5;
         return (
           <View
-            key={`od-${idx}`}
+            key={`ct-${idx}`}
             style={[
-              styles.orangeDot,
-              {
-                left: p.x - size / 2,
-                top: p.y - size / 2,
-                width: size,
-                height: size,
-                borderRadius: size / 2,
-              },
+              styles.cyanTipDot,
+              { left: p.x - 3, top: p.y - 3, backgroundColor: cyanCore },
             ]}
           />
         );
       })}
 
-      {/* 6. Gold/Orange (#f59e0b) Tactical Sniper Scope when Thumb & Index finger touch */}
+      {/* 6. Amber-gold hollow cyber-rings on Index nodes 5, 6, 7 */}
+      {AMBER_INDEX_JOINTS.map((idx) => {
+        const p = points[idx];
+        return (
+          <View
+            key={`aj-${idx}`}
+            style={[
+              styles.amberJoint,
+              { left: p.x - 4.5, top: p.y - 4.5 },
+            ]}
+          />
+        );
+      })}
+
+      {/* 7. Live Index Fingertip (node 8) Coordinate Reticle */}
+      <View style={[styles.tipReticleRing, { left: tipPt.x - 9, top: tipPt.y - 9 }]}>
+        <View style={styles.tipReticleCore} />
+      </View>
+      <View
+        style={[
+          styles.tipCoordPill,
+          {
+            left: Math.min(Math.max(6, tipPt.x + 12), Math.max(6, width - 68)),
+            top: Math.max(26, tipPt.y - 10),
+          },
+        ]}
+      >
+        <Text style={styles.tipCoordText}>
+          {tipNormX.toFixed(2)},{tipNormY.toFixed(2)}
+        </Text>
+      </View>
+
+      {/* 8. Gold Tactical Sniper Scope when Thumb tip (4) & Index tip (8) pinch */}
       {isPinching && (
         <>
-          {/* Subtle dashed orange ray-trace guide line from Wrist to Pinch point */}
-          <BoneSegment
+          <DualBoneSegment
             p1={points[0]}
             p2={pinchPoint}
-            color="#f59e0b"
-            thickness={1.8}
-            opacity={0.78}
+            coreColor="#f59e0b"
+            glowColor="#f59e0b"
+            coreThickness={1.8}
             dashed={true}
           />
 
-          {/* Outer segmented/dashed circle (#f59e0b) */}
           <View
             style={[
               styles.scopeOuterRing,
@@ -248,7 +266,6 @@ function HandSkeletonOverlay({
             ]}
           />
 
-          {/* Inner glowing orange target ring */}
           <View
             style={[
               styles.scopeInnerRing,
@@ -259,7 +276,6 @@ function HandSkeletonOverlay({
             ]}
           />
 
-          {/* 4 bold gold/orange cardinal crosshair bars (top, bottom, left, right) */}
           <View
             style={[
               styles.scopeBarV,
@@ -293,36 +309,73 @@ function HandSkeletonOverlay({
 export default React.memo(HandSkeletonOverlay);
 
 const styles = StyleSheet.create({
-  faceBox: {
-    position: 'absolute',
-  },
-  corner: {
-    position: 'absolute',
-    width: 18,
-    height: 18,
-  },
-  cornerTL: { top: 0, left: 0, borderTopWidth: 2.5, borderLeftWidth: 2.5 },
-  cornerTR: { top: 0, right: 0, borderTopWidth: 2.5, borderRightWidth: 2.5 },
-  cornerBL: { bottom: 0, left: 0, borderBottomWidth: 2.5, borderLeftWidth: 2.5 },
-  cornerBR: { bottom: 0, right: 0, borderBottomWidth: 2.5, borderRightWidth: 2.5 },
   bone: {
     position: 'absolute',
   },
-  tealDot: {
+  wristHub: {
     position: 'absolute',
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#2dd4bf',
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
+    borderWidth: 2,
+    backgroundColor: '#0B1114',
+  },
+  hollowJoint: {
+    position: 'absolute',
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    borderWidth: 1.6,
+    backgroundColor: '#0B1114',
+  },
+  cyanTipDot: {
+    position: 'absolute',
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     borderWidth: 1,
     borderColor: '#0B1114',
   },
-  orangeDot: {
+  amberJoint: {
     position: 'absolute',
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    borderWidth: 2,
+    borderColor: '#f59e0b',
+    backgroundColor: '#13161C',
+  },
+  tipReticleRing: {
+    position: 'absolute',
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.8,
+    borderColor: '#f59e0b',
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tipReticleCore: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
     backgroundColor: '#f59e0b',
-    borderWidth: 1.5,
-    borderColor: '#13161C',
-    elevation: 4,
+  },
+  tipCoordPill: {
+    position: 'absolute',
+    backgroundColor: 'rgba(19, 22, 28, 0.86)',
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+    borderRadius: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+  },
+  tipCoordText: {
+    color: '#f59e0b',
+    fontSize: 7.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
   },
   scopeOuterRing: {
     position: 'absolute',
