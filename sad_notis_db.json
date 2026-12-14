@@ -1,0 +1,17 @@
+{
+  "whatsapp": {
+    "Backup in progress": {
+      "compartmentTitle": "Backup in progress",
+      "items": [
+        {
+          "id": "n_1797285568552",
+          "time": "03:29 AM",
+          "summary": "Preparing backup…",
+          "deletedOnPhone": false
+        }
+      ]
+    }
+  },
+  "gmail": {},
+  "messages": {}
+}
