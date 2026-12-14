@@ -1177,13 +1177,24 @@
           "id": "n_1797285965090",
           "time": "03:36 AM",
           "summary": "Messages is doing work in the background",
-          "deletedOnPhone": false
+          "deletedOnPhone": true
         },
         {
           "id": "n_1797285962336",
           "time": "03:36 AM",
           "summary": "Messages is doing work in the background",
           "deletedOnPhone": true
+        }
+      ]
+    },
+    "Gulshan (IT)": {
+      "compartmentTitle": "Gulshan (IT)",
+      "items": [
+        {
+          "id": "n_1797286112333",
+          "time": "03:38 AM",
+          "summary": "Halo",
+          "deletedOnPhone": false
         }
       ]
     }
