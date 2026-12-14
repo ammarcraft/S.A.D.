@@ -223,7 +223,28 @@ MAIN_EVENT_LOOP = None
 NTFY_TOPIC_URL = "https://ntfy.sh/sad_ammar_bridge_8765"
 ACTIVE_TUNNEL_URL = ""
 TUNNEL_PROCESS = None
+SHUTTING_DOWN = False
 TUNNEL_LOCK = threading.Lock()
+PHONE_OUTBOX = []
+OUTBOX_SEQ = 0
+OUTBOX_TYPES = {"USERS_LIST", "SENSITIVITY_UPDATE", "VOICE_COMMAND_RESULT", "GAZE_ALERT", "TUNNEL_UPDATE"}
+
+def enqueue_phone_event(payload: dict):
+    global OUTBOX_SEQ
+    if not isinstance(payload, dict):
+        return
+    if payload.get("type") not in OUTBOX_TYPES:
+        return
+    OUTBOX_SEQ += 1
+    PHONE_OUTBOX.append({"seq": OUTBOX_SEQ, "ts": time.time(), "payload": payload})
+    if len(PHONE_OUTBOX) > 64:
+        del PHONE_OUTBOX[:-64]
+
+async def _ws_send(client, raw_text: str):
+    if hasattr(client, "send_str"):
+        await client.send_str(raw_text)
+    else:
+        await client.send(raw_text)
 
 def normalize_tunnel_to_wss(raw_url: str) -> str:
     clean = re.sub(r"\s+", "", str(raw_url or "")).rstrip("/")
@@ -256,7 +277,7 @@ def publish_tunnel_url(raw_url: str, source: str = "manual") -> dict:
             data=wss_url.encode("utf-8"),
             method="POST",
             headers={
-                "Title": "SAD WSS Bridge URL",
+                "Title": "SAD WSS/HTTPS Bridge URL",
                 "Tags": "satellite,link",
                 "Content-Type": "text/plain; charset=utf-8",
             },
@@ -266,7 +287,7 @@ def publish_tunnel_url(raw_url: str, source: str = "manual") -> dict:
     except Exception as pub_err:
         ntfy_error = str(pub_err)
 
-    print(f"[TUNNEL:{source}] Active={wss_url} | ntfy_published={ntfy_ok}")
+    print(f"[TUNNEL:{source}] Active={wss_url} (WSS: {wss_url}/ws | HTTPS: https://{wss_url.split('://', 1)[-1]}) | ntfy={ntfy_ok}")
     if MAIN_EVENT_LOOP is not None and MAIN_EVENT_LOOP.is_running():
         try:
             asyncio.run_coroutine_threadsafe(
@@ -274,7 +295,7 @@ def publish_tunnel_url(raw_url: str, source: str = "manual") -> dict:
                 MAIN_EVENT_LOOP,
             )
             asyncio.run_coroutine_threadsafe(
-                emit_log("TUNNEL_PUB", f"{wss_url} (ntfy={'OK' if ntfy_ok else 'LOCAL'})", "PASS"),
+                emit_log("TUNNEL_PUB", f"{wss_url}/ws (ntfy={'OK' if ntfy_ok else 'LOCAL'})", "PASS"),
                 MAIN_EVENT_LOOP,
             )
         except Exception:
@@ -297,29 +318,37 @@ def _localhost_run_worker():
         "-o", "UserKnownHostsFile=/dev/null",
         "-o", "ServerAliveInterval=15",
         "-o", "ExitOnForwardFailure=yes",
-        "-R", "80:localhost:8765",
+        "-R", "80:localhost:8080",
         "nokey@localhost.run",
     ]
-    try:
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
-            text=True,
-            bufsize=1,
-        )
-        TUNNEL_PROCESS = proc
-        if proc.stdout is not None:
-            for line in proc.stdout:
-                m = url_re.search(line)
-                if m:
-                    found = m.group(0)
-                    if "admin.localhost.run" in found.lower():
-                        continue
-                    publish_tunnel_url(found, source="ssh_auto")
-    except Exception as ssh_err:
-        print(f"[TUNNEL:ssh_auto] Disabled/unavailable: {ssh_err}")
+    while not SHUTTING_DOWN:
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                text=True,
+                bufsize=1,
+            )
+            TUNNEL_PROCESS = proc
+            if proc.stdout is not None:
+                for line in proc.stdout:
+                    if SHUTTING_DOWN:
+                        break
+                    m = url_re.search(line)
+                    if m:
+                        found = m.group(0)
+                        if "admin.localhost.run" in found.lower():
+                            continue
+                        publish_tunnel_url(found, source="ssh_8080")
+            proc.wait()
+        except Exception as ssh_err:
+            print(f"[TUNNEL:ssh_8080] Disabled/retrying: {ssh_err}")
+            break
+        if SHUTTING_DOWN or os.environ.get("SAD_DISABLE_AUTO_TUNNEL") == "1":
+            break
+        time.sleep(3)
 
 def start_auto_tunnel_if_idle():
     if os.environ.get("SAD_DISABLE_AUTO_TUNNEL") == "1":
@@ -1334,6 +1363,82 @@ async def start_aiohttp_site():
     async def handle_dashboard(_request):
         return aiohttp_web.Response(text=DASHBOARD_HTML, content_type="text/html", charset="utf-8")
 
+    async def handle_aiohttp_ws(request):
+        ws = aiohttp_web.WebSocketResponse(heartbeat=None)
+        await ws.prepare(request)
+        CONNECTED_CLIENTS.add(ws)
+        peer_ip = request.remote or "tunnel"
+
+        async def send_reply(obj):
+            await ws.send_str(json.dumps(obj))
+
+        try:
+            await emit_log("BRIDGE_LINK", f"WSS /ws connected ({peer_ip})", "PASS")
+            await send_reply({"type": "USERS_LIST", "users": load_users()})
+            await send_reply({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity})
+            await push_comms_state()
+
+            async for msg in ws:
+                if msg.type == aiohttp_web.WSMsgType.TEXT:
+                    try:
+                        data = json.loads(msg.data)
+                        if isinstance(data, dict):
+                            await process_command(data, send_reply)
+                    except Exception as msg_err:
+                        try:
+                            await send_reply({"type": "ACK", "status": "ERROR", "detail": str(msg_err)})
+                        except Exception:
+                            pass
+                elif msg.type == aiohttp_web.WSMsgType.ERROR:
+                    break
+        finally:
+            CONNECTED_CLIENTS.discard(ws)
+        return ws
+
+    async def handle_http_cmd(request):
+        replies = []
+
+        async def collect_reply(obj):
+            replies.append(obj)
+
+        try:
+            data = await request.json()
+        except Exception:
+            try:
+                raw_txt = await request.text()
+                data = json.loads(raw_txt) if raw_txt.strip() else {}
+            except Exception:
+                data = {}
+
+        if isinstance(data, dict) and data:
+            await process_command(data, collect_reply)
+        return aiohttp_web.json_response(
+            {"ok": True, "replies": replies, "seq": OUTBOX_SEQ},
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
+
+    async def handle_http_state(request):
+        try:
+            since = int(request.rel_url.query.get("since", "0"))
+        except Exception:
+            since = 0
+        pending = [item for item in PHONE_OUTBOX if item["seq"] > since]
+        return aiohttp_web.json_response(
+            {
+                "ok": True,
+                "status": "ONLINE",
+                "seq": OUTBOX_SEQ,
+                "cursorSensitivity": cursor_sensitivity,
+                "tunnelUrl": ACTIVE_TUNNEL_URL,
+                "clients": len(CONNECTED_CLIENTS),
+                "events": pending,
+            },
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
+
+    app.router.add_get("/ws", handle_aiohttp_ws)
+    app.router.add_post("/api/cmd", handle_http_cmd)
+    app.router.add_get("/api/state", handle_http_state)
     app.router.add_get("/sad-discover", handle_discover)
     app.router.add_get("/api/self-test", handle_self_test)
     app.router.add_get("/api/comms", handle_comms)
@@ -1349,13 +1454,14 @@ async def start_aiohttp_site():
     return runner
 
 async def broadcast(payload: dict):
+    enqueue_phone_event(payload)
     if not CONNECTED_CLIENTS:
         return
     msg = json.dumps(payload)
     stale = []
     for client in list(CONNECTED_CLIENTS):
         try:
-            await client.send(msg)
+            await _ws_send(client, msg)
         except Exception:
             stale.append(client)
     for s in stale:
@@ -1502,14 +1608,304 @@ async def run_backend_self_tests():
         "summary": report["summary"],
     })
 
-async def handle_client(websocket):
+async def process_command(data: dict, reply_fn):
     global smooth_x, smooth_y, last_raw_x, last_raw_y, last_cursor_ts, is_dragging, cursor_sensitivity
+    action = data.get("action") or data.get("type")
+
+    if action == "PING":
+        ts_val = data.get("ts") if data.get("ts") is not None else data.get("t")
+        await reply_fn({"type": "PONG", "ts": ts_val, "t": ts_val})
+
+    elif action == "HELLO":
+        ts = datetime.now().strftime("%H:%M:%S")
+        ack = {
+            "type": "HELLO_ACK",
+            "status": "OK",
+            "server": "S.A.D. PC AGENT",
+            "client": data.get("client", "phone"),
+            "ts": ts,
+        }
+        await reply_fn(ack)
+        await emit_log("BRIDGE_HELLO", f"Handshake OK ({ack['client']})", "PASS")
+
+    elif action == "VOICE_COMMAND_AUDIO":
+        b64_audio = data.get("audio_base64", "")
+        fmt = data.get("format", "m4a")
+        transcript = ""
+        matched_cmd = ""
+        backend_ok = False
+        if b64_audio:
+            try:
+                raw_bytes = base64.b64decode(b64_audio.split(",")[-1])
+                transcript, backend_ok = await asyncio.to_thread(transcribe_voice_clip, raw_bytes, fmt)
+                matched_cmd = match_voice_command(transcript)
+            except Exception:
+                transcript = ""
+                matched_cmd = ""
+
+        if matched_cmd == "CLICK":
+            try:
+                mouse.click(Button.left, 1)
+            except Exception:
+                pass
+
+        ts = datetime.now().strftime("%H:%M:%S")
+        res_payload = {
+            "type": "VOICE_COMMAND_RESULT",
+            "matched": bool(matched_cmd),
+            "command": matched_cmd,
+            "transcript": transcript,
+            "available": backend_ok,
+            "ts": ts,
+        }
+        await reply_fn(res_payload)
+        await broadcast(res_payload)
+        if matched_cmd:
+            await emit_log("VOICE_CMD", f'"{transcript}" -> {matched_cmd}', "PASS", alert=True)
+
+    elif action == "RUN_SELF_TEST":
+        await run_backend_self_tests()
+
+    elif action == "GET_COMMS_STATE":
+        await push_comms_state()
+
+    elif action == "GET_USERS":
+        await reply_fn({"type": "USERS_LIST", "users": load_users()})
+
+    elif action == "CALL_EVENT":
+        await ingest_call_record(
+            saved_name=data.get("savedName", "Unknown"),
+            registered_name=data.get("registeredName", ""),
+            duration=data.get("duration", "00m 00s"),
+            turns=data.get("turns", []),
+            date_label=data.get("dateLabel"),
+            call_time=data.get("time"),
+        )
+        await reply_fn({"type": "ACK", "action": "CALL_EVENT", "status": "OK"})
+
+    elif action in ("NOTI_EVENT", "NOTIF_SYNC"):
+        await ingest_notification(
+            app=data.get("app", "whatsapp"),
+            sender=data.get("sender", ""),
+            email_or_id=data.get("emailOrId", ""),
+            title=data.get("title", ""),
+            body=data.get("body", ""),
+        )
+        await reply_fn({"type": "ACK", "action": action, "status": "OK"})
+
+    elif action == "NOTI_DELETED_ON_PHONE":
+        notis = load_notis()
+        app_bucket = notis.get(data.get("app", "whatsapp"), {})
+        comp = app_bucket.get(data.get("sender", ""))
+        if comp and comp.get("items"):
+            comp["items"][0]["deletedOnPhone"] = True
+            save_notis(notis)
+            await push_comms_state()
+            await emit_log("ANTI_DELETE", f"Preserved deleted message from {data.get('sender')}", "PASS", alert=True)
+        await reply_fn({"type": "ACK", "action": action, "status": "OK"})
+
+    elif action in ("SYNC_USER", "BIOMETRIC_ENROLLED"):
+        u = data.get("user", data)
+        uid = str(u.get("id") or u.get("userId") or f"op_{int(datetime.now().timestamp())}")
+        users = load_users()
+        record = {
+            "id": uid,
+            "name": u.get("name", "Operator"),
+            "role": u.get("role", "SUPER_ADMIN" if len(users) == 0 else "OPERATOR"),
+            "avatarIcon": u.get("avatarIcon", "OP"),
+            "avatarUrl": save_base64_image(uid, "avatar", u.get("avatarPhoto", "") or u.get("thumbnail", "")),
+            "faceGlassesUrl": save_base64_image(uid, "face_glasses", u.get("faceGlassesPhoto", "")),
+            "faceBareUrl": save_base64_image(uid, "face_bare", u.get("faceBarePhoto", "")),
+            "leftIndexUrl": save_base64_image(uid, "left_index", u.get("leftIndexPhoto", "")),
+            "rightIndexUrl": save_base64_image(uid, "right_index", u.get("rightIndexPhoto", "")),
+            "permissions": u.get("permissions", {"airMouse": True, "teleport": True, "deskMute": True, "admin": True}),
+            "createdAt": u.get("createdAt", datetime.now().strftime("%Y-%m-%d %H:%M")),
+        }
+        users = [x for x in users if x.get("id") != uid]
+        users.append(record)
+        save_users(users)
+        await broadcast({"type": "USERS_LIST", "users": users})
+        await reply_fn({"type": "ACK", "action": action, "status": "OK"})
+
+    elif action == "UPDATE_AUTHORITY":
+        uid = data.get("userId")
+        role = data.get("role", "OPERATOR")
+        users = load_users()
+        for u in users:
+            if u.get("id") == uid:
+                u["role"] = role
+                u.setdefault("permissions", {})["admin"] = (role == "SUPER_ADMIN")
+        save_users(users)
+        await broadcast({"type": "USERS_LIST", "users": users})
+
+    elif action == "TOGGLE_PERM":
+        uid = data.get("userId")
+        key = data.get("key")
+        users = load_users()
+        for u in users:
+            if u.get("id") == uid:
+                perms = u.setdefault("permissions", {"airMouse": True, "teleport": True, "deskMute": True})
+                perms[key] = not perms.get(key, True)
+        save_users(users)
+        await broadcast({"type": "USERS_LIST", "users": users})
+
+    elif action == "DELETE_USER":
+        uid = data.get("userId")
+        users = [u for u in load_users() if u.get("id") != uid]
+        save_users(users)
+        await broadcast({"type": "USERS_LIST", "users": users})
+
+    elif action == "SET_SENSITIVITY":
+        cursor_sensitivity = max(0.20, min(1.80, float(data.get("value", 0.70))))
+        await broadcast({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity})
+        await reply_fn({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity})
+
+    elif action in ("CURSOR", "AIR_MOUSE_MOVE"):
+        raw_x = max(0.0, min(1.0, float(data.get("x", 0.5))))
+        raw_y = max(0.0, min(1.0, float(data.get("y", 0.5))))
+        last_raw_x = raw_x
+        last_raw_y = raw_y
+        last_cursor_ts = time.time()
+
+        gain = cursor_sensitivity * 1.55
+        nx = max(0.0, min(1.0, 0.5 + (raw_x - 0.5) * gain))
+        ny = max(0.0, min(1.0, 0.5 + (raw_y - 0.5) * gain))
+        target_x = nx * SCREEN_W
+        target_y = ny * SCREEN_H
+
+        dist = ((target_x - smooth_x) ** 2 + (target_y - smooth_y) ** 2) ** 0.5
+        alpha = 0.36 if dist > 140 else (0.22 if dist > 35 else 0.12)
+        smooth_x = alpha * target_x + (1 - alpha) * smooth_x
+        smooth_y = alpha * target_y + (1 - alpha) * smooth_y
+
+        smooth_x = max(0.0, min(float(SCREEN_W - 1), smooth_x))
+        smooth_y = max(0.0, min(float(SCREEN_H - 1), smooth_y))
+        px, py = int(smooth_x), int(smooth_y)
+        try:
+            mouse.position = (px, py)
+        except Exception:
+            pass
+
+        await reply_fn({"type": "CURSOR_PREVIEW", "nx": smooth_x / SCREEN_W, "ny": smooth_y / SCREEN_H, "px": px, "py": py})
+
+    elif action == "CLICK":
+        try:
+            mouse.click(Button.left, 1)
+        except Exception:
+            pass
+        await reply_fn({"type": "ACK", "action": "CLICK", "status": "OK"})
+        await emit_log("AIR_CLICK", f"Left click at ({int(smooth_x)}, {int(smooth_y)})", "PASS")
+
+    elif action in ("RIGHT_CLICK", "R_CLICK"):
+        try:
+            mouse.click(Button.right, 1)
+        except Exception:
+            pass
+        await reply_fn({"type": "ACK", "action": action, "status": "OK"})
+        await emit_log("AIR_RIGHT_CLICK", f"Right click at ({int(smooth_x)}, {int(smooth_y)})", "PASS")
+
+    elif action == "DRAG_START":
+        if not is_dragging:
+            try:
+                mouse.press(Button.left)
+            except Exception:
+                pass
+            is_dragging = True
+            await reply_fn({"type": "ACK", "action": "DRAG_START", "status": "OK"})
+            await emit_log("DRAG_START", f"Grabbed at ({int(smooth_x)}, {int(smooth_y)})", "PASS")
+
+    elif action == "DRAG_END":
+        if is_dragging:
+            try:
+                mouse.release(Button.left)
+            except Exception:
+                pass
+            is_dragging = False
+            await reply_fn({"type": "ACK", "action": "DRAG_END", "status": "OK"})
+            await emit_log("DRAG_DROP", f"Dropped at ({int(smooth_x)}, {int(smooth_y)})", "PASS")
+
+    elif action == "TAB_NEXT":
+        try:
+            with keyboard.pressed(Key.ctrl):
+                keyboard.press(Key.tab)
+                keyboard.release(Key.tab)
+        except Exception:
+            pass
+        await reply_fn({"type": "ACK", "action": "TAB_NEXT", "status": "OK"})
+        await emit_log("PINCH_TAB_NEXT", "Switched to NEXT tab (Ctrl+Tab)", "PASS")
+
+    elif action == "TAB_PREV":
+        try:
+            with keyboard.pressed(Key.ctrl):
+                with keyboard.pressed(Key.shift):
+                    keyboard.press(Key.tab)
+                    keyboard.release(Key.tab)
+        except Exception:
+            pass
+        await reply_fn({"type": "ACK", "action": "TAB_PREV", "status": "OK"})
+        await emit_log("PINCH_TAB_PREV", "Switched to PREV tab (Ctrl+Shift+Tab)", "PASS")
+
+    elif action == "MEDIA_TOGGLE":
+        try:
+            keyboard.press(Key.media_play_pause)
+            keyboard.release(Key.media_play_pause)
+        except Exception:
+            pass
+        await reply_fn({"type": "ACK", "action": "MEDIA_TOGGLE", "status": "OK"})
+        await emit_log("PALM_MEDIA", "Play/Pause toggled", "PASS")
+
+    elif action in ("PASTE_TEXT", "TELEPORT_TEXT"):
+        text = data.get("text", "")
+        source = data.get("source", "OCR / CLIPBOARD")
+        if text:
+            try:
+                if not data.get("noKeystroke"):
+                    if pyperclip is not None:
+                        pyperclip.copy(text)
+                    elif pyautogui is not None:
+                        pyautogui.write(text)
+                    with keyboard.pressed(Key.ctrl):
+                        keyboard.press('v')
+                        keyboard.release('v')
+            except Exception:
+                pass
+            ts = datetime.now().strftime("%H:%M:%S")
+            await broadcast({"type": "OCR_TEXT", "text": text, "source": source, "ts": ts})
+            await reply_fn({"type": "ACK", "action": action, "status": "OK"})
+            await emit_log("TELEPORT_TEXT", f"{source}: {text[:36]}...", "PASS")
+
+    elif action == "TABLE_DOUBLE_TAP":
+        try:
+            keyboard.press(Key.media_volume_mute)
+            keyboard.release(Key.media_volume_mute)
+        except Exception:
+            pass
+        ts = datetime.now().strftime("%H:%M:%S")
+        await broadcast({"type": "GAZE_ALERT", "title": "DESK DOUBLE-TAP", "body": "System audio mute toggled", "ts": ts})
+        await reply_fn({"type": "ACK", "action": "TABLE_DOUBLE_TAP", "status": "OK"})
+        await emit_log("STEALTH_TAP", "Desk double-tap -> System Mute toggled", "PASS", alert=True)
+
+    elif action in ("GAZE_ALERT", "GUARD_ALERT", "ALERT"):
+        title = data.get("title", "Phone Alert")
+        body = data.get("body", "")
+        ts = datetime.now().strftime("%H:%M:%S")
+        await broadcast({"type": "GAZE_ALERT", "title": title, "body": body, "ts": ts})
+        await reply_fn({"type": "ACK", "action": action, "status": "OK"})
+        await emit_log("GAZE_ROUTE", f"{title}: {body[:35]}", "PASS", alert=True)
+
+
+async def handle_client(websocket):
+    global is_dragging
     CONNECTED_CLIENTS.add(websocket)
     peer = websocket.remote_address
+
+    async def send_reply(obj):
+        await websocket.send(json.dumps(obj))
+
     try:
         await emit_log("BRIDGE_LINK", f"Node connected from {peer[0]}", "PASS")
-        await websocket.send(json.dumps({"type": "USERS_LIST", "users": load_users()}))
-        await websocket.send(json.dumps({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity}))
+        await send_reply({"type": "USERS_LIST", "users": load_users()})
+        await send_reply({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity})
         await push_comms_state()
 
         async for message in websocket:
@@ -1517,289 +1913,12 @@ async def handle_client(websocket):
                 data = json.loads(message)
                 if not isinstance(data, dict):
                     continue
-                action = data.get("action") or data.get("type")
-
-                if action == "PING":
-                    ts_val = data.get("ts") if data.get("ts") is not None else data.get("t")
-                    await websocket.send(json.dumps({"type": "PONG", "ts": ts_val, "t": ts_val}))
-
-                elif action == "HELLO":
-                    ts = datetime.now().strftime("%H:%M:%S")
-                    ack = {
-                        "type": "HELLO_ACK",
-                        "status": "OK",
-                        "server": "S.A.D. PC AGENT",
-                        "client": data.get("client", "phone"),
-                        "ts": ts,
-                    }
-                    await websocket.send(json.dumps(ack))
-                    await emit_log("BRIDGE_HELLO", f"Handshake OK ({ack['client']})", "PASS")
-
-                elif action == "VOICE_COMMAND_AUDIO":
-                    b64_audio = data.get("audio_base64", "")
-                    fmt = data.get("format", "m4a")
-                    transcript = ""
-                    matched_cmd = ""
-                    backend_ok = False
-                    if b64_audio:
-                        try:
-                            raw_bytes = base64.b64decode(b64_audio.split(",")[-1])
-                            transcript, backend_ok = await asyncio.to_thread(transcribe_voice_clip, raw_bytes, fmt)
-                            matched_cmd = match_voice_command(transcript)
-                        except Exception:
-                            transcript = ""
-                            matched_cmd = ""
-
-                    if matched_cmd == "CLICK":
-                        try:
-                            mouse.click(Button.left, 1)
-                        except Exception:
-                            pass
-
-                    ts = datetime.now().strftime("%H:%M:%S")
-                    res_payload = {
-                        "type": "VOICE_COMMAND_RESULT",
-                        "matched": bool(matched_cmd),
-                        "command": matched_cmd,
-                        "transcript": transcript,
-                        "available": backend_ok,
-                        "ts": ts,
-                    }
-                    await websocket.send(json.dumps(res_payload))
-                    await broadcast(res_payload)
-                    if matched_cmd:
-                        await emit_log("VOICE_CMD", f'"{transcript}" -> {matched_cmd}', "PASS", alert=True)
-
-                elif action == "RUN_SELF_TEST":
-                    await run_backend_self_tests()
-
-                elif action == "GET_COMMS_STATE":
-                    await push_comms_state()
-
-                elif action == "GET_USERS":
-                    await websocket.send(json.dumps({"type": "USERS_LIST", "users": load_users()}))
-
-                elif action == "CALL_EVENT":
-                    await ingest_call_record(
-                        saved_name=data.get("savedName", "Unknown"),
-                        registered_name=data.get("registeredName", ""),
-                        duration=data.get("duration", "00m 00s"),
-                        turns=data.get("turns", []),
-                        date_label=data.get("dateLabel"),
-                        call_time=data.get("time")
-                    )
-
-                elif action == "NOTI_EVENT":
-                    await ingest_notification(
-                        app=data.get("app", "whatsapp"),
-                        sender=data.get("sender", ""),
-                        email_or_id=data.get("emailOrId", ""),
-                        title=data.get("title", ""),
-                        body=data.get("body", "")
-                    )
-
-                elif action == "NOTI_DELETED_ON_PHONE":
-                    notis = load_notis()
-                    app_bucket = notis.get(data.get("app", "whatsapp"), {})
-                    comp = app_bucket.get(data.get("sender", ""))
-                    if comp and comp.get("items"):
-                        comp["items"][0]["deletedOnPhone"] = True
-                        save_notis(notis)
-                        await push_comms_state()
-                        await emit_log("ANTI_DELETE", f"Preserved deleted message from {data.get('sender')}", "PASS", alert=True)
-
-                elif action == "SYNC_USER":
-                    u = data.get("user", {})
-                    uid = str(u.get("id", f"op_{int(datetime.now().timestamp())}"))
-                    users = load_users()
-                    record = {
-                        "id": uid,
-                        "name": u.get("name", "Operator"),
-                        "role": u.get("role", "SUPER_ADMIN" if len(users) == 0 else "OPERATOR"),
-                        "avatarIcon": u.get("avatarIcon", "OP"),
-                        "avatarUrl": save_base64_image(uid, "avatar", u.get("avatarPhoto", "")),
-                        "faceGlassesUrl": save_base64_image(uid, "face_glasses", u.get("faceGlassesPhoto", "")),
-                        "faceBareUrl": save_base64_image(uid, "face_bare", u.get("faceBarePhoto", "")),
-                        "leftIndexUrl": save_base64_image(uid, "left_index", u.get("leftIndexPhoto", "")),
-                        "rightIndexUrl": save_base64_image(uid, "right_index", u.get("rightIndexPhoto", "")),
-                        "permissions": u.get("permissions", {"airMouse": True, "teleport": True, "deskMute": True, "admin": True}),
-                        "createdAt": u.get("createdAt", datetime.now().strftime("%Y-%m-%d %H:%M")),
-                    }
-                    users = [x for x in users if x.get("id") != uid]
-                    users.append(record)
-                    save_users(users)
-                    await broadcast({"type": "USERS_LIST", "users": users})
-
-                elif action == "UPDATE_AUTHORITY":
-                    uid = data.get("userId")
-                    role = data.get("role", "OPERATOR")
-                    users = load_users()
-                    for u in users:
-                        if u.get("id") == uid:
-                            u["role"] = role
-                            u.setdefault("permissions", {})["admin"] = (role == "SUPER_ADMIN")
-                    save_users(users)
-                    await broadcast({"type": "USERS_LIST", "users": users})
-
-                elif action == "TOGGLE_PERM":
-                    uid = data.get("userId")
-                    key = data.get("key")
-                    users = load_users()
-                    for u in users:
-                        if u.get("id") == uid:
-                            perms = u.setdefault("permissions", {"airMouse": True, "teleport": True, "deskMute": True})
-                            perms[key] = not perms.get(key, True)
-                    save_users(users)
-                    await broadcast({"type": "USERS_LIST", "users": users})
-
-                elif action == "DELETE_USER":
-                    uid = data.get("userId")
-                    users = [u for u in load_users() if u.get("id") != uid]
-                    save_users(users)
-                    await broadcast({"type": "USERS_LIST", "users": users})
-
-                elif action == "SET_SENSITIVITY":
-                    cursor_sensitivity = max(0.20, min(1.80, float(data.get("value", 0.70))))
-                    await broadcast({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity})
-
-                elif action in ("CURSOR", "AIR_MOUSE_MOVE"):
-                    raw_x = max(0.0, min(1.0, float(data.get("x", 0.5))))
-                    raw_y = max(0.0, min(1.0, float(data.get("y", 0.5))))
-                    last_raw_x = raw_x
-                    last_raw_y = raw_y
-                    last_cursor_ts = time.time()
-
-                    gain = cursor_sensitivity * 1.55
-                    nx = max(0.0, min(1.0, 0.5 + (raw_x - 0.5) * gain))
-                    ny = max(0.0, min(1.0, 0.5 + (raw_y - 0.5) * gain))
-                    target_x = nx * SCREEN_W
-                    target_y = ny * SCREEN_H
-
-                    dist = ((target_x - smooth_x) ** 2 + (target_y - smooth_y) ** 2) ** 0.5
-                    alpha = 0.36 if dist > 140 else (0.22 if dist > 35 else 0.12)
-                    smooth_x = alpha * target_x + (1 - alpha) * smooth_x
-                    smooth_y = alpha * target_y + (1 - alpha) * smooth_y
-
-                    smooth_x = max(0.0, min(float(SCREEN_W - 1), smooth_x))
-                    smooth_y = max(0.0, min(float(SCREEN_H - 1), smooth_y))
-                    px, py = int(smooth_x), int(smooth_y)
-                    try:
-                        mouse.position = (px, py)
-                    except Exception:
-                        pass
-
-                    await websocket.send(json.dumps({"type": "CURSOR_PREVIEW", "nx": smooth_x / SCREEN_W, "ny": smooth_y / SCREEN_H, "px": px, "py": py}))
-
-                elif action == "CLICK":
-                    try:
-                        mouse.click(Button.left, 1)
-                    except Exception:
-                        pass
-                    await websocket.send(json.dumps({"type": "ACK", "action": "CLICK", "status": "OK"}))
-                    await emit_log("AIR_CLICK", f"Left click at ({int(smooth_x)}, {int(smooth_y)})", "PASS")
-
-                elif action in ("RIGHT_CLICK", "R_CLICK"):
-                    try:
-                        mouse.click(Button.right, 1)
-                    except Exception:
-                        pass
-                    await websocket.send(json.dumps({"type": "ACK", "action": action, "status": "OK"}))
-                    await emit_log("AIR_RIGHT_CLICK", f"Right click at ({int(smooth_x)}, {int(smooth_y)})", "PASS")
-
-                elif action == "DRAG_START":
-                    if not is_dragging:
-                        try:
-                            mouse.press(Button.left)
-                        except Exception:
-                            pass
-                        is_dragging = True
-                        await websocket.send(json.dumps({"type": "ACK", "action": "DRAG_START", "status": "OK"}))
-                        await emit_log("DRAG_START", f"Grabbed at ({int(smooth_x)}, {int(smooth_y)})", "PASS")
-
-                elif action == "DRAG_END":
-                    if is_dragging:
-                        try:
-                            mouse.release(Button.left)
-                        except Exception:
-                            pass
-                        is_dragging = False
-                        await websocket.send(json.dumps({"type": "ACK", "action": "DRAG_END", "status": "OK"}))
-                        await emit_log("DRAG_DROP", f"Dropped at ({int(smooth_x)}, {int(smooth_y)})", "PASS")
-
-                elif action == "TAB_NEXT":
-                    try:
-                        with keyboard.pressed(Key.ctrl):
-                            keyboard.press(Key.tab)
-                            keyboard.release(Key.tab)
-                    except Exception:
-                        pass
-                    await websocket.send(json.dumps({"type": "ACK", "action": "TAB_NEXT", "status": "OK"}))
-                    await emit_log("PINCH_TAB_NEXT", "Switched to NEXT tab (Ctrl+Tab)", "PASS")
-
-                elif action == "TAB_PREV":
-                    try:
-                        with keyboard.pressed(Key.ctrl):
-                            with keyboard.pressed(Key.shift):
-                                keyboard.press(Key.tab)
-                                keyboard.release(Key.tab)
-                    except Exception:
-                        pass
-                    await websocket.send(json.dumps({"type": "ACK", "action": "TAB_PREV", "status": "OK"}))
-                    await emit_log("PINCH_TAB_PREV", "Switched to PREV tab (Ctrl+Shift+Tab)", "PASS")
-
-                elif action == "MEDIA_TOGGLE":
-                    try:
-                        keyboard.press(Key.media_play_pause)
-                        keyboard.release(Key.media_play_pause)
-                    except Exception:
-                        pass
-                    await websocket.send(json.dumps({"type": "ACK", "action": "MEDIA_TOGGLE", "status": "OK"}))
-                    await emit_log("PALM_MEDIA", "Play/Pause toggled", "PASS")
-
-                elif action in ("PASTE_TEXT", "TELEPORT_TEXT"):
-                    text = data.get("text", "")
-                    source = data.get("source", "OCR / CLIPBOARD")
-                    if text:
-                        try:
-                            if not data.get("noKeystroke"):
-                                if pyperclip is not None:
-                                    pyperclip.copy(text)
-                                elif pyautogui is not None:
-                                    pyautogui.write(text)
-                                with keyboard.pressed(Key.ctrl):
-                                    keyboard.press('v')
-                                    keyboard.release('v')
-                        except Exception:
-                            pass
-                        ts = datetime.now().strftime("%H:%M:%S")
-                        await broadcast({"type": "OCR_TEXT", "text": text, "source": source, "ts": ts})
-                        await websocket.send(json.dumps({"type": "ACK", "action": action, "status": "OK"}))
-                        await emit_log("TELEPORT_TEXT", f"{source}: {text[:36]}...", "PASS")
-
-                elif action == "TABLE_DOUBLE_TAP":
-                    try:
-                        keyboard.press(Key.media_volume_mute)
-                        keyboard.release(Key.media_volume_mute)
-                    except Exception:
-                        pass
-                    ts = datetime.now().strftime("%H:%M:%S")
-                    await broadcast({"type": "GAZE_ALERT", "title": "DESK DOUBLE-TAP", "body": "System audio mute toggled", "ts": ts})
-                    await websocket.send(json.dumps({"type": "ACK", "action": "TABLE_DOUBLE_TAP", "status": "OK"}))
-                    await emit_log("STEALTH_TAP", "Desk double-tap -> System Mute toggled", "PASS", alert=True)
-
-                elif action in ("GAZE_ALERT", "GUARD_ALERT", "ALERT"):
-                    title = data.get("title", "Phone Alert")
-                    body = data.get("body", "")
-                    ts = datetime.now().strftime("%H:%M:%S")
-                    await broadcast({"type": "GAZE_ALERT", "title": title, "body": body, "ts": ts})
-                    await websocket.send(json.dumps({"type": "ACK", "action": action, "status": "OK"}))
-                    await emit_log("GAZE_ROUTE", f"{title}: {body[:35]}", "PASS", alert=True)
-
+                await process_command(data, send_reply)
             except websockets.exceptions.ConnectionClosed:
                 raise
             except Exception as msg_err:
                 try:
-                    await websocket.send(json.dumps({"type": "ACK", "status": "ERROR", "detail": str(msg_err)}))
+                    await send_reply({"type": "ACK", "status": "ERROR", "detail": str(msg_err)})
                 except Exception:
                     pass
 
@@ -1845,6 +1964,7 @@ async def main():
             WS_SERVER_ACTIVE = True
             await asyncio.Future()
     finally:
+        SHUTTING_DOWN = True
         WS_SERVER_ACTIVE = False
         glide_task.cancel()
         if TUNNEL_PROCESS is not None:
