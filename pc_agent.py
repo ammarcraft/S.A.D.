@@ -1158,6 +1158,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
             return
 
+        if clean_path == "/api/tunnel":
+            payload = json.dumps({
+                "ok": bool(ACTIVE_TUNNEL_URL),
+                "wssUrl": ACTIVE_TUNNEL_URL,
+                "ntfyTopic": NTFY_TOPIC_URL,
+            }).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         if clean_path == "/api/comms":
             payload = json.dumps({
                 "calls": load_calls(),
@@ -1188,6 +1201,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
         self.wfile.write(DASHBOARD_HTML.encode("utf-8"))
+
+    def do_POST(self):
+        clean_path = self.path.split("?", 1)[0]
+        if clean_path == "/api/set-tunnel":
+            length = int(self.headers.get("Content-Length", 0) or 0)
+            raw_body = self.rfile.read(length).decode("utf-8", errors="ignore") if length > 0 else ""
+            raw_url = ""
+            try:
+                body_json = json.loads(raw_body) if raw_body.strip().startswith("{") else {}
+                raw_url = body_json.get("url") or body_json.get("tunnelUrl") or raw_body
+            except Exception:
+                raw_url = raw_body
+            res = publish_tunnel_url(raw_url, source="http_post")
+            payload = json.dumps(res).encode("utf-8")
+            self.send_response(200 if res.get("ok") else 400)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        self.send_response(404)
+        self.end_headers()
 
     def log_message(self, format, *args):
         pass
@@ -1260,6 +1295,34 @@ async def start_aiohttp_site():
             "otps": get_clean_otps(),
         })
 
+    async def handle_get_tunnel(_request):
+        return aiohttp_web.json_response(
+            {
+                "ok": bool(ACTIVE_TUNNEL_URL),
+                "wssUrl": ACTIVE_TUNNEL_URL,
+                "ntfyTopic": NTFY_TOPIC_URL,
+            },
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
+
+    async def handle_set_tunnel(request):
+        raw_url = ""
+        try:
+            body_text = await request.text()
+            if body_text.strip().startswith("{"):
+                parsed = json.loads(body_text)
+                raw_url = parsed.get("url") or parsed.get("tunnelUrl") or ""
+            else:
+                raw_url = body_text.strip()
+        except Exception:
+            raw_url = ""
+        res = await asyncio.to_thread(publish_tunnel_url, raw_url, "http_post")
+        return aiohttp_web.json_response(
+            res,
+            status=200 if res.get("ok") else 400,
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
+
     async def handle_biometrics(request):
         rel = request.match_info.get("tail", "").replace("/", os.sep)
         target = os.path.normpath(os.path.join(BIO_DIR, rel))
@@ -1274,6 +1337,8 @@ async def start_aiohttp_site():
     app.router.add_get("/sad-discover", handle_discover)
     app.router.add_get("/api/self-test", handle_self_test)
     app.router.add_get("/api/comms", handle_comms)
+    app.router.add_get("/api/tunnel", handle_get_tunnel)
+    app.router.add_post("/api/set-tunnel", handle_set_tunnel)
     app.router.add_get("/biometrics/{tail:.*}", handle_biometrics)
     app.router.add_get("/{tail:.*}", handle_dashboard)
 
@@ -1750,7 +1815,8 @@ async def handle_client(websocket):
             is_dragging = False
 
 async def main():
-    global WS_SERVER_ACTIVE
+    global WS_SERVER_ACTIVE, MAIN_EVENT_LOOP
+    MAIN_EVENT_LOOP = asyncio.get_running_loop()
     release_stale_ports((8765, 8080))
     runner = None
     if aiohttp_web is not None:
@@ -1758,10 +1824,12 @@ async def main():
     else:
         threading.Thread(target=start_http_server, daemon=True).start()
 
+    start_auto_tunnel_if_idle()
     glide_task = asyncio.create_task(continuous_edge_glide_loop())
     print("====================================================")
     print(" S.A.D. PC Command & Admin : http://localhost:8080")
     print(" Discover endpoint         : /sad-discover")
+    print(" Tunnel auto-publish API   : POST /api/set-tunnel")
     print(" Self-Test endpoint        : /api/self-test")
     print(" Continuous Edge-Glide + Knock Popup + Comms ACTIVE")
     print("====================================================")
@@ -1779,6 +1847,11 @@ async def main():
     finally:
         WS_SERVER_ACTIVE = False
         glide_task.cancel()
+        if TUNNEL_PROCESS is not None:
+            try:
+                TUNNEL_PROCESS.terminate()
+            except Exception:
+                pass
         if runner is not None:
             await runner.cleanup()
 
