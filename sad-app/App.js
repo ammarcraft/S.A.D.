@@ -19,6 +19,11 @@ import { BlurTargetView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 
 import { COLORS, MODES } from './src/constants/theme';
+import {
+  INDEX_TIP_EMA_ALPHA,
+  PALM_EMA_ALPHA,
+  isInsideUpperFaceZone,
+} from './src/utils/handSkeletonKinematics';
 import { PrivacyProvider, usePrivacy } from './src/context/PrivacyContext';
 import { useReliableCameraPermission } from './src/hooks/useReliableCameraPermission';
 import {
@@ -552,6 +557,24 @@ function SadAppShell() {
       }
 
       if (msg.type === 'HAND_FRAME') {
+        const lm = msg.landmarks;
+        if (Array.isArray(lm) && lm.length >= 21 && handStreakRef.current === 0) {
+          const palmX = (lm[0][0] + lm[5][0] + lm[9][0] + lm[17][0]) / 4;
+          const palmY = (lm[0][1] + lm[5][1] + lm[9][1] + lm[17][1]) / 4;
+          const tipX = lm[8][0];
+          const tipY = lm[8][1];
+          const prevC = airCursorRef.current;
+          const motionDelta = prevC ? Math.hypot(tipX - prevC.x, tipY - prevC.y) : 0;
+          if (isInsideUpperFaceZone(palmX, palmY) && isInsideUpperFaceZone(tipX, tipY) && motionDelta < 0.015) {
+            return;
+          }
+          if (prevC) {
+            airCursorRef.current = {
+              x: prevC.x * (1 - PALM_EMA_ALPHA) + palmX * PALM_EMA_ALPHA,
+              y: prevC.y * (1 - PALM_EMA_ALPHA) + palmY * PALM_EMA_ALPHA,
+            };
+          }
+        }
         handStreakRef.current = msg.confirmed ? 2 : handStreakRef.current + 1;
         if (handStreakRef.current < 2) {
           return;
@@ -584,7 +607,17 @@ function SadAppShell() {
       if (activeUserRef.current?.permissions?.airMouse === false) return;
 
       if (msg.type === 'CURSOR') {
-        const coords = { x: msg.x, y: msg.y };
+        const prev = airCursorRef.current;
+        const smoothX = prev
+          ? prev.x * (1 - INDEX_TIP_EMA_ALPHA) + msg.x * INDEX_TIP_EMA_ALPHA
+          : msg.x;
+        const smoothY = prev
+          ? prev.y * (1 - INDEX_TIP_EMA_ALPHA) + msg.y * INDEX_TIP_EMA_ALPHA
+          : msg.y;
+        const coords = {
+          x: Number(smoothX.toFixed(3)),
+          y: Number(smoothY.toFixed(3)),
+        };
         airCursorRef.current = coords;
         bridge.sendAction({ action: 'CURSOR', x: coords.x, y: coords.y });
         const now = Date.now();

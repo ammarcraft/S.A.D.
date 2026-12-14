@@ -22,6 +22,7 @@ import { COLORS } from '../constants/theme';
 import { VISOR_HTML } from '../utils/visorHtml';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useReliableCameraPermission } from '../hooks/useReliableCameraPermission';
+import { smoothHandLandmarksEMA } from '../utils/handSkeletonKinematics';
 import HandSkeletonOverlay from './HandSkeletonOverlay';
 
 /**
@@ -79,10 +80,12 @@ const SpatialVisor = forwardRef(function SpatialVisor(
   const [livePinchActive, setLivePinchActive] = useState(false);
   const lastHandFrameAtRef = useRef(0);
   const handStreakRef = useRef(0);
+  const smoothedLandmarksRef = useRef(null);
 
   useEffect(() => {
     if (mode !== 'PC_MOUSE') {
       handStreakRef.current = 0;
+      smoothedLandmarksRef.current = null;
       setLiveLandmarks(null);
       setLivePinchActive(false);
     }
@@ -94,6 +97,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
     const watchdog = setInterval(() => {
       if (Date.now() - lastHandFrameAtRef.current > 400) {
         handStreakRef.current = 0;
+        smoothedLandmarksRef.current = null;
         setLiveLandmarks(null);
         setLivePinchActive(false);
         if (onMessageRef.current) {
@@ -230,13 +234,15 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           return;
         }
         lastHandFrameAtRef.current = Date.now();
-        setLiveLandmarks(msg.landmarks);
+        const smoothed = smoothHandLandmarksEMA(msg.landmarks, smoothedLandmarksRef.current);
+        smoothedLandmarksRef.current = smoothed;
+        setLiveLandmarks(smoothed);
         setLivePinchActive(Boolean(msg.pinchActive));
         if (onMessageRef.current) {
           onMessageRef.current({
             type: 'HAND_FRAME',
             confirmed: true,
-            landmarks: msg.landmarks,
+            landmarks: smoothed,
             pinchActive: Boolean(msg.pinchActive),
           });
         }
@@ -244,6 +250,7 @@ const SpatialVisor = forwardRef(function SpatialVisor(
       }
       if (msg.type === 'HAND_LOST') {
         handStreakRef.current = 0;
+        smoothedLandmarksRef.current = null;
         setLiveLandmarks(null);
         setLivePinchActive(false);
         if (onMessageRef.current) {
@@ -412,7 +419,6 @@ const SpatialVisor = forwardRef(function SpatialVisor(
               handDetected={Boolean(liveLandmarks && liveLandmarks.length >= 21)}
               landmarks={liveLandmarks}
               pinchActive={livePinchActive}
-              showFaceBrackets={false}
             />
           )}
 

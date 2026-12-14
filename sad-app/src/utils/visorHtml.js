@@ -133,6 +133,11 @@ export const VISOR_HTML = `<!DOCTYPE html>
       validHandStreak: 0,
       prevCandidateWrist: null,
       hadHand: false,
+      emaLandmarks: null,
+      emaPalmX: 0.5,
+      emaPalmY: 0.5,
+      emaTipX: 0.5,
+      emaTipY: 0.5,
       trailPoints: [],
       flash: { label: '', color: '#00E5FF', until: 0 },
     };
@@ -292,10 +297,50 @@ export const VISOR_HTML = `<!DOCTYPE html>
       return Math.max(0, Math.min(1, v));
     }
 
-    function isValidHandCluster(lm) {
+    function isInsideUpperFaceZone(mx, my) {
+      return mx >= 0.30 && mx <= 0.70 && my >= 0.10 && my <= 0.52;
+    }
+
+    function isValidHandCluster(lm, handScore) {
       if (!lm || lm.length < 21) return false;
       const palmW = Math.hypot((1 - lm[5].x) - (1 - lm[17].x), lm[5].y - lm[17].y);
-      return palmW >= 0.032;
+      if (palmW < 0.032) return false;
+      if (!state.hadHand) {
+        const cx = ((1 - lm[0].x) + (1 - lm[5].x) + (1 - lm[9].x) + (1 - lm[17].x)) / 4;
+        const cy = (lm[0].y + lm[5].y + lm[9].y + lm[17].y) / 4;
+        const tx = 1 - lm[8].x;
+        const ty = lm[8].y;
+        if (isInsideUpperFaceZone(cx, cy) && isInsideUpperFaceZone(tx, ty) && (handScore || 0) < 0.65) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    const PALM_SET = new Set([0, 1, 2, 5, 9, 13, 17]);
+    function applyLandmarkEMA(lm) {
+      const mirrored = [];
+      for (let i = 0; i < lm.length; i++) {
+        const rx = 1 - lm[i].x;
+        const ry = lm[i].y;
+        if (!state.emaLandmarks) {
+          mirrored.push([rx, ry]);
+        } else {
+          const a = PALM_SET.has(i) ? 0.42 : 0.58;
+          mirrored.push([
+            state.emaLandmarks[i][0] * (1 - a) + rx * a,
+            state.emaLandmarks[i][1] * (1 - a) + ry * a,
+          ]);
+        }
+      }
+      state.emaLandmarks = mirrored;
+      const palmX = (mirrored[0][0] + mirrored[5][0] + mirrored[9][0] + mirrored[17][0]) / 4;
+      const palmY = (mirrored[0][1] + mirrored[5][1] + mirrored[9][1] + mirrored[17][1]) / 4;
+      state.emaPalmX = state.emaPalmX * 0.58 + palmX * 0.42;
+      state.emaPalmY = state.emaPalmY * 0.58 + palmY * 0.42;
+      state.emaTipX = mirrored[8][0];
+      state.emaTipY = mirrored[8][1];
+      return mirrored;
     }
 
     function mapActiveZone(val) {
@@ -588,10 +633,10 @@ export const VISOR_HTML = `<!DOCTYPE html>
       postToRN({ type: 'MEDIAPIPE_READY' });
     }
 
-    function processAirMouseGestures(lm, handInfo, nowMs) {
-      // Mirrored X-axis so moving hand right moves cursor right
-      const rawX = 1.0 - lm[8].x;
-      const rawY = lm[8].y;
+    function processAirMouseGestures(lm, handInfo, nowMs, smoothedTip) {
+      // Mirrored EMA-smoothed X/Y so moving hand right glides cursor right smoothly
+      const rawX = smoothedTip ? smoothedTip[0] : (1.0 - lm[8].x);
+      const rawY = smoothedTip ? smoothedTip[1] : lm[8].y;
       const nx = Number(mapActiveZone(rawX).toFixed(3));
       const ny = Number(mapActiveZone(rawY).toFixed(3));
 
@@ -783,7 +828,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
       let faces = [];
       let hands = [];
       let handInfo = null;
-      let faceBox = null;
+      let handScore = 0;
 
       try {
         if (needFace && faceLandmarker) {
@@ -798,9 +843,9 @@ export const VISOR_HTML = `<!DOCTYPE html>
             if (state.authActive) {
               drawHandSkeleton(hands, w, h, state.authHighlightIndex);
             }
-            const rawHand = hRes.handednesses && hRes.handednesses[0] && hRes.handednesses[0][0]
-              ? hRes.handednesses[0][0].categoryName
-              : 'Right';
+            const hdObj = hRes.handednesses && hRes.handednesses[0] && hRes.handednesses[0][0];
+            const rawHand = hdObj ? hdObj.categoryName : 'Right';
+            handScore = hdObj && typeof hdObj.score === 'number' ? hdObj.score : 0.6;
             handInfo = extractHandMetrics(hands[0], rawHand);
           }
         }
@@ -832,7 +877,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
       if (state.mode === 'PC_MOUSE') {
         const nowMs = Date.now();
         const candidateLm = hands[0];
-        const validCluster = Boolean(handInfo && candidateLm && isValidHandCluster(candidateLm));
+        const validCluster = Boolean(handInfo && candidateLm && isValidHandCluster(candidateLm, handScore));
         if (validCluster) {
           state.validHandStreak += 1;
         } else {
@@ -841,15 +886,16 @@ export const VISOR_HTML = `<!DOCTYPE html>
 
         if (validCluster && state.validHandStreak >= 2) {
           state.hadHand = true;
-          processAirMouseGestures(candidateLm, handInfo, nowMs);
+          const emaPts = applyLandmarkEMA(candidateLm);
+          processAirMouseGestures(candidateLm, handInfo, nowMs, emaPts[8]);
 
-          if (nowMs - state.lastPostTs >= 45) {
+          if (nowMs - state.lastPostTs >= 42) {
             state.lastPostTs = nowMs;
             const packed = [];
-            for (let i = 0; i < candidateLm.length; i++) {
+            for (let i = 0; i < emaPts.length; i++) {
               packed.push([
-                Number((1 - candidateLm[i].x).toFixed(3)),
-                Number(candidateLm[i].y.toFixed(3)),
+                Number(emaPts[i][0].toFixed(3)),
+                Number(emaPts[i][1].toFixed(3)),
               ]);
             }
             postToRN({
@@ -868,6 +914,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
             state.hadHand = false;
             postToRN({ type: 'HAND_LOST' });
           }
+          state.emaLandmarks = null;
           state.trailPoints = [];
           state.pinchActive = false;
           state.pinchedTight = false;
