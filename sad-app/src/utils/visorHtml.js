@@ -156,6 +156,101 @@ export const VISOR_HTML = `<!DOCTYPE html>
       } catch (_e) {}
     }
 
+    const descCanvas = document.createElement('canvas');
+    descCanvas.width = 64;
+    descCanvas.height = 48;
+    const descCtx = descCanvas.getContext('2d', { willReadFrequently: true });
+
+    function computePixelDescriptor(roiBox, mpYaw) {
+      try {
+        if (!video || video.readyState < 2) return null;
+        const dw = 64, dh = 48;
+        descCtx.save();
+        descCtx.clearRect(0, 0, dw, dh);
+        descCtx.translate(dw, 0);
+        descCtx.scale(-1, 1);
+        descCtx.drawImage(video, 0, 0, dw, dh);
+        descCtx.restore();
+
+        const data = descCtx.getImageData(0, 0, dw, dh).data;
+        const rb = roiBox || { x1: 0.22, y1: 0.12, x2: 0.78, y2: 0.88 };
+        const rx0 = Math.max(0, Math.floor(rb.x1 * dw));
+        const ry0 = Math.max(0, Math.floor(rb.y1 * dh));
+        const rx1 = Math.min(dw - 1, Math.ceil(rb.x2 * dw));
+        const ry1 = Math.min(dh - 1, Math.ceil(rb.y2 * dh));
+        const rw = Math.max(8, rx1 - rx0 + 1);
+        const rh = Math.max(8, ry1 - ry0 + 1);
+
+        const raw16 = new Array(16).fill(0);
+        const cnt16 = new Array(16).fill(0);
+        let skinPx = 0;
+        let totalPx = 0;
+        let leftLum = 0;
+        let rightLum = 0;
+        let lumSum = 0;
+        let lumSqSum = 0;
+
+        for (let y = ry0; y <= ry1; y++) {
+          const gy = Math.min(3, Math.floor(((y - ry0) / rh) * 4));
+          for (let x = rx0; x <= rx1; x++) {
+            const gx = Math.min(3, Math.floor(((x - rx0) / rw) * 4));
+            const idx = (y * dw + x) * 4;
+            const r = data[idx];
+            const g = data[idx + 1];
+            const b = data[idx + 2];
+            const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+            const cell = gy * 4 + gx;
+            raw16[cell] += lum;
+            cnt16[cell] += 1;
+            lumSum += lum;
+            lumSqSum += lum * lum;
+            if (x - rx0 < rw / 2) leftLum += lum;
+            else rightLum += lum;
+
+            const maxC = Math.max(r, g, b);
+            const minC = Math.min(r, g, b);
+            if (r > 65 && g > 35 && b > 18 && r > g && r > b && (maxC - minC) > 12) {
+              skinPx += 1;
+            }
+            totalPx += 1;
+          }
+        }
+
+        const mean16 = raw16.map((s, i) => s / Math.max(1, cnt16[i]));
+        const gMean = lumSum / Math.max(1, totalPx);
+        const gVar = Math.max(0, lumSqSum / Math.max(1, totalPx) - gMean * gMean);
+        const lumStd = Math.sqrt(gVar);
+
+        const zMean = mean16.reduce((a, b) => a + b, 0) / 16;
+        const zStd = Math.sqrt(mean16.reduce((a, b) => a + (b - zMean) * (b - zMean), 0) / 16);
+        const zones16 = mean16.map((v) => zStd > 1e-4 ? Number(((v - zMean) / zStd).toFixed(4)) : 0);
+
+        const rowAvg = (rIdx) => (zones16[rIdx * 4] + zones16[rIdx * 4 + 1] + zones16[rIdx * 4 + 2] + zones16[rIdx * 4 + 3]) / 4;
+        const eyeBrowBand = Number(rowAvg(0).toFixed(4));
+        const eyeSocketContrast = Number((zones16[5] + zones16[6] - (zones16[4] + zones16[7]) * 0.5).toFixed(4));
+        const noseCheekGradient = Number((rowAvg(2) - rowAvg(1)).toFixed(4));
+        const jawContour = Number(rowAvg(3).toFixed(4));
+        const skinChrominanceRatio = Number((skinPx / Math.max(1, totalPx)).toFixed(4));
+        const lumYaw = (leftLum - rightLum) / Math.max(1, totalPx * 0.25);
+        const yawOffset = Number(Math.max(-0.45, Math.min(0.45, typeof mpYaw === 'number' ? (mpYaw * 0.7 + lumYaw * 0.3) : lumYaw)).toFixed(4));
+
+        return {
+          zones16,
+          eyeBrowBand,
+          eyeSocketContrast,
+          noseCheekGradient,
+          jawContour,
+          skinChrominanceRatio,
+          lumStd: Number(lumStd.toFixed(4)),
+          yawOffset,
+          isWallOrEmpty: lumStd < 0.024 && skinChrominanceRatio < 0.04,
+        };
+      } catch (_e) {
+        return null;
+      }
+    }
+
     window.captureSadSnapshot = function(reqId, includeOverlay) {
       try {
         const w = snapCanvas.width;
@@ -175,9 +270,10 @@ export const VISOR_HTML = `<!DOCTYPE html>
           snapCtx.drawImage(canvas, 0, 0, w, h);
         }
         const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.58);
-        postToRN({ type: 'SNAPSHOT_CAPTURED', reqId, dataUrl });
+        const descriptor = computePixelDescriptor(state.lastAuthFaceBox || null, state.lastAuthYaw);
+        postToRN({ type: 'SNAPSHOT_CAPTURED', reqId, dataUrl, descriptor });
       } catch (err) {
-        postToRN({ type: 'SNAPSHOT_CAPTURED', reqId, dataUrl: '', error: String(err) });
+        postToRN({ type: 'SNAPSHOT_CAPTURED', reqId, dataUrl: '', descriptor: null, error: String(err) });
       }
     };
 
@@ -851,6 +947,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
       if (state.authActive) {
         let authFaceBox = null;
         let faceTurn = 'NONE';
+        let mpYawVal = 0;
         if (faces.length > 0) {
           const flm = faces[0];
           let minX = 1, minY = 1, maxX = 0, maxY = 0;
@@ -873,7 +970,16 @@ export const VISOR_HTML = `<!DOCTYPE html>
           const rightCheekX = 1 - flm[454].x;
           const faceMid = (leftCheekX + rightCheekX) / 2;
           const yawOffset = (noseX - faceMid) / Math.max(0.05, Math.abs(rightCheekX - leftCheekX));
+          mpYawVal = yawOffset;
           faceTurn = yawOffset > 0.05 ? 'RIGHT' : yawOffset < -0.05 ? 'LEFT' : 'CENTER';
+        }
+        state.lastAuthFaceBox = authFaceBox;
+        state.lastAuthYaw = mpYawVal;
+
+        const nowMsAuth = Date.now();
+        if (!state.lastDescTs || nowMsAuth - state.lastDescTs >= 320) {
+          state.lastDescTs = nowMsAuth;
+          state.lastPixelDesc = computePixelDescriptor(authFaceBox, mpYawVal);
         }
 
         let packedHand = null;
@@ -893,7 +999,9 @@ export const VISOR_HTML = `<!DOCTYPE html>
             type: 'BIOMETRIC_FRAME',
             faceCount: faces.length,
             faceTurn,
+            yawOffset: state.lastPixelDesc ? state.lastPixelDesc.yawOffset : Number(mpYawVal.toFixed(4)),
             faceBox: authFaceBox,
+            descriptor: state.lastPixelDesc || null,
             faceRatio: faces.length > 0 ? extractFaceRatio(faces[0]) : null,
             handDetected: Boolean(packedHand),
             handedness: handInfo ? handInfo.handedness : null,

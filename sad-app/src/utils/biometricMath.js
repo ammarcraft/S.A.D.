@@ -65,13 +65,19 @@ function findJpegScanSlice(bytes) {
   }
   const start = sosEnd > 0 ? sosEnd : Math.min(320, Math.floor(bytes.length * 0.12));
   const end = Math.max(start + 48, bytes.length - 4);
-  return { slice: bytes.subarray(start, end), valid: bytes.length >= 2200 };
+  return { slice: bytes.subarray(start, end), valid: bytes.length >= 600 };
 }
 
 /**
  * Extracts a multi-zone biometric fingerprint from a CameraView base64 capture.
  */
-export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, tag = 'CAP') {
+export function extractMultiZoneFingerprint(
+  base64Input,
+  width = 0,
+  height = 0,
+  tag = 'CAP',
+  pixelDescriptor = null
+) {
   const bytes = decodeBase64Bytes(base64Input, 52000);
   if (bytes.length < 300) return null;
 
@@ -171,8 +177,9 @@ export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, 
   const asym = (oddSpread - evenSpread) / Math.max(0.1, oddSpread + evenSpread);
   const centroidX = Number(Math.max(0.26, Math.min(0.74, 0.5 + asym * 0.35)).toFixed(3));
 
-  // Flat-scene anti-spoof indicator: empty walls or covered lens produce tiny variance & flat spread
-  const isFlatOrCovered = !valid || aspectEnergy < 0.068 || bandStd < 0.011;
+  // Flat-scene anti-spoof indicator: check RGB descriptor first when available, else relaxed JPEG threshold
+  const jpegFlat = !valid || aspectEnergy < 0.025 || bandStd < 0.004;
+  const isFlatOrCovered = pixelDescriptor ? Boolean(pixelDescriptor.isWallOrEmpty) : jpegFlat;
 
   // Directional edge-gradient orientation & profile across upper / mid / lower third transitions
   const leftGradient = avgRange(rawBands, 2, 10) - avgRange(rawBands, 14, 22);
@@ -207,8 +214,9 @@ export function extractMultiZoneFingerprint(base64Input, width = 0, height = 0, 
     eyeBandEnergy,
     eyeBandContrast: eyeBandEnergy,
     skinDistribution,
-    skinRatio: skinDistribution,
-    skinChrominanceRatio,
+    skinRatio: pixelDescriptor?.skinChrominanceRatio ?? skinDistribution,
+    skinChrominanceRatio: pixelDescriptor?.skinChrominanceRatio ?? skinChrominanceRatio,
+    pixelDescriptor: pixelDescriptor || null,
     aspectEnergy,
     handZoneEnergy,
     gradOrientation,
@@ -266,8 +274,31 @@ export function scoreFaceSimilarity(liveSig, enrolledSig) {
     return 0.24;
   }
 
+  // Prefer lighting-normalized 16-zone RGB pixel descriptor when present on both captures
+  const pA = liveSig.pixelDescriptor;
+  const pB = enrolledSig.pixelDescriptor;
+  if (pA && pB && Array.isArray(pA.zones16) && Array.isArray(pB.zones16)) {
+    const zCorr = pearsonCorrelation(pA.zones16, pB.zones16);
+    const zoneScore = Math.max(0, Math.min(1, 0.44 + zCorr * 0.56));
+    const skinDiff = Math.abs((pA.skinChrominanceRatio || 0) - (pB.skinChrominanceRatio || 0));
+    const eyeDiff = Math.abs((pA.eyeSocketContrast || 0) - (pB.eyeSocketContrast || 0));
+    const browDiff = Math.abs((pA.eyeBrowBand || 0) - (pB.eyeBrowBand || 0));
+    const noseDiff = Math.abs((pA.noseCheekGradient || 0) - (pB.noseCheekGradient || 0));
+    const jawDiff = Math.abs((pA.jawContour || 0) - (pB.jawContour || 0));
+
+    const regionPenalty = Math.min(
+      0.38,
+      skinDiff * 1.1 + eyeDiff * 0.18 + browDiff * 0.22 + noseDiff * 0.22 + jawDiff * 0.22
+    );
+    const score =
+      zoneScore * 0.72 +
+      (1 - regionPenalty / 0.38) * 0.28 -
+      (zCorr < 0.15 ? 0.18 : 0);
+    return Number(Math.max(0, Math.min(0.99, score)).toFixed(3));
+  }
+
   const corr = pearsonCorrelation(liveSig.bands24, enrolledSig.bands24);
-  const corrScore = Math.max(0, Math.min(1, 0.48 + corr * 0.52));
+  const corrScore = Math.max(0, Math.min(1, 0.50 + corr * 0.50));
 
   const eyeDiff = Math.abs((liveSig.eyeBandContrast || 0) - (enrolledSig.eyeBandContrast || 0));
   const skinDiff = Math.abs((liveSig.skinRatio || 0) - (enrolledSig.skinRatio || 0));
@@ -279,10 +310,10 @@ export function scoreFaceSimilarity(liveSig, enrolledSig) {
 
   const metricPenalty = Math.min(
     0.42,
-    eyeDiff * 1.9 + skinDiff * 1.2 + aspectDiff * 1.5 + ratioDiff * 1.3
+    eyeDiff * 1.8 + skinDiff * 1.1 + aspectDiff * 1.4 + ratioDiff * 1.2
   );
 
-  const raw = corrScore * 0.72 + (1 - metricPenalty / 0.42) * 0.28 - (corr < 0.12 ? 0.14 : 0);
+  const raw = corrScore * 0.68 + (1 - metricPenalty / 0.42) * 0.32 - (corr < 0.08 ? 0.12 : 0);
   return Number(Math.max(0, Math.min(0.99, raw)).toFixed(3));
 }
 
@@ -330,22 +361,34 @@ export function scoreHandSimilarity(liveSig, enrolledHandSig) {
     return 0.22;
   }
 
+  const pA = liveSig.pixelDescriptor;
+  const pB = enrolledHandSig.pixelDescriptor;
+  if (pA && pB && Array.isArray(pA.zones16) && Array.isArray(pB.zones16)) {
+    const zCorr = pearsonCorrelation(pA.zones16, pB.zones16);
+    const zoneScore = Math.max(0, Math.min(1, 0.46 + zCorr * 0.54));
+    const skinDiff = Math.abs((pA.skinChrominanceRatio || 0) - (pB.skinChrominanceRatio || 0));
+    const gradDiff = Math.abs((pA.noseCheekGradient || 0) - (pB.noseCheekGradient || 0));
+    const pen = Math.min(0.35, skinDiff * 1.1 + gradDiff * 0.25);
+    const rawP = zoneScore * 0.70 + (1 - pen / 0.35) * 0.30 - (zCorr < 0.12 ? 0.15 : 0);
+    return Number(Math.max(0, Math.min(0.99, rawP)).toFixed(3));
+  }
+
   const bandCorr = pearsonCorrelation(liveSig.bands24, enrolledHandSig.bands24);
   const spreadCorr = pearsonCorrelation(liveSig.spread24, enrolledHandSig.spread24);
 
-  const bandScore = Math.max(0, Math.min(1, 0.46 + bandCorr * 0.54));
-  const spreadScore = Math.max(0, Math.min(1, 0.48 + spreadCorr * 0.52));
+  const bandScore = Math.max(0, Math.min(1, 0.48 + bandCorr * 0.52));
+  const spreadScore = Math.max(0, Math.min(1, 0.50 + spreadCorr * 0.50));
 
   const edgeDiff = Math.abs((liveSig.aspectEnergy || 0) - (enrolledHandSig.aspectEnergy || 0));
   const upperDiff = Math.abs((liveSig.upperEnergy || 0) - (enrolledHandSig.upperEnergy || 0));
   const lowerDiff = Math.abs((liveSig.lowerEnergy || 0) - (enrolledHandSig.lowerEnergy || 0));
 
-  const penalty = Math.min(0.4, edgeDiff * 1.6 + upperDiff * 1.3 + lowerDiff * 1.3);
+  const penalty = Math.min(0.4, edgeDiff * 1.5 + upperDiff * 1.2 + lowerDiff * 1.2);
   const raw =
     bandScore * 0.46 +
     spreadScore * 0.28 +
     (1 - penalty / 0.4) * 0.26 -
-    (bandCorr < 0.08 ? 0.14 : 0);
+    (bandCorr < 0.05 ? 0.12 : 0);
 
   return Number(Math.max(0, Math.min(0.99, raw)).toFixed(3));
 }
@@ -406,7 +449,7 @@ export function matchHandWithFaceBlock(liveSig, profile, threshold = 0.72) {
  * 4-Step Directional Face Matcher (FACE_RIGHT / FACE_LEFT).
  * Rejects empty walls (isFlatOrCovered) strictly below 0.35.
  */
-export function matchDirectionalFace(liveSig, targetFaceSig, threshold = 0.65) {
+export function matchDirectionalFace(liveSig, targetFaceSig, threshold = 0.66) {
   if (!liveSig || liveSig.isFlatOrCovered) {
     return { matched: false, confidence: 0.24, isWallOrEmpty: true };
   }
@@ -425,7 +468,7 @@ export function matchDirectionalFace(liveSig, targetFaceSig, threshold = 0.65) {
  * 4-Step Directional Hand Matcher (HAND_RIGHT / HAND_LEFT).
  * Rejects empty walls and face-only frames using hand-zone delta against bare-face baseline + motion delta.
  */
-export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold = 0.64, prevSig = null) {
+export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold = 0.66, prevSig = null) {
   if (!liveSig || liveSig.isFlatOrCovered) {
     return {
       matched: false,
