@@ -295,9 +295,8 @@ function BiometricGateway({
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
       try {
-        const isHandStep = stage === 'HAND_RIGHT' || stage === 'HAND_LEFT';
         const photo = await cameraRef.current.takePictureAsync({
-          quality: isHandStep ? 0.3 : 0.4,
+          quality: 0.4,
           base64: true,
         });
         if (!photo?.uri || !photo?.base64) {
