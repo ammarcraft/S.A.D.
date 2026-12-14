@@ -60,4 +60,4 @@ export const SENSITIVITY_PRESETS = [
   { value: 1.10, label: '1.10x FAST' },
 ];
 
-export const DEFAULT_BRIDGE_ADDRESS = 'ws://192.168.1.248:8765';
+export const DEFAULT_BRIDGE_ADDRESS = 'ws://10.245.166.220:8765';

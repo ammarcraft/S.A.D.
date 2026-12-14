@@ -12,6 +12,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import websockets
 
 try:
+    from aiohttp import web as aiohttp_web
+except Exception:
+    aiohttp_web = None
+
+try:
     import pyperclip
 except Exception:
     pyperclip = None
@@ -969,6 +974,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 class DashboardHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         clean_path = self.path.split("?", 1)[0]
+        if clean_path == "/sad-discover":
+            payload = json.dumps({"service": "SAD_PC_BRIDGE", "ws_port": 8765}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         if clean_path == "/api/comms":
             payload = json.dumps({
                 "calls": load_calls(),
@@ -1003,9 +1017,89 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+class _ReusableHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
 def start_http_server():
-    server = ThreadingHTTPServer(("0.0.0.0", 8080), DashboardHandler)
+    server = _ReusableHTTPServer(("0.0.0.0", 8080), DashboardHandler)
     server.serve_forever()
+
+def release_stale_ports(ports=(8765, 8080)):
+    if os.name != "nt":
+        return
+    port_set = {str(p) for p in ports}
+    pids = set()
+    try:
+        out = subprocess.check_output(
+            ["netstat", "-ano", "-p", "tcp"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=4,
+        )
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and parts[3].upper() == "LISTENING":
+                local_addr = parts[1]
+                port_str = local_addr.rsplit(":", 1)[-1]
+                if port_str in port_set:
+                    try:
+                        pid = int(parts[4])
+                        if pid > 4 and pid != os.getpid():
+                            pids.add(pid)
+                    except ValueError:
+                        pass
+    except Exception:
+        pass
+    if pids:
+        for pid in pids:
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/PID", str(pid)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=4,
+                )
+            except Exception:
+                pass
+        time.sleep(0.25)
+
+async def start_aiohttp_site():
+    app = aiohttp_web.Application()
+
+    async def handle_discover(_request):
+        return aiohttp_web.json_response(
+            {"service": "SAD_PC_BRIDGE", "ws_port": 8765},
+            headers={"Access-Control-Allow-Origin": "*"},
+        )
+
+    async def handle_comms(_request):
+        return aiohttp_web.json_response({
+            "calls": load_calls(),
+            "notis": load_notis(),
+            "otps": get_clean_otps(),
+        })
+
+    async def handle_biometrics(request):
+        rel = request.match_info.get("tail", "").replace("/", os.sep)
+        target = os.path.normpath(os.path.join(BIO_DIR, rel))
+        if target.startswith(BIO_DIR) and os.path.isfile(target):
+            with open(target, "rb") as f:
+                return aiohttp_web.Response(body=f.read(), content_type="image/png")
+        return aiohttp_web.Response(status=404)
+
+    async def handle_dashboard(_request):
+        return aiohttp_web.Response(text=DASHBOARD_HTML, content_type="text/html", charset="utf-8")
+
+    app.router.add_get("/sad-discover", handle_discover)
+    app.router.add_get("/api/comms", handle_comms)
+    app.router.add_get("/biometrics/{tail:.*}", handle_biometrics)
+    app.router.add_get("/{tail:.*}", handle_dashboard)
+
+    runner = aiohttp_web.AppRunner(app)
+    await runner.setup()
+    site = aiohttp_web.TCPSite(runner, "0.0.0.0", 8080, reuse_address=True)
+    await site.start()
+    return runner
 
 async def broadcast(payload: dict):
     if not CONNECTED_CLIENTS:
@@ -1405,14 +1499,29 @@ async def handle_client(websocket):
             is_dragging = False
 
 async def main():
-    threading.Thread(target=start_http_server, daemon=True).start()
-    asyncio.create_task(continuous_edge_glide_loop())
+    release_stale_ports((8765, 8080))
+    runner = None
+    if aiohttp_web is not None:
+        runner = await start_aiohttp_site()
+    else:
+        threading.Thread(target=start_http_server, daemon=True).start()
+
+    glide_task = asyncio.create_task(continuous_edge_glide_loop())
     print("====================================================")
     print(" S.A.D. PC Command & Admin : http://localhost:8080")
+    print(" Discover endpoint         : /sad-discover")
     print(" Continuous Edge-Glide + Knock Popup + Comms ACTIVE")
     print("====================================================")
-    async with websockets.serve(handle_client, "0.0.0.0", 8765):
-        await asyncio.Future()
+    try:
+        async with websockets.serve(handle_client, "0.0.0.0", 8765, reuse_address=True):
+            await asyncio.Future()
+    finally:
+        glide_task.cancel()
+        if runner is not None:
+            await runner.cleanup()
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
