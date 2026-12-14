@@ -144,7 +144,8 @@ def main():
         print(f"{'CHECK / FUNCTION':<26} | {'RESULT':<14} | {'DETAIL'}")
         print("-" * 74)
         print(f"{'HTTP GET /':<26} | {'PASS (200)':<14} | {http_bytes} bytes served")
-        print(f"{'HTTP GET /api/self-test':<26} | {f'PASS ({self_test[\"passed\"]}/{self_test[\"total\"]})':<14} | {self_test.get('summary')}")
+        st_badge = f"PASS ({self_test['passed']}/{self_test['total']})"
+        print(f"{'HTTP GET /api/self-test':<26} | {st_badge:<14} | {self_test.get('summary')}")
         print(f"{'WS 10s Stability Hold':<26} | {'PASS':<14} | {total_hold:.2f}s continuous, {disconnects} disconnects")
         for name, stat in counts.items():
             ok = stat["sent"] == stat["ack"]
