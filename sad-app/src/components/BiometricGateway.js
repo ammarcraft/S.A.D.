@@ -839,13 +839,39 @@ function BiometricGateway({
         if (msg.type === 'BIOMETRIC_FRAME') {
           const faceCount = msg.faceCount ?? 0;
           const handLive = Boolean(msg.handDetected && Array.isArray(msg.landmarks) && msg.landmarks.length === 21);
-          const frameYaw = typeof msg.yawOffset === 'number' ? msg.yawOffset : 0;
+          const frameYaw = typeof msg.yawAngle === 'number'
+            ? msg.yawAngle
+            : (typeof msg.yawOffset === 'number' ? msg.yawOffset : 0);
+
+          const smoothBox = (prevBox, nb) => {
+            if (!nb) return prevBox;
+            if (!prevBox) return nb;
+            return {
+              x1: prevBox.x1 * 0.45 + nb.x1 * 0.55,
+              y1: prevBox.y1 * 0.45 + nb.y1 * 0.55,
+              x2: prevBox.x2 * 0.45 + nb.x2 * 0.55,
+              y2: prevBox.y2 * 0.45 + nb.y2 * 0.55,
+              cx: (typeof prevBox.cx === 'number' && typeof nb.cx === 'number')
+                ? prevBox.cx * 0.45 + nb.cx * 0.55
+                : (nb.cx ?? ((nb.x1 + nb.x2) * 0.5)),
+              cy: (typeof prevBox.cy === 'number' && typeof nb.cy === 'number')
+                ? prevBox.cy * 0.45 + nb.cy * 0.55
+                : (nb.cy ?? ((nb.y1 + nb.y2) * 0.5)),
+              w: nb.w ?? (nb.x2 - nb.x1),
+              h: nb.h ?? (nb.y2 - nb.y1),
+            };
+          };
 
           if (tab === 'CREATE') {
             if (enrollStep <= 2) {
               setFaceOverlayVisible(faceCount > 0);
-              setLiveFaceBox(faceCount > 0 ? msg.faceBox || null : null);
-              setLiveYawOffset((prev) => prev * 0.5 + frameYaw * 0.5);
+              if (faceCount > 0) {
+                setLiveFaceBox((prevBox) => smoothBox(prevBox, msg.faceBox));
+                setLiveYawOffset((prev) => prev * 0.42 + frameYaw * 0.58);
+              } else {
+                setLiveFaceBox(null);
+                setLiveYawOffset(0);
+              }
               setHandOverlayVisible(false);
               setStageHandLandmarks(null);
             } else {
@@ -866,19 +892,9 @@ function BiometricGateway({
               setStageHandLandmarks(null);
               if (faceCount > 0) {
                 setFaceOverlayVisible(true);
-                setLiveFaceBox((prevBox) => {
-                  const nb = msg.faceBox;
-                  if (!nb) return prevBox;
-                  if (!prevBox) return nb;
-                  return {
-                    x1: prevBox.x1 * 0.5 + nb.x1 * 0.5,
-                    y1: prevBox.y1 * 0.5 + nb.y1 * 0.5,
-                    x2: prevBox.x2 * 0.5 + nb.x2 * 0.5,
-                    y2: prevBox.y2 * 0.5 + nb.y2 * 0.5,
-                  };
-                });
-                setLiveYawOffset((prev) => prev * 0.5 + frameYaw * 0.5);
-                if (!isCapturingRef.current && now - lastVerifyAttemptRef.current >= 700) {
+                setLiveFaceBox((prevBox) => smoothBox(prevBox, msg.faceBox));
+                setLiveYawOffset((prev) => prev * 0.42 + frameYaw * 0.58);
+                if (!isCapturingRef.current && now - lastVerifyAttemptRef.current >= 650) {
                   verifySingleSnapshotForStage(false, msg);
                 }
               } else {
@@ -1121,8 +1137,8 @@ function BiometricGateway({
             />
           )}
 
-          {/* 3-Phase Dynamic 14-Node Face Topology Overlay ONLY inside BiometricGateway */}
-          {((tab === 'CREATE' && enrollStep <= 2 && (faceOverlayVisible || !mediapipeArmed)) ||
+          {/* J.A.R.V.I.S. 32-Vertex 3D Face Topology Overlay ONLY inside BiometricGateway (strict presence gate) */}
+          {((tab === 'CREATE' && enrollStep <= 2 && faceOverlayVisible) ||
             (tab === 'LOGIN' && isFaceLoginStage && faceOverlayVisible)) &&
             isAccessEnabled &&
             hasPermission &&
