@@ -273,3 +273,141 @@ export function summarizeCallTranscript(turns = [], callerName = 'Caller', durat
     highlights,
   };
 }
+
+const PHONE_EXTRACT_RE = /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,5}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4,6}/g;
+const WA_CALL_TRIGGER_RE = /(incoming|ongoing|missed)\s+(voice|video)\s+call/i;
+const DIALER_BOILERPLATE_RE = /^(?:incoming\s+call|ongoing\s+call|missed\s+call|dialing|calling|calling\.{0,3}|call\s+in\s+progress|truecaller|google\s+dialer|phone|verified\s+caller|caller\s+id|potential\s+spam|suspected\s+spam|spam|voice\s+call|video\s+call)$/i;
+
+export function normalizePhone10(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length < 7) return '';
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+export function extractPhoneNumber(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+  const matches = raw.match(PHONE_EXTRACT_RE) || [];
+  for (const m of matches) {
+    const digits = m.replace(/\D/g, '');
+    if (digits.length >= 10 && digits.length <= 15) {
+      return m.replace(/\s+/g, ' ').trim();
+    }
+  }
+  return '';
+}
+
+function cleanCallerLabelCandidate(text, numberStr) {
+  let s = String(text || '').trim();
+  if (!s) return '';
+  if (numberStr) {
+    s = s.replace(numberStr, ' ');
+    const norm10 = normalizePhone10(numberStr);
+    if (norm10) {
+      s = s.replace(new RegExp(norm10.split('').join('[\\s.-]*'), 'g'), ' ');
+    }
+  }
+  s = s
+    .replace(/(?:incoming|ongoing|missed)\s+(?:voice|video)?\s*call(?:\s+from)?/gi, ' ')
+    .replace(/\b(?:whatsapp|truecaller|caller\s*id|identified\s+by\s+truecaller)\b/gi, ' ')
+    .replace(/^[•|:\-\s]+|[•|:\-\s]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s || DIALER_BOILERPLATE_RE.test(s) || s.replace(/\D/g, '').length >= 7) {
+    return '';
+  }
+  return s;
+}
+
+/**
+ * Extracts registered Caller ID name + phone number from Google Dialer / Android InCallUI / Truecaller notifications.
+ */
+export function parseCallerIdNotification(ev = {}) {
+  const title = String(ev.title || ev.sender || '').trim();
+  const bigText = String(ev.bigText || '').trim();
+  const body = String(ev.body || '').trim();
+  const subText = String(ev.emailOrSubText || '').trim();
+  const convTitle = String(ev.conversationTitle || '').trim();
+  const lines = normalizeLines(ev.textLines);
+
+  const pool = [title, bigText, body, subText, convTitle, ...lines].filter(Boolean);
+  let number = '';
+  for (const chunk of pool) {
+    number = extractPhoneNumber(chunk);
+    if (number) break;
+  }
+
+  let registeredName = '';
+  for (const chunk of [title, convTitle, ...lines, bigText, body, subText]) {
+    const cleaned = cleanCallerLabelCandidate(chunk, number);
+    if (cleaned && cleaned.length >= 2) {
+      registeredName = cleaned;
+      break;
+    }
+  }
+
+  if (!number && !registeredName) return null;
+  return { number, registeredName };
+}
+
+/**
+ * Detects WhatsApp Voice & Video call notifications (com.whatsapp / com.whatsapp.w4b).
+ * Matches notification category === 'call' OR title/text matching Incoming/Ongoing/Missed Voice/Video Call.
+ */
+export function parseWhatsAppCallNotification(ev = {}, isRemoved = false) {
+  const pkg = String(ev.packageName || ev.app || '').toLowerCase();
+  if (pkg && !pkg.includes('whatsapp')) return null;
+
+  const category = String(ev.category || '').toLowerCase();
+  const title = String(ev.title || ev.sender || '').trim();
+  const bigText = String(ev.bigText || '').trim();
+  const body = String(ev.body || '').trim();
+  const subText = String(ev.emailOrSubText || '').trim();
+  const convTitle = String(ev.conversationTitle || '').trim();
+  const lines = normalizeLines(ev.textLines);
+
+  const combined = [title, bigText, body, subText, convTitle, ...lines].filter(Boolean).join(' ');
+  const triggerMatch = combined.match(WA_CALL_TRIGGER_RE);
+  if (category !== 'call' && !triggerMatch) {
+    return null;
+  }
+
+  const callMedia = /video/i.test(combined) ? 'VIDEO' : 'VOICE';
+  let status = 'RINGING';
+  let callType = 'INCOMING';
+  if (isRemoved) {
+    status = /missed/i.test(combined) ? 'MISSED' : 'ENDED';
+    callType = /missed/i.test(combined) ? 'MISSED' : 'INCOMING';
+  } else if (/missed/i.test(combined)) {
+    status = 'MISSED';
+    callType = 'MISSED';
+  } else if (/ongoing|in\s+progress|active|tap\s+to\s+return/i.test(combined)) {
+    status = 'OFFHOOK';
+    callType = /outgoing|calling/i.test(combined) ? 'OUTGOING' : 'INCOMING';
+  } else if (/calling|dialing|outgoing/i.test(combined)) {
+    status = 'OFFHOOK';
+    callType = 'OUTGOING';
+  }
+
+  const number = extractPhoneNumber(combined);
+  let callerName = '';
+  for (const chunk of [convTitle, title, ...lines, bigText, body]) {
+    const cleaned = cleanCallerLabelCandidate(chunk, number);
+    if (cleaned && cleaned.length >= 2) {
+      callerName = cleaned;
+      break;
+    }
+  }
+
+  return {
+    status,
+    callType,
+    callSource: 'WHATSAPP_CALL',
+    callMedia,
+    callerName: callerName || number || 'WhatsApp Caller',
+    number,
+    registeredName: callerName || (number ? `WhatsApp (${number})` : 'WhatsApp Call'),
+    isDetectedByName: Boolean(callerName),
+    timestamp: Number(ev.timestamp) || Date.now(),
+  };
+}
