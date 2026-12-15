@@ -14,7 +14,7 @@ import ContactDetailModal from './ContactDetailModal';
 
 /**
  * Clean Dark-Glassmorphic (#0B0F17) Live Call HUD + Grouped Contact Calls Drawer:
- * - Zero WHATSAPP CALL / SIM CALL pill clutter on top-level cards or header
+ * - Minimal top-level layout with no channel pill clutter on feed cards
  * - Groups call logs, transcripts, and summaries by contact identity
  * - Tapping any contact opens ContactDetailModal with clean SIM & WHATSAPP tabs
  */
