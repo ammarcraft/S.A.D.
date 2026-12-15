@@ -533,22 +533,25 @@ def append_event_history(entry: dict):
 def parse_gmail_fields_py(sender: str, email_or_id: str, title: str, body: str, subject: str = ""):
     email_re = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
     clean_sender = str(sender or "").strip()
-    clean_email = str(email_or_id or "").strip().lower()
-    if clean_email == USER_OWN_EMAIL:
-        clean_email = ""
+    raw_email = str(email_or_id or "").strip().lower()
+    raw_matches = [m.lower() for m in email_re.findall(raw_email) if m.lower() != USER_OWN_EMAIL]
+    clean_email = raw_matches[0] if raw_matches else ""
+
     for chunk in (clean_sender, title, body):
         for em in email_re.findall(str(chunk or "")):
             low = em.lower()
             if low != USER_OWN_EMAIL:
                 if not clean_email:
                     clean_email = low
-                if (not clean_sender or clean_sender.lower() == USER_OWN_EMAIL) and chunk:
-                    before = str(chunk).split(em)[0].replace("From:", "").strip(" <>\"':-")
+                if (not clean_sender or clean_sender.lower() == USER_OWN_EMAIL or "<" in clean_sender or "@" in clean_sender) and chunk:
+                    before = str(chunk).split(em)[0].replace("From:", "").replace("from:", "").strip(" <>\"':-")
                     if before:
                         clean_sender = before
                 break
     if not clean_sender or clean_sender.lower() == USER_OWN_EMAIL:
         clean_sender = clean_email or "Gmail Sender"
+    elif "<" in clean_sender:
+        clean_sender = re.sub(r"<[^>]+>", "", clean_sender).strip() or clean_email or "Gmail Sender"
     clean_subj = str(subject or title or "New Email").strip()
     return clean_sender, clean_email, clean_subj
 
