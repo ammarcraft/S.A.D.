@@ -411,3 +411,145 @@ export function parseWhatsAppCallNotification(ev = {}, isRemoved = false) {
     timestamp: Number(ev.timestamp) || Date.now(),
   };
 }
+
+const GENERIC_CALLER_SET = new Set([
+  '',
+  'unknown',
+  'unknown id',
+  'unsaved caller',
+  'unsaved caller id',
+  'incoming caller',
+  'active call',
+  'private number',
+  'private / unsaved number',
+  'carrier registered id',
+  'active line',
+  'active voice line',
+  'whatsapp caller',
+  'whatsapp call',
+  'voice line',
+  'truecaller',
+  'dialer',
+]);
+
+export function isGenericCallerName(name) {
+  const low = String(name || '').trim().toLowerCase();
+  if (!low || GENERIC_CALLER_SET.has(low)) return true;
+  const digitsOnly = low.replace(/[\s+\-()]/g, '');
+  if (digitsOnly.length >= 7 && /^\d+$/.test(digitsOnly)) return true;
+  return false;
+}
+
+export function formatShortCallTimestamp(tsMs) {
+  const d = new Date(Number(tsMs) || Date.now());
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+/**
+ * Merges a call record into a grouped list of contacts (combining SIM & WhatsApp logs under one contact).
+ */
+export function upsertCallContactGroup(existingGroups = [], record = {}) {
+  const list = Array.isArray(existingGroups) ? existingGroups.map((g) => ({ ...g, logs: [...(g.logs || [])] })) : [];
+  const rawNumber = String(record.number || record.phoneNumber || extractPhoneNumber(record.registeredName || '') || '').trim();
+  const norm10 = normalizePhone10(rawNumber);
+  const rawSaved = String(record.savedName || record.sender || '').trim();
+  const rawReg = String(record.registeredName || record.senderEmail || '').trim();
+  const hasRealSavedName = !isGenericCallerName(rawSaved);
+  const effectiveName = rawSaved || rawNumber || rawReg || 'Unsaved Caller';
+  const callSource = record.callSource === 'WHATSAPP_CALL' ? 'WHATSAPP_CALL' : 'SIM_CALL';
+  const callMedia = record.callMedia === 'VIDEO' ? 'VIDEO' : 'VOICE';
+  const ts = Number(record.timestamp) || Date.now();
+  const timeLabel = record.time || formatShortCallTimestamp(ts);
+
+  let matchIdx = -1;
+  if (norm10) {
+    matchIdx = list.findIndex((g) => g.norm10 && g.norm10 === norm10);
+  }
+  if (matchIdx === -1 && hasRealSavedName) {
+    const targetLower = rawSaved.toLowerCase();
+    matchIdx = list.findIndex((g) => !isGenericCallerName(g.savedName) && g.savedName.toLowerCase() === targetLower);
+  }
+
+  const sessId = record.callId || record.id || `call_${ts}`;
+  const logEntry = {
+    id: record.id || sessId,
+    callId: sessId,
+    callState: record.callState || 'IDLE',
+    callType: record.callType || 'INCOMING',
+    callSource,
+    callMedia,
+    duration: record.duration || '00m 00s',
+    time: timeLabel,
+    timestamp: ts,
+    callChat: Array.isArray(record.callChat) ? record.callChat : Array.isArray(record.turns) ? record.turns : [],
+    callSummary: record.callSummary || null,
+    offlineSynced: Boolean(record.offlineSynced),
+  };
+
+  if (matchIdx >= 0) {
+    const target = list[matchIdx];
+    if (norm10 && !target.norm10) target.norm10 = norm10;
+    if (rawNumber && !target.number) target.number = rawNumber;
+    if (hasRealSavedName && (isGenericCallerName(target.savedName) || target.isUnsaved)) {
+      target.savedName = rawSaved;
+    }
+    if (rawReg && !isGenericCallerName(rawReg)) {
+      target.registeredName = rawReg;
+    }
+    if (record.isUnsaved === false) {
+      target.isUnsaved = false;
+    } else if (typeof target.isUnsaved !== 'boolean') {
+      target.isUnsaved = Boolean(record.isUnsaved);
+    }
+
+    const existingLogIdx = target.logs.findIndex(
+      (l) => (logEntry.callId && l.callId === logEntry.callId) || (logEntry.id && l.id === logEntry.id)
+    );
+    if (existingLogIdx >= 0) {
+      target.logs[existingLogIdx] = {
+        ...target.logs[existingLogIdx],
+        ...logEntry,
+        callChat: logEntry.callChat.length >= (target.logs[existingLogIdx].callChat || []).length
+          ? logEntry.callChat
+          : target.logs[existingLogIdx].callChat,
+      };
+    } else {
+      target.logs.unshift(logEntry);
+    }
+    target.logs.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    target.lastCallAt = target.logs[0]?.timestamp || ts;
+    target.lastCallTime = target.logs[0]?.time || timeLabel;
+  } else {
+    list.unshift({
+      key: (record.isUnsaved && (rawNumber || norm10)) ? (rawNumber || norm10) : effectiveName,
+      savedName: effectiveName,
+      registeredName: rawReg || rawNumber || 'Caller ID',
+      number: rawNumber,
+      norm10,
+      isUnsaved: Boolean(record.isUnsaved),
+      lastCallAt: ts,
+      lastCallTime: timeLabel,
+      logs: [logEntry],
+    });
+  }
+
+  list.sort((a, b) => (b.lastCallAt || 0) - (a.lastCallAt || 0));
+  return list.slice(0, 120);
+}
+
+export function renameCallContactGroup(existingGroups = [], contactKey = '', number = '', newName = '') {
+  const cleanName = String(newName || '').trim();
+  if (!cleanName) return existingGroups;
+  const targetNorm = normalizePhone10(number || contactKey);
+  return (Array.isArray(existingGroups) ? existingGroups : []).map((g) => {
+    const matches =
+      (contactKey && g.key === contactKey) ||
+      (targetNorm && g.norm10 && g.norm10 === targetNorm);
+    if (!matches) return g;
+    return {
+      ...g,
+      savedName: cleanName,
+      isUnsaved: false,
+    };
+  });
+}
