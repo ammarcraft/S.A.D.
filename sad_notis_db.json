@@ -1162,7 +1162,7 @@
           "id": "n_1797356963328",
           "time": "11:19 PM",
           "summary": "~ Pushkar jain: iQOO k baad 21 ho jayega tumhara toh",
-          "deletedOnPhone": false
+          "deletedOnPhone": true
         },
         {
           "id": "n_1797356316652",
@@ -1179,7 +1179,7 @@
           "id": "n_1797356963319",
           "time": "11:19 PM",
           "summary": "iQOO k baad 21 ho jayega tumhara toh",
-          "deletedOnPhone": false
+          "deletedOnPhone": true
         }
       ]
     }
