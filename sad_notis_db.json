@@ -1298,6 +1298,36 @@
           "deletedOnPhone": false
         }
       ]
+    },
+    "General (6 messages): ~ ~": {
+      "compartmentTitle": "General (6 messages): ~ ~",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797359340764_6zwtu",
+          "time": "11:59 PM",
+          "subject": "",
+          "summary": "Don't send stickers",
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
+    },
+    "General (7 messages): ~ Ajay": {
+      "compartmentTitle": "General (7 messages): ~ Ajay",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797359345062_ycepd",
+          "time": "11:59 PM",
+          "subject": "",
+          "summary": "last minute leftttt",
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
     }
   },
   "gmail": {

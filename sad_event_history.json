@@ -82,5 +82,29 @@
     "otp": "",
     "offlineSynced": false,
     "timestamp": 1797359334988
+  },
+  {
+    "id": "msg_1797359340764_6zwtu",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "General (6 messages): ~ ~",
+    "senderEmail": "",
+    "subject": "",
+    "body": "Don't send stickers",
+    "otp": "",
+    "offlineSynced": false,
+    "timestamp": 1797359340763
+  },
+  {
+    "id": "msg_1797359345062_ycepd",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "General (7 messages): ~ Ajay",
+    "senderEmail": "",
+    "subject": "",
+    "body": "last minute leftttt",
+    "otp": "",
+    "offlineSynced": false,
+    "timestamp": 1797359345050
   }
 ]
