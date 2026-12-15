@@ -890,15 +890,30 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     100% { opacity: 1; transform: translateX(0) scale(1); }
   }
 
-  /* CALL DETAIL MODAL */
+  /* CALL DETAIL MODAL (Dark Glassmorphic #0B0F17) */
   .modal-backdrop {
-    position: fixed; inset: 0; background: rgba(10, 12, 16, 0.84); z-index: 9000;
+    position: fixed; inset: 0; background: rgba(5, 7, 11, 0.84); backdrop-filter: blur(8px); z-index: 9000;
     display: none; align-items: center; justify-content: center; padding: 20px;
   }
   .modal-box {
     width: 100%; max-width: 680px; max-height: 85vh; overflow-y: auto;
-    background: var(--block); border: 2px solid var(--teal); box-shadow: 8px 8px 0px #090B0E;
-    border-radius: 10px; padding: 18px;
+    background: rgba(11, 15, 23, 0.96); backdrop-filter: blur(16px);
+    border: 1.5px solid #243044; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72);
+    border-radius: 12px; padding: 18px;
+  }
+  .call-channel-tabs {
+    display: flex; gap: 8px; margin: 12px 0;
+  }
+  .call-channel-tab {
+    flex: 1; padding: 9px 12px; border-radius: 8px; border: 1.5px solid #243044;
+    background: #111622; color: var(--muted); font-family: inherit; font-weight: 900;
+    font-size: 11px; letter-spacing: 0.5px; cursor: pointer; text-align: center;
+  }
+  .call-channel-tab.sim-active {
+    border-color: #00F0FF; color: #00F0FF; background: rgba(0, 240, 255, 0.12);
+  }
+  .call-channel-tab.wa-active {
+    border-color: #25D366; color: #25D366; background: rgba(37, 211, 102, 0.12);
   }
   .date-divider {
     display: inline-block; background: #232834; border: 1px solid var(--amber); color: var(--amber);
@@ -1088,17 +1103,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <!-- CALL LOG MODAL -->
   <div id="callModal" class="modal-backdrop" onclick="if(event.target===this) closeCallModal()">
     <div class="modal-box">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid var(--border); padding-bottom:10px; gap:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:1px solid #1E2738; padding-bottom:10px; gap:10px;">
         <div style="flex:1;">
-          <div id="modalCallBadges" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;"></div>
-          <div id="modalSavedName" style="font-size:18px; font-weight:900; color:var(--teal);">Caller</div>
-          <div id="modalRegName" style="font-size:12px; color:var(--faint);">Registered Caller ID</div>
+          <div id="modalSavedName" style="font-size:18px; font-weight:900; color:#E6E8EC;">Caller</div>
+          <div id="modalRegName" style="font-size:12px; color:var(--faint); margin-top:2px;">Registered Caller ID</div>
           <div id="modalSaveBar" style="display:none; margin-top:8px; gap:6px; align-items:center;">
-            <input id="modalSaveInput" placeholder="Save custom caller name..." style="background:#0F1218; border:1px solid var(--border); color:var(--text); border-radius:4px; padding:5px 8px; font-size:11px; font-family:monospace; width:220px;" />
+            <input id="modalSaveInput" placeholder="Save custom caller name..." style="background:#111622; border:1px solid #29354B; color:var(--text); border-radius:6px; padding:5px 8px; font-size:11px; font-family:monospace; width:220px;" />
             <button id="modalSaveBtn" class="btn small">[SAVE NAME]</button>
           </div>
         </div>
         <button class="btn coral" onclick="closeCallModal()">CLOSE [X]</button>
+      </div>
+      <div class="call-channel-tabs">
+        <button id="tabChannelSim" class="call-channel-tab" onclick="switchCallChannelTab('SIM')">SIM (0)</button>
+        <button id="tabChannelWa" class="call-channel-tab" onclick="switchCallChannelTab('WHATSAPP')">WHATSAPP (0)</button>
       </div>
       <div id="modalSessionsBody"></div>
     </div>
@@ -1189,16 +1207,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       .replace(/'/g, "&#39;");
   }
 
-  function renderCallSourceBadgeHtml(callSource, callMedia, isUnsaved) {
-    const isWa = callSource === "WHATSAPP_CALL";
-    const srcPill = isWa
-      ? `<span style="background:rgba(37,211,102,0.16); border:1px solid #25D366; color:#25D366; border-radius:999px; padding:2px 8px; font-size:9px; font-weight:900; letter-spacing:0.3px;">WHATSAPP CALL${callMedia ? ' • ' + escHtml(callMedia) : ''}</span>`
-      : `<span style="background:rgba(77,182,172,0.12); border:1px solid var(--teal); color:var(--teal); border-radius:999px; padding:2px 8px; font-size:9px; font-weight:900; letter-spacing:0.3px;">SIM CALL</span>`;
-    const unsavedPill = isUnsaved
-      ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); border-radius:999px; padding:2px 7px; font-size:9px; font-weight:900;">UNSAVED</span>`
-      : "";
-    return srcPill + (unsavedPill ? " " + unsavedPill : "");
-  }
+  let activeModalContactKey = null;
+  let activeCallChannelTab = "SIM";
 
   async function saveCallerName(encodedNumber, encodedKey, inputId, btnEl) {
     const inp = document.getElementById(inputId);
@@ -1227,7 +1237,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           const modal = document.getElementById("callModal");
           if (modal && modal.style.display === "flex") {
             const k = decodeURIComponent(encodedKey || "");
-            if (callsData[k]) openCallModal(encodeURIComponent(k));
+            if (callsData[k]) openCallModal(encodeURIComponent(k), activeCallChannelTab);
           }
         }).catch(() => {});
       } else if (btnEl) {
@@ -1251,8 +1261,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     box.innerHTML = recent.map(ev => {
       const ts = ev.timestamp ? new Date(Number(ev.timestamp)).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}) : (ev.timeLabel || "NOW");
       const offlineBadge = ev.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 6px; border-radius:4px; font-size:9px; font-weight:bold; margin-left:6px;">OFFLINE SYNCED</span>` : "";
-      const isCallEv = ev.callSource || ev.app === "phone" || ["RINGING","OFFHOOK","IDLE","MISSED","ENDED","CALL_EVENT"].includes(String(ev.type || "").toUpperCase());
-      const callBadges = isCallEv ? ` <span style="margin-left:6px;">${renderCallSourceBadgeHtml(ev.callSource || (ev.app === "whatsapp" ? "WHATSAPP_CALL" : "SIM_CALL"), ev.callMedia, ev.isUnsaved)}</span>` : "";
       const otpBtn = ev.otp ? `<button class="btn small" style="margin-left:8px;" onclick="copyOtpCode('${escHtml(ev.otp)}', this)">[COPY OTP: ${escHtml(ev.otp)}]</button>` : "";
       const fromLine = ev.senderEmail ? `From: ${escHtml(ev.sender)} (${escHtml(ev.senderEmail)})` : escHtml(ev.sender || ev.number || "Unknown");
       const subj = ev.subject ? `<strong>${escHtml(ev.subject)}</strong> — ` : "";
@@ -1260,7 +1268,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div class="log-row" style="align-items:flex-start; flex-wrap:wrap; gap:6px;">
           <div style="flex:1; min-width:240px;">
             <span style="color:var(--teal); font-weight:bold;">[${escHtml(ts)}] ${escHtml(String(ev.app || ev.type || 'EVENT').toUpperCase())}</span>
-            ${callBadges}${offlineBadge}
+            ${offlineBadge}
             <div style="font-size:11px; color:var(--text); margin-top:2px;">${fromLine}${ev.number && ev.number !== ev.senderEmail && ev.number !== ev.sender ? ' • ' + escHtml(ev.number) : ''}</div>
             <div style="font-size:11px; color:#AEB7C4;">${subj}${escHtml(ev.body || '')}</div>
           </div>
@@ -1285,63 +1293,139 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       return callSortAsc ? cmp : -cmp;
     });
     if (!list.length) {
-      grid.innerHTML = `<div class="kpi-sub">Waiting for incoming/outgoing phone & WhatsApp calls. Unsaved and saved numbers appear here automatically.</div>`;
+      grid.innerHTML = `<div class="kpi-sub">Waiting for incoming/outgoing phone calls. Contacts appear here automatically.</div>`;
       return;
     }
     grid.innerHTML = list.map((c, idx) => {
-      const last = (c.logs && c.logs[0]) || {};
-      const callSource = c.callSource || last.callSource || "SIM_CALL";
-      const callMedia = c.callMedia || last.callMedia || "VOICE";
+      const logs = Array.isArray(c.logs) ? c.logs : [];
+      const last = logs[0] || {};
       const isUnsaved = Boolean(c.isUnsaved);
-      const offTag = last.offlineSynced ? `<span style="color:var(--amber); font-size:9px; font-weight:bold;">OFFLINE SYNCED</span>` : "";
-      const topBadges = renderCallSourceBadgeHtml(callSource, callMedia, isUnsaved);
-      const tldr = (last.callSummary && last.callSummary.tldr) ? `<div style="font-size:10px; color:#B7C0CE; margin-bottom:6px; line-height:1.3;">${escHtml(last.callSummary.tldr)}</div>` : "";
-      const numLine = c.number && c.number !== c.registeredName ? `${escHtml(c.number)} • ${escHtml(c.registeredName || "Caller ID")}` : escHtml(c.registeredName || c.number || "Registered Caller ID");
+      const displayLabel = c.savedName || c.number || "Unsaved Caller";
+      const lastTs = c.lastCallTime || last.time || "--:--";
+      const totalCount = logs.length;
       const encKey = encodeURIComponent(c.key || c.savedName || "");
       const encNum = encodeURIComponent(c.number || c.key || "");
       const inputId = "saveCallerInp_" + idx;
       const saveRow = isUnsaved ? `
-        <div style="display:flex; gap:4px; margin:6px 0;" onclick="event.stopPropagation()">
+        <div style="display:flex; gap:4px; margin:7px 0;" onclick="event.stopPropagation()">
           <input id="${inputId}" placeholder="Name this number..." style="flex:1; min-width:85px; background:#0F1218; border:1px solid var(--border); color:var(--text); border-radius:4px; padding:4px 6px; font-size:10px; font-family:monospace;" onclick="event.stopPropagation()" />
           <button class="btn small" style="padding:4px 7px; font-size:9px;" onclick="event.stopPropagation(); saveCallerName('${encNum}', '${encKey}', '${inputId}', this)">[SAVE NAME]</button>
         </div>
       ` : "";
       return `
-        <div class="contact-card" onclick="openCallModal('${encKey}')">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; flex-wrap:wrap; margin-bottom:6px;">
-            <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">${topBadges}</div>
-            ${offTag}
-          </div>
-          <div class="contact-saved">${escHtml(c.savedName || c.number || "Unsaved Caller")}</div>
-          <div class="contact-reg">${numLine}</div>
+        <div class="contact-card" style="background:rgba(11,15,23,0.92); border-color:#243044;" onclick="openCallModal('${encKey}')">
+          <div class="contact-saved">${escHtml(displayLabel)}</div>
           ${saveRow}
-          ${tldr}
-          <div class="contact-meta">
-            <span>${escHtml(last.duration || "00m 00s")}</span>
-            <span>${(c.logs || []).length} LOGS</span>
+          <div class="contact-meta" style="margin-top:6px;">
+            <span>${escHtml(lastTs)}</span>
+            <span>${totalCount} ${totalCount === 1 ? 'CALL' : 'CALLS'}</span>
           </div>
         </div>
       `;
     }).join("");
   }
 
-  function openCallModal(encodedKey) {
+  function switchCallChannelTab(tabName) {
+    activeCallChannelTab = tabName === "WHATSAPP" ? "WHATSAPP" : "SIM";
+    renderCallModalBody();
+  }
+
+  function renderCallModalBody() {
+    if (!activeModalContactKey || !callsData[activeModalContactKey]) return;
+    const contact = callsData[activeModalContactKey];
+    const allLogs = Array.isArray(contact.logs) ? contact.logs : [];
+    const simLogs = allLogs.filter(l => l.callSource !== "WHATSAPP_CALL");
+    const waLogs = allLogs.filter(l => l.callSource === "WHATSAPP_CALL");
+
+    const simBtn = document.getElementById("tabChannelSim");
+    const waBtn = document.getElementById("tabChannelWa");
+    if (simBtn) {
+      simBtn.textContent = `SIM (${simLogs.length})`;
+      simBtn.className = "call-channel-tab" + (activeCallChannelTab === "SIM" ? " sim-active" : "");
+    }
+    if (waBtn) {
+      waBtn.textContent = `WHATSAPP (${waLogs.length})`;
+      waBtn.className = "call-channel-tab" + (activeCallChannelTab === "WHATSAPP" ? " wa-active" : "");
+    }
+
+    const filteredLogs = activeCallChannelTab === "WHATSAPP" ? waLogs : simLogs;
+    if (!filteredLogs.length) {
+      document.getElementById("modalSessionsBody").innerHTML = `
+        <div class="kpi-sub" style="padding:22px; text-align:center;">
+          No ${activeCallChannelTab} calls recorded for ${escHtml(contact.savedName || contact.number || "this contact")}.
+        </div>
+      `;
+      return;
+    }
+
+    const grouped = {};
+    filteredLogs.forEach(log => {
+      const d = log.dateLabel || "TODAY";
+      if (!grouped[d]) grouped[d] = [];
+      grouped[d].push(log);
+    });
+
+    const accentColor = activeCallChannelTab === "WHATSAPP" ? "#25D366" : "#00F0FF";
+    let html = "";
+    Object.keys(grouped).forEach(dateLabel => {
+      html += `<div class="date-divider">${escHtml(dateLabel)}</div>`;
+      grouped[dateLabel].forEach(sess => {
+        const turnsList = sess.callChat || sess.turns || [];
+        const bubbles = turnsList.map(t => {
+          const isMe = t.sender === "ME" || ["ammar", "you"].includes((t.speaker || "").toLowerCase());
+          return `
+            <div class="bubble-row ${isMe ? 'right' : 'left'}">
+              <div class="bubble ${isMe ? 'ammar' : 'caller'}">
+                <strong>${isMe ? 'YOU' : escHtml(contact.savedName || "Caller")}:</strong> ${escHtml(t.text)}
+              </div>
+            </div>
+          `;
+        }).join("");
+        const sum = sess.callSummary;
+        const bullets = sum && Array.isArray(sum.highlights) ? sum.highlights.map(h => `<li>${escHtml(h)}</li>`).join("") : "";
+        const sumHtml = sum ? `
+          <div style="margin-top:8px; padding:8px; border-radius:6px; background:rgba(0,240,255,0.08); border:1px solid rgba(0,240,255,0.4); font-size:11px;">
+            <div style="color:#00F0FF; font-weight:bold; margin-bottom:3px;">CALL SUMMARY // TL;DR</div>
+            <div style="color:var(--text); margin-bottom:4px;">${escHtml(sum.tldr || "")}</div>
+            ${bullets ? `<ul style="margin:0; padding-left:16px; color:var(--muted);">${bullets}</ul>` : ""}
+          </div>
+        ` : "";
+        const mediaNote = activeCallChannelTab === "WHATSAPP"
+          ? ` • ${sess.callMedia === "VIDEO" ? "Video" : "Voice"}`
+          : "";
+        const offBadge = sess.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 6px; border-radius:4px; font-size:9px; font-weight:bold; margin-left:6px;">OFFLINE SYNCED</span>` : "";
+        html += `
+          <div class="call-session-card" style="background:#111622; border-color:#243044;">
+            <div class="session-head">
+              <span>${escHtml(sess.time || "--:--")}${mediaNote} (${escHtml(sess.callState || "IDLE")}) ${offBadge}</span>
+              <span style="color:${accentColor}; font-weight:bold;">DURATION: ${escHtml(sess.duration || "00m 00s")}</span>
+            </div>
+            <div class="chat-stream">${bubbles || '<span class="kpi-sub">Call connected — no speech transcript captured.</span>'}</div>
+            ${sumHtml}
+          </div>
+        `;
+      });
+    });
+
+    document.getElementById("modalSessionsBody").innerHTML = html;
+  }
+
+  function openCallModal(encodedKey, preserveTab) {
     const key = decodeURIComponent(encodedKey);
     const contact = callsData[key];
     if (!contact) return;
+    activeModalContactKey = key;
     const last = (contact.logs && contact.logs[0]) || {};
-    const badgesEl = document.getElementById("modalCallBadges");
-    if (badgesEl) {
-      badgesEl.innerHTML = renderCallSourceBadgeHtml(
-        contact.callSource || last.callSource || "SIM_CALL",
-        contact.callMedia || last.callMedia || "VOICE",
-        Boolean(contact.isUnsaved)
-      );
+    if (!preserveTab) {
+      activeCallChannelTab = last.callSource === "WHATSAPP_CALL" ? "WHATSAPP" : "SIM";
+    } else {
+      activeCallChannelTab = preserveTab === "WHATSAPP" ? "WHATSAPP" : "SIM";
     }
+
     document.getElementById("modalSavedName").textContent = contact.savedName || contact.number || "Unsaved Caller";
     const regDisplay = contact.number && contact.number !== contact.registeredName
-      ? `${contact.number} • Registered Caller ID: ${contact.registeredName || "Unknown"}`
-      : `Registered Caller ID: ${contact.registeredName || contact.number || "Unknown"}`;
+      ? `${contact.number} • ${contact.registeredName || "Registered Caller ID"}`
+      : `${contact.registeredName || contact.number || "Registered Caller ID"}`;
     document.getElementById("modalRegName").textContent = regDisplay;
 
     const saveBar = document.getElementById("modalSaveBar");
@@ -1363,53 +1447,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       }
     }
 
-    const grouped = {};
-    (contact.logs || []).forEach(log => {
-      const d = log.dateLabel || "TODAY";
-      if (!grouped[d]) grouped[d] = [];
-      grouped[d].push(log);
-    });
-
-    let html = "";
-    Object.keys(grouped).forEach(dateLabel => {
-      html += `<div class="date-divider">${escHtml(dateLabel)}</div>`;
-      grouped[dateLabel].forEach(sess => {
-        const turnsList = sess.callChat || sess.turns || [];
-        const bubbles = turnsList.map(t => {
-          const isMe = t.sender === "ME" || ["ammar", "you"].includes((t.speaker || "").toLowerCase());
-          return `
-            <div class="bubble-row ${isMe ? 'right' : 'left'}">
-              <div class="bubble ${isMe ? 'ammar' : 'caller'}">
-                <strong>${isMe ? 'YOU' : escHtml(contact.savedName || "Caller")}:</strong> ${escHtml(t.text)}
-              </div>
-            </div>
-          `;
-        }).join("");
-        const sum = sess.callSummary;
-        const bullets = sum && Array.isArray(sum.highlights) ? sum.highlights.map(h => `<li>${escHtml(h)}</li>`).join("") : "";
-        const sumHtml = sum ? `
-          <div style="margin-top:8px; padding:8px; border-radius:6px; background:rgba(77,182,172,0.10); border:1px solid var(--teal); font-size:11px;">
-            <div style="color:var(--teal); font-weight:bold; margin-bottom:3px;">CALL SUMMARY // TL;DR</div>
-            <div style="color:var(--text); margin-bottom:4px;">${escHtml(sum.tldr || "")}</div>
-            ${bullets ? `<ul style="margin:0; padding-left:16px; color:var(--muted);">${bullets}</ul>` : ""}
-          </div>
-        ` : "";
-        const sessBadge = renderCallSourceBadgeHtml(sess.callSource || contact.callSource || "SIM_CALL", sess.callMedia || contact.callMedia || "VOICE", false);
-        const offBadge = sess.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 6px; border-radius:4px; font-size:9px; font-weight:bold;">OFFLINE SYNCED</span>` : "";
-        html += `
-          <div class="call-session-card">
-            <div class="session-head">
-              <span>${sessBadge} TIME: ${escHtml(sess.time || "--:--")} (${escHtml(sess.callState || "IDLE")}) ${offBadge}</span>
-              <span style="color:var(--teal); font-weight:bold;">DURATION: ${escHtml(sess.duration || "00m 00s")}</span>
-            </div>
-            <div class="chat-stream">${bubbles || '<span class="kpi-sub">Call connected — no speech transcript captured.</span>'}</div>
-            ${sumHtml}
-          </div>
-        `;
-      });
-    });
-
-    document.getElementById("modalSessionsBody").innerHTML = html;
+    renderCallModalBody();
     document.getElementById("callModal").style.display = "flex";
   }
 
@@ -2136,10 +2174,23 @@ async def ingest_call_record(
     src_norm = "WHATSAPP_CALL" if str(call_source or "").upper() == "WHATSAPP_CALL" else "SIM_CALL"
     media_norm = "VIDEO" if str(call_media or "").upper() == "VIDEO" else "VOICE"
 
-    # Key stably by normalized 10-digit number (when available) so renaming/re-ringing merges cleanly
-    key = (norm10 if (resolved_unsaved and norm10) else None) or resolved_saved or phone_num or clean_reg or f"Unsaved_{int(time.time())}"
-    if norm10 and resolved_unsaved:
-        key = phone_num or norm10
+    # Merge by normalized 10-digit number OR exact non-generic savedName so SIM & WhatsApp calls group under one contact
+    matched_key = None
+    if norm10:
+        for ek, ev_entry in calls.items():
+            if isinstance(ev_entry, dict) and normalize_phone_10(ev_entry.get("number") or ek) == norm10:
+                matched_key = ek
+                break
+    if not matched_key and resolved_saved and not _is_generic_caller_label(resolved_saved):
+        low_saved = resolved_saved.lower()
+        for ek, ev_entry in calls.items():
+            if isinstance(ev_entry, dict):
+                cand = str(ev_entry.get("savedName") or ek).strip()
+                if not _is_generic_caller_label(cand) and cand.lower() == low_saved:
+                    matched_key = ek
+                    break
+
+    key = matched_key or ((phone_num or norm10) if (resolved_unsaved and norm10) else resolved_saved) or phone_num or clean_reg or f"Unsaved_{int(time.time())}"
 
     ts_sec = (_parse_ts_ms(timestamp_ms) / 1000.0) if timestamp_ms else time.time()
     now = datetime.fromtimestamp(ts_sec)
@@ -2156,16 +2207,24 @@ async def ingest_call_record(
         "isUnsaved": resolved_unsaved,
         "callSource": src_norm,
         "callMedia": media_norm,
+        "lastCallAt": int(ts_sec * 1000),
+        "lastCallTime": t_label,
         "logs": []
     })
-    entry["savedName"] = resolved_saved
-    if clean_reg:
+    if not _is_generic_caller_label(resolved_saved) and (entry.get("isUnsaved") or _is_generic_caller_label(entry.get("savedName", ""))):
+        entry["savedName"] = resolved_saved
+    if clean_reg and not _is_generic_caller_label(clean_reg):
         entry["registeredName"] = clean_reg
-    if phone_num:
+    if phone_num and not entry.get("number"):
         entry["number"] = phone_num
-    entry["isUnsaved"] = resolved_unsaved
+    if resolved_unsaved is False:
+        entry["isUnsaved"] = False
+    elif "isUnsaved" not in entry:
+        entry["isUnsaved"] = resolved_unsaved
     entry["callSource"] = src_norm
     entry["callMedia"] = media_norm
+    entry["lastCallAt"] = int(ts_sec * 1000)
+    entry["lastCallTime"] = t_label
 
     sess_id = event_id or call_id or f"call_{int(ts_sec * 1000)}"
     sess_payload = {
@@ -2434,6 +2493,27 @@ async def process_command(data: dict, reply_fn):
 
     elif action == "GET_USERS":
         await reply_fn({"type": "USERS_LIST", "users": load_users()})
+
+    elif action == "SAVE_CALLER_NAME":
+        clean_name = str(data.get("name") or "").strip()
+        raw_num = str(data.get("number") or "").strip()
+        call_key = str(data.get("callKey") or "").strip()
+        norm10 = normalize_phone_10(raw_num) or normalize_phone_10(call_key)
+        if clean_name:
+            if norm10:
+                learn_caller_name(raw_num or call_key or norm10, clean_name, source="MANUAL_SAVE", manual=True)
+            calls = load_calls()
+            changed = False
+            for k, entry in list(calls.items()):
+                entry_norm = normalize_phone_10(entry.get("number") or entry.get("registeredName") or k)
+                if (call_key and k == call_key) or (norm10 and entry_norm == norm10):
+                    entry["savedName"] = clean_name
+                    entry["isUnsaved"] = False
+                    changed = True
+            if changed:
+                save_calls(calls)
+            await push_comms_state()
+        await reply_fn({"type": "ACK", "action": "SAVE_CALLER_NAME", "status": "OK"})
 
     elif action == "CALL_EVENT":
         await ingest_call_record(
