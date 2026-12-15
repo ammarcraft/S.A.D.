@@ -32,7 +32,14 @@ function CallTranscriptCard({
   const record = isLive ? callSession : lastCallSummaryRecord;
   if (!record) return null;
 
-  const callerName = record.savedName || 'Caller';
+  const callerName = record.savedName || record.number || 'Unsaved Caller';
+  const isWhatsAppCall = record.callSource === 'WHATSAPP_CALL';
+  const mediaLabel = record.callMedia === 'VIDEO' ? 'VIDEO' : 'VOICE';
+  const isUnsaved = Boolean(record.isUnsaved);
+  const callerNumber = record.number || record.phoneNumber || '';
+  const regLine = [callerNumber, record.registeredName]
+    .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+    .join(' • ');
   const turns = Array.isArray(record.callChat)
     ? record.callChat
     : Array.isArray(record.turns)
@@ -55,17 +62,40 @@ function CallTranscriptCard({
 
   return (
     <TacticalBlock
-      borderColor={isLive ? COLORS.accent : COLORS.amber}
+      borderColor={isWhatsAppCall ? '#25D366' : isLive ? COLORS.accent : COLORS.amber}
       padding={10}
       style={styles.cardWrap}
     >
+      <View style={styles.badgeBar}>
+        <View
+          style={[
+            styles.sourcePill,
+            isWhatsAppCall ? styles.sourceWhatsApp : styles.sourceSim,
+          ]}
+        >
+          <Text
+            style={[
+              styles.sourcePillText,
+              { color: isWhatsAppCall ? '#25D366' : COLORS.accent },
+            ]}
+          >
+            {isWhatsAppCall ? `WHATSAPP CALL • ${mediaLabel}` : 'SIM CALL'}
+          </Text>
+        </View>
+        {isUnsaved && (
+          <View style={styles.unsavedPill}>
+            <Text style={styles.unsavedPillText}>UNSAVED</Text>
+          </View>
+        )}
+      </View>
+
       <View style={styles.topRow}>
         <View style={styles.titleCol}>
           <Text numberOfLines={1} style={styles.headerTitle}>
             [+] CALL // {callerName.toUpperCase()}
           </Text>
           <Text numberOfLines={1} style={styles.headerSub}>
-            {callStateLabel} • {record.registeredName || 'Voice Line'} • {record.duration || '00m 00s'}
+            {callStateLabel} • {regLine || 'Voice Line'} • {record.duration || '00m 00s'}
           </Text>
         </View>
         {!isLive && onDismissSummary ? (
@@ -198,6 +228,47 @@ const styles = StyleSheet.create({
     width: '94%',
     alignSelf: 'center',
     marginTop: 8,
+  },
+  badgeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 6,
+  },
+  sourcePill: {
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 2.5,
+  },
+  sourceWhatsApp: {
+    borderColor: '#25D366',
+    backgroundColor: 'rgba(37, 211, 102, 0.16)',
+  },
+  sourceSim: {
+    borderColor: COLORS.accent,
+    backgroundColor: COLORS.accentSoft,
+  },
+  sourcePillText: {
+    fontSize: 9,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+    letterSpacing: 0.4,
+  },
+  unsavedPill: {
+    borderWidth: 1.5,
+    borderColor: COLORS.amber,
+    backgroundColor: COLORS.amberSoft,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+  },
+  unsavedPillText: {
+    color: COLORS.amber,
+    fontSize: 8.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
   },
   topRow: {
     flexDirection: 'row',

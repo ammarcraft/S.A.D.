@@ -768,6 +768,16 @@ function SadAppShell() {
 
               <ModeSegmentBar activeMode={activeMode} onSelectMode={setActiveMode} />
 
+              <CallTranscriptCard
+                callSession={commsBridge.callSession}
+                lastCallSummaryRecord={commsBridge.lastCallSummaryRecord}
+                activeSpeaker={commsBridge.activeSpeaker}
+                onToggleSpeaker={commsBridge.toggleActiveSpeaker}
+                onAddNoteTurn={commsBridge.recordCallSpeechTurn}
+                onFinalizeCall={() => commsBridge.finalizeActiveCall()}
+                onDismissSummary={commsBridge.dismissCallSummary}
+              />
+
               <ModeActionDeck
                 activeMode={activeMode}
                 activeUser={activeUser}
@@ -798,16 +808,6 @@ function SadAppShell() {
                 tapState={deskTap.tapState}
                 onTestDoubleTap={deskTap.simulateDoubleTap}
                 lastPayload={bridge.lastPayload}
-              />
-
-              <CallTranscriptCard
-                callSession={commsBridge.callSession}
-                lastCallSummaryRecord={commsBridge.lastCallSummaryRecord}
-                activeSpeaker={commsBridge.activeSpeaker}
-                onToggleSpeaker={commsBridge.toggleActiveSpeaker}
-                onAddNoteTurn={commsBridge.recordCallSpeechTurn}
-                onFinalizeCall={() => commsBridge.finalizeActiveCall()}
-                onDismissSummary={commsBridge.dismissCallSummary}
               />
             </ScrollView>
           </BlurTargetView>
