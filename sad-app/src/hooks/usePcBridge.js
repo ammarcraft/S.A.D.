@@ -4,24 +4,36 @@ import { DEFAULT_BRIDGE_ADDRESS } from '../constants/theme';
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 
 const HIGH_FREQ_ACTIONS = new Set(['CURSOR', 'AIR_MOUSE_MOVE', 'SCROLL']);
+const TAILSCALE_WS_URL_KEY = '@sad_tailscale_ws_url';
 const LAST_WS_URL_KEY = '@sad_last_ws_url';
 const NTFY_POLL_URL = 'https://ntfy.sh/sad_ammar_bridge_8765/json?poll=1';
-const FALLBACK_TUNNEL_URL = 'wss://5cba4e99ef1d82.app.lhr.life';
 const WS_HANDSHAKE_TIMEOUT_MS = 1800;
 const HEARTBEAT_INTERVAL_MS = 15000;
 const HTTPS_POLL_INTERVAL_MS = 1000;
 
+export function isTailscaleIp(host) {
+  const cleanHost = String(host || '')
+    .replace(/^(?:wss?|https?):\/\//i, '')
+    .split('/')[0]
+    .split(':')[0]
+    .trim();
+  return /^100\.(?:\d{1,3}\.){2}\d{1,3}$/.test(cleanHost);
+}
+
 function isPrivateLanHost(host) {
   if (!host) return false;
   const cleanHost = String(host).split(':')[0].toLowerCase();
-  if (cleanHost === '127.0.0.1' || cleanHost === 'localhost') return false;
+  if (cleanHost === '127.0.0.1' || cleanHost === 'localhost' || isTailscaleIp(cleanHost)) {
+    return false;
+  }
   return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(cleanHost);
 }
 
 /**
- * Normalizes any pasted https://, http://, wss://, ws://, or bare tunnel host:
- * - Tunnel domains -> wss://<host>/ws
- * - Local 127.0.0.1 / IP:port -> ws://<host>[:port]
+ * Normalizes any bare IP or pasted URL:
+ * - "100.94.x.x" or "http://100.94.x.x:8765" -> "ws://100.94.x.x:8765"
+ * - Strips all whitespace
+ * - Tunnel domains -> "wss://<host>/ws"
  */
 export function sanitizeWsUrl(raw) {
   let compact = String(raw || '').replace(/\s+/g, '');
@@ -35,10 +47,15 @@ export function sanitizeWsUrl(raw) {
     .replace(/\/+$/, '');
 
   if (!/^wss?:\/\//i.test(compact)) {
-    const looksLocal =
+    const looksIpOrLocal =
       /^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/.*)?$/i.test(compact) ||
       /^localhost(?::\d+)?(?:\/.*)?$/i.test(compact);
-    compact = `${looksLocal ? 'ws' : 'wss'}://${compact}`;
+    compact = `${looksIpOrLocal ? 'ws' : 'wss'}://${compact}`;
+  }
+
+  // Append :8765 for bare IPv4/localhost ws:// URLs lacking an explicit port
+  if (/^ws:\/\/(?:(?:\d{1,3}\.){3}\d{1,3}|localhost)$/i.test(compact)) {
+    compact = `${compact}:8765`;
   }
 
   // Upgrade wss:// tunnels lacking an explicit /ws path to wss://<host>/ws
@@ -58,12 +75,8 @@ export function deriveHttpsBaseUrl(rawUrl) {
   const noScheme = clean.replace(/^(?:wss?|https?):\/\//i, '');
   const hostPort = noScheme.split('/')[0];
   if (!hostPort) return '';
-  if (/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(hostPort)) {
-    const hostOnly = hostPort.split(':')[0];
-    return `http://${hostOnly}:8080`;
-  }
-  if (/^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?$/i.test(hostPort)) {
-    const hostOnly = hostPort.split(':')[0];
+  const hostOnly = hostPort.split(':')[0];
+  if (/^(?:127\.0\.0\.1|localhost|(?:\d{1,3}\.){3}\d{1,3})$/i.test(hostOnly)) {
     return `http://${hostOnly}:8080`;
   }
   return `https://${hostPort}`;
@@ -87,7 +100,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 2400) {
 }
 
 export function parseNtfyDiscoveryText(text) {
-  const empty = { lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: '', displayUrl: '' };
+  const empty = { tailscaleIp: '', tailscaleUrl: '', lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: '', displayUrl: '' };
   if (!text || typeof text !== 'string') return empty;
   const lines = text
     .split('\n')
@@ -104,15 +117,18 @@ export function parseNtfyDiscoveryText(text) {
       if (msgRaw.startsWith('{')) {
         try {
           const info = JSON.parse(msgRaw);
-          const lanIp = String(info?.lan_ip || '').trim();
+          const rawTs = String(info?.tailscale_ip || '').trim();
+          const tailscaleIp = isTailscaleIp(rawTs) ? rawTs : '';
           const wsPort = Number(info?.ws_port) || 8765;
           const httpPort = Number(info?.http_port) || 8080;
+          const tailscaleUrl = tailscaleIp ? `ws://${tailscaleIp}:${wsPort}` : '';
+          const lanIp = String(info?.lan_ip || '').trim();
           const rawTunnel = String(info?.tunnel_url || '').trim();
           const cleanTunnel = rawTunnel ? sanitizeWsUrl(rawTunnel) : '';
           const tunnelUrl = cleanTunnel && isValidWsUrl(cleanTunnel) ? cleanTunnel : '';
-          const displayUrl = tunnelUrl || (lanIp ? `ws://${lanIp}:${wsPort}` : '');
-          if (lanIp || tunnelUrl) {
-            return { lanIp, wsPort, httpPort, tunnelUrl, displayUrl };
+          const displayUrl = tailscaleUrl || (lanIp ? `ws://${lanIp}:${wsPort}` : '') || tunnelUrl;
+          if (tailscaleUrl || lanIp || tunnelUrl) {
+            return { tailscaleIp, tailscaleUrl, lanIp, wsPort, httpPort, tunnelUrl, displayUrl };
           }
         } catch (_innerErr) {}
       }
@@ -121,7 +137,16 @@ export function parseNtfyDiscoveryText(text) {
       if (urlMatch && urlMatch[0]) {
         const clean = sanitizeWsUrl(urlMatch[0]);
         if (isValidWsUrl(clean)) {
-          return { lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: clean, displayUrl: clean };
+          const tsUrl = isTailscaleIp(clean) ? clean : '';
+          return {
+            tailscaleIp: tsUrl ? clean.replace(/^wss?:\/\//i, '').split(':')[0] : '',
+            tailscaleUrl: tsUrl,
+            lanIp: '',
+            wsPort: 8765,
+            httpPort: 8080,
+            tunnelUrl: tsUrl ? '' : clean,
+            displayUrl: clean,
+          };
         }
       }
     } catch (_parseErr) {}
@@ -136,15 +161,17 @@ async function fetchLatestNtfyDiscovery(timeoutMs = 2000) {
       { headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } },
       timeoutMs
     );
-    if (!res || !res.ok) return { lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: '', displayUrl: '' };
+    if (!res || !res.ok) {
+      return { tailscaleIp: '', tailscaleUrl: '', lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: '', displayUrl: '' };
+    }
     const text = await res.text();
     return parseNtfyDiscoveryText(text);
   } catch (_err) {
-    return { lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: '', displayUrl: '' };
+    return { tailscaleIp: '', tailscaleUrl: '', lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: '', displayUrl: '' };
   }
 }
 
-function buildPriorityWsUrls(currentCleanUrl, discovery = {}) {
+function buildPriorityWsUrls(currentCleanUrl, discovery = {}, savedTailscaleUrl = '') {
   const ordered = [];
   const seen = new Set();
   const pushUrl = (u) => {
@@ -154,26 +181,26 @@ function buildPriorityWsUrls(currentCleanUrl, discovery = {}) {
     ordered.push(clean);
   };
 
-  // Path 1: USB Localhost, Path 2: Direct LAN/Hotspot, Path 3: Rotating Cloud Tunnel + Fallback
+  // Priority: 1. Tailscale P2P (100.*), 2. Entered URL, 3. Saved Tailscale, 4. USB 127.0.0.1, 5. LAN IP, 6. Tunnel
+  if (discovery?.tailscaleUrl) pushUrl(discovery.tailscaleUrl);
+  if (currentCleanUrl && isTailscaleIp(currentCleanUrl)) pushUrl(currentCleanUrl);
+  if (savedTailscaleUrl && isTailscaleIp(savedTailscaleUrl)) pushUrl(savedTailscaleUrl);
+
   pushUrl('ws://127.0.0.1:8765');
   if (discovery?.lanIp) {
     pushUrl(`ws://${discovery.lanIp}:${discovery.wsPort || 8765}`);
   }
+  if (currentCleanUrl && !isPrivateLanHost(currentCleanUrl.replace(/^wss?:\/\//i, '').split('/')[0])) {
+    pushUrl(currentCleanUrl);
+  }
   if (discovery?.tunnelUrl) {
     pushUrl(discovery.tunnelUrl);
   }
-  if (currentCleanUrl) {
-    const host = currentCleanUrl.replace(/^wss?:\/\//i, '').split('/')[0];
-    if (!isPrivateLanHost(host)) {
-      pushUrl(currentCleanUrl);
-    }
-  }
-  pushUrl(FALLBACK_TUNNEL_URL);
 
   return ordered;
 }
 
-function buildHttpsFallbackBases(discovery = {}, currentCleanUrl = '') {
+function buildHttpsFallbackBases(discovery = {}, currentCleanUrl = '', savedTailscaleUrl = '') {
   const ordered = [];
   const seen = new Set();
   const pushBase = (u) => {
@@ -183,20 +210,20 @@ function buildHttpsFallbackBases(discovery = {}, currentCleanUrl = '') {
     ordered.push(base);
   };
 
+  if (discovery?.tailscaleUrl) pushBase(discovery.tailscaleUrl);
+  if (currentCleanUrl && isTailscaleIp(currentCleanUrl)) pushBase(currentCleanUrl);
+  if (savedTailscaleUrl && isTailscaleIp(savedTailscaleUrl)) pushBase(savedTailscaleUrl);
+
   pushBase('http://127.0.0.1:8080');
   if (discovery?.lanIp) {
     pushBase(`http://${discovery.lanIp}:${discovery.httpPort || 8080}`);
   }
+  if (currentCleanUrl && !isPrivateLanHost(currentCleanUrl.replace(/^wss?:\/\//i, '').split('/')[0])) {
+    pushBase(currentCleanUrl);
+  }
   if (discovery?.tunnelUrl) {
     pushBase(discovery.tunnelUrl);
   }
-  if (currentCleanUrl) {
-    const host = currentCleanUrl.replace(/^wss?:\/\//i, '').split('/')[0];
-    if (!isPrivateLanHost(host)) {
-      pushBase(currentCleanUrl);
-    }
-  }
-  pushBase(FALLBACK_TUNNEL_URL);
   return ordered;
 }
 
@@ -239,6 +266,7 @@ export function usePcBridge({
   const httpsPollTimerRef = useRef(null);
   const connectTimeoutRef = useRef(null);
   const addressRef = useRef(sanitizeWsUrl(DEFAULT_BRIDGE_ADDRESS));
+  const savedTailscaleWsRef = useRef('');
   const attemptRef = useRef(0);
   const openConnectionRef = useRef(null);
   const clearTimersRef = useRef(null);
@@ -282,28 +310,62 @@ export function usePcBridge({
     }
   }, []);
 
-  // Sequentially restore valid cached URL, then overwrite with newest ntfy.sh tunnel URL on mount
+  const persistTailscaleIfMatch = useCallback((candidateUrl) => {
+    const clean = sanitizeWsUrl(candidateUrl);
+    if (isValidWsUrl(clean) && isTailscaleIp(clean)) {
+      savedTailscaleWsRef.current = clean;
+      AsyncStorage.setItem(TAILSCALE_WS_URL_KEY, clean).catch(() => {});
+      AsyncStorage.setItem(LAST_WS_URL_KEY, clean).catch(() => {});
+      return clean;
+    }
+    return '';
+  }, []);
+
+  // Restore Tailscale 100.* URL permanently; only allow ntfy.sh to replace it with a newer Tailscale IP
   useEffect(() => {
     let mounted = true;
     (async () => {
+      let hasSavedTailscale = false;
       try {
-        const saved = await AsyncStorage.getItem(LAST_WS_URL_KEY);
-        if (mounted && saved && !userEditedAddressRef.current) {
-          const clean = sanitizeWsUrl(saved);
-          const host = clean.replace(/^wss?:\/\//i, '').split('/')[0];
-          if (isValidWsUrl(clean) && !isPrivateLanHost(host)) {
-            addressRef.current = clean;
-            setAddress(clean);
+        const [savedTs, savedLast] = await Promise.all([
+          AsyncStorage.getItem(TAILSCALE_WS_URL_KEY),
+          AsyncStorage.getItem(LAST_WS_URL_KEY),
+        ]);
+        const tsCandidate = sanitizeWsUrl(savedTs || (isTailscaleIp(savedLast) ? savedLast : ''));
+        if (mounted && isValidWsUrl(tsCandidate) && isTailscaleIp(tsCandidate)) {
+          hasSavedTailscale = true;
+          savedTailscaleWsRef.current = tsCandidate;
+          if (!userEditedAddressRef.current) {
+            addressRef.current = tsCandidate;
+            setAddress(tsCandidate);
+          }
+        } else if (mounted && savedLast && !userEditedAddressRef.current) {
+          const cleanLast = sanitizeWsUrl(savedLast);
+          const host = cleanLast.replace(/^wss?:\/\//i, '').split('/')[0];
+          if (isValidWsUrl(cleanLast) && !isPrivateLanHost(host)) {
+            addressRef.current = cleanLast;
+            setAddress(cleanLast);
           }
         }
       } catch (_e) {}
 
       try {
         const discovery = await fetchLatestNtfyDiscovery();
-        const discoveredUrl = discovery?.displayUrl || discovery?.tunnelUrl;
-        if (mounted && discoveredUrl && !userEditedAddressRef.current) {
-          addressRef.current = discoveredUrl;
-          setAddress(discoveredUrl);
+        if (!mounted) return;
+        if (discovery?.tailscaleUrl && isTailscaleIp(discovery.tailscaleUrl)) {
+          const tsUrl = persistTailscaleIfMatch(discovery.tailscaleUrl);
+          if (tsUrl && !userEditedAddressRef.current) {
+            addressRef.current = tsUrl;
+            setAddress(tsUrl);
+          }
+          return;
+        }
+        // Never overwrite saved or active Tailscale 100.* URL with LAN 192.168.* or old tunnel URLs
+        const activeIsTailscale = hasSavedTailscale || isTailscaleIp(addressRef.current) || isTailscaleIp(savedTailscaleWsRef.current);
+        const fallbackUrl = discovery?.displayUrl || discovery?.tunnelUrl;
+        if (!activeIsTailscale && fallbackUrl && !userEditedAddressRef.current) {
+          addressRef.current = fallbackUrl;
+          setAddress(fallbackUrl);
         }
       } catch (_e) {}
     })();
@@ -311,17 +373,21 @@ export function usePcBridge({
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [persistTailscaleIfMatch]);
 
-  const updateAddress = useCallback((nextVal) => {
-    userEditedAddressRef.current = true;
-    const raw = String(nextVal || '').replace(/\s+/g, '');
-    const normalized = raw
-      .replace(/^https:\/+/i, 'wss://')
-      .replace(/^http:\/+/i, 'ws://');
-    addressRef.current = normalized;
-    setAddress(normalized);
-  }, []);
+  const updateAddress = useCallback(
+    (nextVal) => {
+      userEditedAddressRef.current = true;
+      const raw = String(nextVal || '').replace(/\s+/g, '');
+      const normalized = raw
+        .replace(/^https:\/+/i, 'wss://')
+        .replace(/^http:\/+/i, 'ws://');
+      addressRef.current = normalized;
+      setAddress(normalized);
+      persistTailscaleIfMatch(normalized);
+    },
+    [persistTailscaleIfMatch]
+  );
 
   const clearTimers = useCallback(() => {
     if (reconnectTimerRef.current) {
@@ -447,10 +513,14 @@ export function usePcBridge({
       attemptRef.current = 0;
 
       if (winningUrl) {
-        addressRef.current = winningUrl;
-        userEditedAddressRef.current = false;
-        setAddress(winningUrl);
-        AsyncStorage.setItem(LAST_WS_URL_KEY, winningUrl).catch(() => {});
+        const cleanWinner = sanitizeWsUrl(winningUrl);
+        const persistedTs = persistTailscaleIfMatch(cleanWinner);
+        if (persistedTs || !isTailscaleIp(savedTailscaleWsRef.current)) {
+          addressRef.current = cleanWinner;
+          userEditedAddressRef.current = false;
+          setAddress(cleanWinner);
+          AsyncStorage.setItem(LAST_WS_URL_KEY, cleanWinner).catch(() => {});
+        }
       }
 
       setTransportMode('WS');
@@ -519,12 +589,15 @@ export function usePcBridge({
       httpsFailCountRef.current = 0;
       attemptRef.current = 0;
 
-      const displayWs = sanitizeWsUrl(baseUrl);
-      if (displayWs) {
-        addressRef.current = displayWs;
-        userEditedAddressRef.current = false;
-        setAddress(displayWs);
-        AsyncStorage.setItem(LAST_WS_URL_KEY, displayWs).catch(() => {});
+      const rawDisplay = sanitizeWsUrl(baseUrl).replace(/^(ws:\/\/(?:\d{1,3}\.){3}\d{1,3}|ws:\/\/localhost):8080$/i, '$1:8765');
+      if (rawDisplay) {
+        const persistedTs = persistTailscaleIfMatch(rawDisplay);
+        if (persistedTs || !isTailscaleIp(savedTailscaleWsRef.current)) {
+          addressRef.current = rawDisplay;
+          userEditedAddressRef.current = false;
+          setAddress(rawDisplay);
+          AsyncStorage.setItem(LAST_WS_URL_KEY, rawDisplay).catch(() => {});
+        }
       }
 
       if (initialLatency !== null) setLatencyMs(initialLatency);
@@ -711,20 +784,35 @@ export function usePcBridge({
     isScanningRef.current = true;
     setStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting');
 
-    // Poll ntfy.sh for the newest dual LAN + rotating localhost.run discovery payload
+    // Poll ntfy.sh for tailscale_ip + lan_ip, preserving any saved/active 100.* Tailscale URL
     const discovery = await fetchLatestNtfyDiscovery();
     if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
 
-    const preferredDisplay = discovery?.displayUrl || discovery?.tunnelUrl;
-    if (preferredDisplay && preferredDisplay !== addressRef.current && !userEditedAddressRef.current) {
-      addressRef.current = preferredDisplay;
-      setAddress(preferredDisplay);
+    if (discovery?.tailscaleUrl && isTailscaleIp(discovery.tailscaleUrl)) {
+      const tsUrl = persistTailscaleIfMatch(discovery.tailscaleUrl);
+      if (tsUrl && (!userEditedAddressRef.current || !isTailscaleIp(addressRef.current))) {
+        addressRef.current = tsUrl;
+        setAddress(tsUrl);
+      }
+    } else {
+      const hasActiveTs = isTailscaleIp(addressRef.current) || isTailscaleIp(savedTailscaleWsRef.current);
+      const preferredDisplay = discovery?.displayUrl || discovery?.tunnelUrl;
+      if (!hasActiveTs && preferredDisplay && preferredDisplay !== addressRef.current && !userEditedAddressRef.current) {
+        addressRef.current = preferredDisplay;
+        setAddress(preferredDisplay);
+      }
     }
 
     const cleanUrl = sanitizeWsUrl(addressRef.current);
-    const wsCandidates = buildPriorityWsUrls(cleanUrl, discovery);
+    persistTailscaleIfMatch(cleanUrl);
+    if (cleanUrl && cleanUrl !== addressRef.current) {
+      addressRef.current = cleanUrl;
+      setAddress(cleanUrl);
+    }
 
-    // 1. Simultaneously race USB (127.0.0.1), LAN (lan_ip:8765), and Tunnel (wss://.../ws) up to 1800ms
+    const wsCandidates = buildPriorityWsUrls(cleanUrl, discovery, savedTailscaleWsRef.current);
+
+    // 1. Probe Tailscale ws://100.*:8765 first alongside USB 127.0.0.1 and LAN up to 1800ms
     const wsWinner = await probeBatchAsync(wsCandidates, WS_HANDSHAKE_TIMEOUT_MS, myToken);
     if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
 
@@ -733,8 +821,8 @@ export function usePcBridge({
       return;
     }
 
-    // 2. Automatic HTTPS_BRIDGE Fallback after 1800ms (races http://127.0.0.1:8080, http://<lan_ip>:8080, https://<tunnel>)
-    const httpsBases = buildHttpsFallbackBases(discovery, cleanUrl);
+    // 2. Automatic HTTP/HTTPS Relay Fallback (http://<tailscale_ip>:8080, http://127.0.0.1:8080, http://<lan_ip>:8080)
+    const httpsBases = buildHttpsFallbackBases(discovery, cleanUrl, savedTailscaleWsRef.current);
     const httpsWinner = await probeHttpsFallbacksAsync(httpsBases, myToken);
     if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
 
@@ -755,6 +843,7 @@ export function usePcBridge({
     activateWinnerSocket,
     clearTimers,
     closeTransportOnly,
+    persistTailscaleIfMatch,
     probeBatchAsync,
     probeHttpsFallbacksAsync,
     scheduleReconnect,

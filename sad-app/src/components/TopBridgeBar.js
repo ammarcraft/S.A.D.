@@ -134,7 +134,7 @@ export default function TopBridgeBar({
           <TextInput
             value={address}
             onChangeText={(txt) => onChangeAddress(String(txt || '').replace(/\s+/g, ''))}
-            placeholder="wss://5cba4e99ef1d82.app.lhr.life"
+            placeholder="ws://100.x.x.x:8765"
             placeholderTextColor={COLORS.textSecondary}
             autoCapitalize="none"
             autoCorrect={false}
