@@ -212,6 +212,7 @@ CALLS_DB_FILE = os.path.join(BASE_DIR, "sad_calls_db.json")
 NOTIS_DB_FILE = os.path.join(BASE_DIR, "sad_notis_db.json")
 OTPS_DB_FILE = os.path.join(BASE_DIR, "sad_otps_db.json")
 EVENT_HISTORY_FILE = os.path.join(BASE_DIR, "sad_event_history.json")
+CALLER_DIRECTORY_FILE = os.path.join(BASE_DIR, "caller_directory.json")
 USER_OWN_EMAIL = "ammarkhan6211@gmail.com"
 BIO_DIR = os.path.join(BASE_DIR, "sad_biometrics")
 os.makedirs(BIO_DIR, exist_ok=True)
@@ -500,6 +501,72 @@ def load_event_history():
 
 def save_event_history(events):
     save_json(EVENT_HISTORY_FILE, (events or [])[-500:])
+
+def normalize_phone_10(raw: str) -> str:
+    digits = re.sub(r"\D", "", str(raw or ""))
+    if len(digits) < 7:
+        return ""
+    return digits[-10:] if len(digits) > 10 else digits
+
+def extract_phone_from_text(text: str) -> str:
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    for m in re.findall(r"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,5}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4,6}", s):
+        digits = re.sub(r"\D", "", m)
+        if 10 <= len(digits) <= 15:
+            return re.sub(r"\s+", " ", m).strip()
+    return ""
+
+def load_caller_directory() -> dict:
+    data = load_json(CALLER_DIRECTORY_FILE, {})
+    return data if isinstance(data, dict) else {}
+
+def save_caller_directory(directory: dict):
+    save_json(CALLER_DIRECTORY_FILE, directory or {})
+
+def _is_generic_caller_label(val: str) -> bool:
+    low = str(val or "").strip().lower()
+    if not low or len(low) < 2:
+        return True
+    if low in {
+        "unknown", "unknown id", "unsaved caller", "unsaved caller id",
+        "incoming caller", "active call", "private number", "private / unsaved number",
+        "carrier registered id", "active line", "active voice line", "whatsapp caller",
+        "whatsapp call", "voice line", "truecaller", "dialer",
+    }:
+        return True
+    # Pure digits / phone number string is not a name
+    if len(re.sub(r"[\s+\-()]", "", low)) >= 7 and re.sub(r"[\s+\-()]", "", low).isdigit():
+        return True
+    return False
+
+def learn_caller_name(number: str, name: str, source: str = "", manual: bool = False) -> bool:
+    norm10 = normalize_phone_10(number)
+    clean_name = str(name or "").strip()
+    if not norm10 or _is_generic_caller_label(clean_name):
+        return False
+    directory = load_caller_directory()
+    existing = directory.get(norm10)
+    if isinstance(existing, dict) and existing.get("manual") and not manual:
+        return False
+    directory[norm10] = {
+        "number": str(number or "").strip() or norm10,
+        "name": clean_name,
+        "source": source or (existing.get("source") if isinstance(existing, dict) else "AUTO"),
+        "manual": bool(manual or (isinstance(existing, dict) and existing.get("manual"))),
+        "updatedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    save_caller_directory(directory)
+    return True
+
+def lookup_caller_directory(number: str):
+    norm10 = normalize_phone_10(number)
+    if not norm10:
+        return None
+    directory = load_caller_directory()
+    entry = directory.get(norm10)
+    return entry if isinstance(entry, dict) and entry.get("name") else None
 
 def _parse_ts_ms(val, default_now: bool = True) -> float:
     if isinstance(val, (int, float)) and val > 0:
@@ -1021,10 +1088,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <!-- CALL LOG MODAL -->
   <div id="callModal" class="modal-backdrop" onclick="if(event.target===this) closeCallModal()">
     <div class="modal-box">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid var(--border); padding-bottom:10px;">
-        <div>
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid var(--border); padding-bottom:10px; gap:10px;">
+        <div style="flex:1;">
+          <div id="modalCallBadges" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;"></div>
           <div id="modalSavedName" style="font-size:18px; font-weight:900; color:var(--teal);">Caller</div>
           <div id="modalRegName" style="font-size:12px; color:var(--faint);">Registered Caller ID</div>
+          <div id="modalSaveBar" style="display:none; margin-top:8px; gap:6px; align-items:center;">
+            <input id="modalSaveInput" placeholder="Save custom caller name..." style="background:#0F1218; border:1px solid var(--border); color:var(--text); border-radius:4px; padding:5px 8px; font-size:11px; font-family:monospace; width:220px;" />
+            <button id="modalSaveBtn" class="btn small">[SAVE NAME]</button>
+          </div>
         </div>
         <button class="btn coral" onclick="closeCallModal()">CLOSE [X]</button>
       </div>
