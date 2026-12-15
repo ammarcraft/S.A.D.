@@ -203,6 +203,7 @@ export function usePcBridge({
   const lastPayloadRef = useRef(null);
   const lastPayloadUiAtRef = useRef(0);
   const manualDisconnectRef = useRef(false);
+  const userEditedAddressRef = useRef(false);
   const statusRef = useRef(status);
   statusRef.current = status;
 
@@ -234,28 +235,30 @@ export function usePcBridge({
     }
   }, []);
 
-  // Restore valid tunnel URL (ignoring stale private LAN IPs) and fetch newest ntfy.sh tunnel on mount
+  // Sequentially restore valid cached URL, then overwrite with newest ntfy.sh tunnel URL on mount
   useEffect(() => {
     let mounted = true;
-    AsyncStorage.getItem(LAST_WS_URL_KEY)
-      .then((saved) => {
-        if (!mounted || !saved) return;
-        const clean = sanitizeWsUrl(saved);
-        const host = clean.replace(/^wss?:\/\//i, '').split('/')[0];
-        if (isValidWsUrl(clean) && !isPrivateLanHost(host)) {
-          addressRef.current = clean;
-          setAddress(clean);
+    (async () => {
+      try {
+        const saved = await AsyncStorage.getItem(LAST_WS_URL_KEY);
+        if (mounted && saved && !userEditedAddressRef.current) {
+          const clean = sanitizeWsUrl(saved);
+          const host = clean.replace(/^wss?:\/\//i, '').split('/')[0];
+          if (isValidWsUrl(clean) && !isPrivateLanHost(host)) {
+            addressRef.current = clean;
+            setAddress(clean);
+          }
         }
-      })
-      .catch(() => {});
+      } catch (_e) {}
 
-    fetchLatestNtfyTunnelUrl()
-      .then((tunnelUrl) => {
-        if (!mounted || !tunnelUrl) return;
-        addressRef.current = tunnelUrl;
-        setAddress(tunnelUrl);
-      })
-      .catch(() => {});
+      try {
+        const tunnelUrl = await fetchLatestNtfyTunnelUrl();
+        if (mounted && tunnelUrl && !userEditedAddressRef.current) {
+          addressRef.current = tunnelUrl;
+          setAddress(tunnelUrl);
+        }
+      } catch (_e) {}
+    })();
 
     return () => {
       mounted = false;
@@ -263,6 +266,7 @@ export function usePcBridge({
   }, []);
 
   const updateAddress = useCallback((nextVal) => {
+    userEditedAddressRef.current = true;
     const raw = String(nextVal || '').replace(/\s+/g, '');
     const normalized = raw
       .replace(/^https:\/+/i, 'wss://')
@@ -396,6 +400,7 @@ export function usePcBridge({
 
       if (winningUrl) {
         addressRef.current = winningUrl;
+        userEditedAddressRef.current = false;
         setAddress(winningUrl);
         AsyncStorage.setItem(LAST_WS_URL_KEY, winningUrl).catch(() => {});
       }
@@ -469,6 +474,7 @@ export function usePcBridge({
       const displayWs = sanitizeWsUrl(baseUrl);
       if (displayWs) {
         addressRef.current = displayWs;
+        userEditedAddressRef.current = false;
         setAddress(displayWs);
         AsyncStorage.setItem(LAST_WS_URL_KEY, displayWs).catch(() => {});
       }
@@ -482,6 +488,12 @@ export function usePcBridge({
       if (onConnectedRef.current && isAccessEnabledRef.current) {
         onConnectedRef.current();
       }
+
+      heartbeatTimerRef.current = setInterval(() => {
+        if (transportModeRef.current === 'HTTPS' && shouldConnectRef.current) {
+          postHttpCommand({ type: 'PING', ts: Date.now() });
+        }
+      }, HEARTBEAT_INTERVAL_MS);
 
       httpsPollTimerRef.current = setInterval(async () => {
         if (transportModeRef.current !== 'HTTPS' || !httpsBaseUrlRef.current || !shouldConnectRef.current) {
@@ -655,7 +667,7 @@ export function usePcBridge({
     const ntfyTunnelUrl = await fetchLatestNtfyTunnelUrl();
     if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
 
-    if (ntfyTunnelUrl && ntfyTunnelUrl !== addressRef.current) {
+    if (ntfyTunnelUrl && ntfyTunnelUrl !== addressRef.current && !userEditedAddressRef.current) {
       addressRef.current = ntfyTunnelUrl;
       setAddress(ntfyTunnelUrl);
     }

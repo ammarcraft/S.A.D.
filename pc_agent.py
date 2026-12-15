@@ -311,7 +311,8 @@ def publish_tunnel_url(raw_url: str, source: str = "manual") -> dict:
 
 def _localhost_run_worker():
     global TUNNEL_PROCESS
-    url_re = re.compile(r"https?://[a-zA-Z0-9._-]+\.(?:lhr\.life|trycloudflare\.com)[^\s\"'<>]*", re.I)
+    ansi_re = re.compile(r"\x1b\[[0-9;]*[mK]", re.I)
+    url_re = re.compile(r"https?://[a-zA-Z0-9._-]+\.(?:lhr\.life|trycloudflare\.com)(?::\d+)?", re.I)
     cmd = [
         "ssh",
         "-o", "StrictHostKeyChecking=no",
@@ -336,7 +337,8 @@ def _localhost_run_worker():
                 for line in proc.stdout:
                     if SHUTTING_DOWN:
                         break
-                    m = url_re.search(line)
+                    clean_line = ansi_re.sub("", line)
+                    m = url_re.search(clean_line)
                     if m:
                         found = m.group(0)
                         if "admin.localhost.run" in found.lower():
