@@ -218,6 +218,7 @@ function mapExpoNotificationToPayload(notification) {
   return mapRawNotificationToPayload(
     {
       packageName: rawApp,
+      category: data.category || '',
       title: content.title || data.title,
       body: content.body || data.body,
       bigText: data.bigText || content.body,
@@ -257,10 +258,15 @@ export function useRealCommsBridge({
   const [activeSpeaker, setActiveSpeaker] = useState('CALLER'); // 'ME' | 'CALLER'
   const [callSession, setCallSession] = useState({
     active: false,
+    callId: '',
     callState: 'IDLE',
     callType: 'INCOMING',
+    callSource: 'SIM_CALL',
+    callMedia: 'VOICE',
     connectedAt: null,
     phoneNumber: '',
+    number: '',
+    isUnsaved: false,
     savedName: 'Unknown',
     registeredName: '',
     duration: '00m 00s',
@@ -286,6 +292,8 @@ export function useRealCommsBridge({
   const lastToggleSeqRef = useRef(0);
   const discardUntilRef = useRef(0);
   const contactsMapRef = useRef(new Map());
+  const callerIdCacheRef = useRef(new Map());
+  const latestDialerHintRef = useRef(null);
   const flushingRef = useRef(false);
   const inFlightBatchIdsRef = useRef([]);
   const lastNotiDedupRef = useRef(new Map());
@@ -400,12 +408,14 @@ export function useRealCommsBridge({
             ? `${payload.subject}: ${payload.body || ''}`
             : payload.body || payload.title || 'New incoming message',
         });
-      } else if (payload.action === 'CALL_EVENT' && (payload.callState === 'ENDED' || payload.callState === 'IDLE' || payload.callState === 'MISSED')) {
+      } else if (payload.action === 'CALL_EVENT') {
+        const srcTag = payload.callSource === 'WHATSAPP_CALL' ? `WA ${payload.callMedia || 'VOICE'}` : 'CALL';
+        const unsavedTag = payload.isUnsaved ? ' [UNSAVED]' : '';
         setLatestCommsAlert({
           id: payload.id || `call_${now}`,
           kind: 'CALL',
-          title: `CALL • ${payload.savedName || 'Unknown'}`,
-          body: payload.callSummary?.tldr || `${payload.registeredName || ''} (${payload.duration || '00m 00s'})`.trim(),
+          title: `${srcTag} (${payload.callState || 'LIVE'})${unsavedTag} • ${payload.savedName || payload.number || 'Caller'}`,
+          body: payload.callSummary?.tldr || `${payload.registeredName || payload.number || 'Voice Line'} (${payload.duration || '00m 00s'})`.trim(),
         });
       }
 
@@ -468,12 +478,67 @@ export function useRealCommsBridge({
     } catch (_e) {}
   }, []);
 
-  const resolveSavedName = useCallback((phoneNumber) => {
-    const norm = normalizePhoneDigits(phoneNumber);
-    if (norm && contactsMapRef.current.has(norm)) {
-      return contactsMapRef.current.get(norm);
+  const resolveCallIdentity = useCallback((ev = {}) => {
+    const rawNumber = String(
+      ev.number ||
+        ev.phoneNumber ||
+        extractPhoneNumber(ev.registeredName || '') ||
+        extractPhoneNumber(ev.savedName || '') ||
+        ''
+    ).trim();
+    const norm10 = normalizePhone10(rawNumber);
+    const contactName = norm10 && contactsMapRef.current.has(norm10)
+      ? contactsMapRef.current.get(norm10)
+      : '';
+
+    const rawSaved = String(ev.savedName || '').trim();
+    const genericNames = new Set([
+      '',
+      'unknown',
+      'incoming caller',
+      'active call',
+      'unsaved caller',
+      'private number',
+      'private / unsaved number',
+      'unknown id',
+      'active line',
+      'active voice line',
+    ]);
+    const cleanRegCandidate = String(ev.registeredName || '').trim();
+    const validRegFromEv = !genericNames.has(cleanRegCandidate.toLowerCase()) ? cleanRegCandidate : '';
+
+    const cachedHint =
+      (norm10 && callerIdCacheRef.current.get(norm10)) ||
+      (latestDialerHintRef.current && Date.now() - latestDialerHintRef.current.ts < 45000
+        ? latestDialerHintRef.current
+        : null);
+
+    const registeredName =
+      cachedHint?.registeredName ||
+      validRegFromEv ||
+      rawNumber ||
+      'Unsaved Caller ID';
+
+    const effectiveNumber = rawNumber || cachedHint?.number || '';
+    const isWhatsAppNamed = ev.callSource === 'WHATSAPP_CALL' && Boolean(ev.isDetectedByName);
+    const isUnsaved = isWhatsAppNamed
+      ? Boolean(norm10 && !contactName && (!rawSaved || normalizePhone10(rawSaved) === norm10))
+      : ev.isUnsaved === true || !contactName;
+
+    let savedName = contactName;
+    if (!savedName && !genericNames.has(rawSaved.toLowerCase())) {
+      savedName = rawSaved;
     }
-    return phoneNumber ? String(phoneNumber) : 'Unknown';
+    if (!savedName) {
+      savedName = cachedHint?.registeredName || effectiveNumber || registeredName || 'Unsaved Caller';
+    }
+
+    return {
+      number: effectiveNumber,
+      savedName,
+      registeredName,
+      isUnsaved,
+    };
   }, []);
 
   const toggleActiveSpeaker = useCallback(() => {
@@ -512,26 +577,49 @@ export function useRealCommsBridge({
   }, []);
 
   const finalizeActiveCall = useCallback(
-    (overrideDurationSec = null, callTypeOverride = null) => {
+    (overrideDurationSec = null, callTypeOverride = null, standaloneMeta = null) => {
       const cur = callSessionRef.current;
-      if (!cur.active) return;
-      const elapsedMs = cur.connectedAt ? Date.now() - cur.connectedAt : 0;
+      if (!cur.active && !standaloneMeta) return;
+
+      const base = cur.active
+        ? cur
+        : {
+            callId: makeEventId('call'),
+            callType: standaloneMeta.callType || 'MISSED',
+            callSource: standaloneMeta.callSource || 'SIM_CALL',
+            callMedia: standaloneMeta.callMedia || 'VOICE',
+            connectedAt: null,
+            phoneNumber: standaloneMeta.number || '',
+            number: standaloneMeta.number || '',
+            isUnsaved: Boolean(standaloneMeta.isUnsaved),
+            savedName: standaloneMeta.savedName || standaloneMeta.number || 'Unsaved Caller',
+            registeredName: standaloneMeta.registeredName || standaloneMeta.number || 'Unsaved Caller ID',
+            callChat: [],
+          };
+
+      const elapsedMs = base.connectedAt ? Date.now() - base.connectedAt : 0;
       const durationStr =
         typeof overrideDurationSec === 'number'
           ? formatDurationMMSS(overrideDurationSec, true)
           : formatDurationMMSS(elapsedMs, false);
-      const finalType = callTypeOverride || cur.callType || 'INCOMING';
+      const finalType = callTypeOverride || base.callType || 'INCOMING';
       const finalState = finalType === 'MISSED' ? 'MISSED' : 'IDLE';
-      const chatList = Array.isArray(cur.callChat) ? cur.callChat : [];
-      const summary = summarizeCallTranscript(chatList, cur.savedName || 'Caller', durationStr);
+      const chatList = Array.isArray(base.callChat) ? base.callChat : [];
+      const summary = summarizeCallTranscript(chatList, base.savedName || 'Caller', durationStr);
+      const sessionCallId = base.callId || makeEventId('call');
 
       const finalRecord = {
-        id: makeEventId('call'),
+        id: `${sessionCallId}_${finalState}`,
+        callId: sessionCallId,
         action: 'CALL_EVENT',
         callState: finalState,
         callType: finalType,
-        savedName: cur.savedName || 'Unknown',
-        registeredName: cur.registeredName || cur.phoneNumber || 'Unknown ID',
+        callSource: base.callSource || 'SIM_CALL',
+        callMedia: base.callMedia || 'VOICE',
+        savedName: base.savedName || base.number || 'Unsaved Caller',
+        registeredName: base.registeredName || base.number || 'Unsaved Caller ID',
+        number: base.number || base.phoneNumber || '',
+        isUnsaved: Boolean(base.isUnsaved),
         duration: durationStr,
         turns: chatList,
         callChat: chatList,
@@ -542,10 +630,15 @@ export function useRealCommsBridge({
       setLastCallSummaryRecord(finalRecord);
       setCallSession({
         active: false,
+        callId: '',
         callState: 'IDLE',
         callType: 'INCOMING',
+        callSource: 'SIM_CALL',
+        callMedia: 'VOICE',
         connectedAt: null,
         phoneNumber: '',
+        number: '',
+        isUnsaved: false,
         savedName: 'Unknown',
         registeredName: '',
         duration: '00m 00s',
@@ -563,10 +656,15 @@ export function useRealCommsBridge({
       setLatestCommsAlert(null);
       setCallSession({
         active: false,
+        callId: '',
         callState: 'IDLE',
         callType: 'INCOMING',
+        callSource: 'SIM_CALL',
+        callMedia: 'VOICE',
         connectedAt: null,
         phoneNumber: '',
+        number: '',
+        isUnsaved: false,
         savedName: 'Unknown',
         registeredName: '',
         duration: '00m 00s',
@@ -615,56 +713,156 @@ export function useRealCommsBridge({
       } catch (_e) {}
     })();
 
+    const handleCallerIdHint = (hint) => {
+      if (!mounted || !hint || !isAccessEnabledRef.current) return;
+      const hintNumber = String(hint.number || '').trim();
+      const hintName = String(hint.registeredName || '').trim();
+      if (!hintNumber && !hintName) return;
+
+      const entry = {
+        number: hintNumber,
+        registeredName: hintName,
+        ts: Date.now(),
+      };
+      const norm = normalizePhone10(hintNumber);
+      if (norm) {
+        callerIdCacheRef.current.set(norm, entry);
+      }
+      latestDialerHintRef.current = entry;
+
+      const cur = callSessionRef.current;
+      if (cur.active) {
+        const nextSaved = cur.isUnsaved && hintName ? hintName : cur.savedName;
+        const nextNumber = cur.number || hintNumber;
+        const nextReg = hintName || cur.registeredName || nextNumber;
+        setCallSession((prev) =>
+          prev.active
+            ? {
+                ...prev,
+                number: nextNumber,
+                phoneNumber: nextNumber || prev.phoneNumber,
+                registeredName: nextReg,
+                savedName: prev.isUnsaved && hintName ? hintName : prev.savedName,
+              }
+            : prev
+        );
+        dispatchPayload({
+          id: makeEventId('cid'),
+          callId: cur.callId || makeEventId('call'),
+          action: 'CALL_EVENT',
+          callState: cur.callState || 'RINGING',
+          callType: cur.callType || 'INCOMING',
+          callSource: cur.callSource || 'SIM_CALL',
+          callMedia: cur.callMedia || 'VOICE',
+          savedName: nextSaved,
+          registeredName: nextReg,
+          number: nextNumber,
+          isUnsaved: cur.isUnsaved,
+          duration: cur.duration || '00m 00s',
+          callChat: cur.callChat || [],
+          timestamp: Date.now(),
+        });
+      }
+    };
+
     const handleCallNativeOrSynthetic = (ev) => {
       if (!mounted || !ev || !isAccessEnabledRef.current) return;
       const status = String(ev.status || '').toUpperCase();
-      const regName = String(ev.registeredName || '').trim();
-      const resolvedSaved =
-        ev.savedName && ev.savedName !== regName ? String(ev.savedName) : resolveSavedName(regName);
+      const callSource = ev.callSource === 'WHATSAPP_CALL' ? 'WHATSAPP_CALL' : 'SIM_CALL';
+      const callMedia = ev.callMedia === 'VIDEO' ? 'VIDEO' : 'VOICE';
+      const identity = resolveCallIdentity({ ...ev, callSource });
 
       if (status === 'RINGING' || status === 'OFFHOOK') {
-        setLatestCommsAlert({
-          id: `call_live_${Date.now()}`,
-          kind: 'CALL',
-          title: `${status} • ${resolvedSaved}`,
-          body: regName || 'Line active',
+        const cur = callSessionRef.current;
+        const callId = (cur.active && cur.callId) ? cur.callId : makeEventId(callSource === 'WHATSAPP_CALL' ? 'wacall' : 'call');
+        const nextCallType = ev.callType || (cur.active ? cur.callType : 'INCOMING');
+        const nextConnectedAt = status === 'OFFHOOK' ? (cur.active && cur.connectedAt ? cur.connectedAt : Date.now()) : cur.connectedAt;
+        const nextDuration = cur.active ? cur.duration || '00m 00s' : '00m 00s';
+        const nextChat = cur.active ? cur.callChat : [];
+
+        setCallSession({
+          active: true,
+          callId,
+          callState: status,
+          callType: nextCallType,
+          callSource,
+          callMedia,
+          connectedAt: nextConnectedAt,
+          phoneNumber: identity.number || identity.registeredName,
+          number: identity.number,
+          isUnsaved: identity.isUnsaved,
+          savedName: identity.savedName,
+          registeredName: identity.registeredName,
+          duration: nextDuration,
+          callChat: nextChat,
         });
 
-        setCallSession((prev) => {
-          const isAlready = prev.active;
-          return {
-            active: true,
-            callState: status,
-            callType: ev.callType || prev.callType || 'INCOMING',
-            connectedAt: status === 'OFFHOOK' ? prev.connectedAt || Date.now() : prev.connectedAt,
-            phoneNumber: regName || prev.phoneNumber,
-            savedName: resolvedSaved || prev.savedName,
-            registeredName: regName || prev.registeredName,
-            duration: prev.duration || '00m 00s',
-            callChat: isAlready ? prev.callChat : [],
-          };
+        // Always emit CALL_EVENT (live to PC when connected, queued in @sad_offline_event_queue when offline)
+        dispatchPayload({
+          id: `${callId}_${status}`,
+          callId,
+          action: 'CALL_EVENT',
+          callState: status,
+          callType: nextCallType,
+          callSource,
+          callMedia,
+          savedName: identity.savedName,
+          registeredName: identity.registeredName,
+          number: identity.number,
+          isUnsaved: identity.isUnsaved,
+          duration: nextDuration,
+          callChat: nextChat,
+          timestamp: Date.now(),
         });
-
-        // Also queue lifecycle state if offline so full-day call timeline is captured
-        if (!isConnectedRef.current) {
-          enqueueOfflineStructuredEvent({
-            id: makeEventId('callstate'),
-            action: 'CALL_EVENT',
-            callState: status,
-            callType: status,
-            savedName: resolvedSaved,
-            registeredName: regName,
-            duration: '00m 00s',
-            callChat: [],
-            timestamp: Date.now(),
-          });
-        }
       } else if (status === 'ENDED' || status === 'IDLE' || status === 'MISSED') {
         finalizeActiveCall(
           typeof ev.durationSec === 'number' ? ev.durationSec : null,
-          ev.callType || (status === 'MISSED' ? 'MISSED' : null)
+          ev.callType || (status === 'MISSED' ? 'MISSED' : null),
+          {
+            callType: ev.callType || (status === 'MISSED' ? 'MISSED' : 'INCOMING'),
+            callSource,
+            callMedia,
+            savedName: identity.savedName,
+            registeredName: identity.registeredName,
+            number: identity.number,
+            isUnsaved: identity.isUnsaved,
+          }
         );
       }
+    };
+
+    const routeMappedPayload = (payload) => {
+      if (!payload) return;
+      if (payload.action === 'LIVE_CAPTION_TEXT') {
+        const now = Date.now();
+        if (
+          lastCaptionTextRef.current.text !== payload.text ||
+          now - lastCaptionTextRef.current.ts > 2500
+        ) {
+          lastCaptionTextRef.current = { text: payload.text, ts: now };
+          recordCallSpeechTurn(null, payload.text, 'LIVE_CAPTION');
+        }
+        return;
+      }
+      if (payload.action === 'CALLER_ID_HINT') {
+        handleCallerIdHint(payload);
+        return;
+      }
+      if (payload.action === 'WA_CALL_STATE') {
+        handleCallNativeOrSynthetic({
+          status: payload.status,
+          callType: payload.callType,
+          callSource: 'WHATSAPP_CALL',
+          callMedia: payload.callMedia,
+          savedName: payload.callerName,
+          number: payload.number,
+          registeredName: payload.registeredName,
+          isDetectedByName: payload.isDetectedByName,
+          durationSec: payload.status === 'MISSED' ? 0 : null,
+        });
+        return;
+      }
+      dispatchPayload(payload);
     };
 
     const nativeSubs = [];
@@ -674,28 +872,14 @@ export function useRealCommsBridge({
       nativeSubs.push(
         emitter.addListener('SAD_NATIVE_NOTI', (ev) => {
           if (!mounted || !isAccessEnabledRef.current || Date.now() < discardUntilRef.current) return;
-          const payload = mapRawNotificationToPayload(ev, false);
-          if (!payload) return;
-          if (payload.action === 'LIVE_CAPTION_TEXT') {
-            const now = Date.now();
-            if (
-              lastCaptionTextRef.current.text !== payload.text ||
-              now - lastCaptionTextRef.current.ts > 2500
-            ) {
-              lastCaptionTextRef.current = { text: payload.text, ts: now };
-              recordCallSpeechTurn(null, payload.text, 'LIVE_CAPTION');
-            }
-            return;
-          }
-          dispatchPayload(payload);
+          routeMappedPayload(mapRawNotificationToPayload(ev, false));
         })
       );
 
       nativeSubs.push(
         emitter.addListener('SAD_NATIVE_NOTI_REMOVED', (ev) => {
           if (!mounted || !isAccessEnabledRef.current || Date.now() < discardUntilRef.current) return;
-          const payload = mapRawNotificationToPayload(ev, true);
-          if (payload) dispatchPayload(payload);
+          routeMappedPayload(mapRawNotificationToPayload(ev, true));
         })
       );
 
@@ -715,19 +899,15 @@ export function useRealCommsBridge({
 
     const notiReceivedSub = Notifications.addNotificationReceivedListener((notification) => {
       if (!mounted) return;
-      const payload = mapExpoNotificationToPayload(notification);
-      if (!payload) return;
-      if (payload.action === 'LIVE_CAPTION_TEXT') {
-        recordCallSpeechTurn(null, payload.text, 'LIVE_CAPTION');
-        return;
-      }
-      dispatchPayload(payload);
+      routeMappedPayload(mapExpoNotificationToPayload(notification));
     });
 
     const notiResponseSub = Notifications.addNotificationResponseReceivedListener((response) => {
       if (!mounted) return;
       const payload = mapExpoNotificationToPayload(response?.notification);
-      if (payload && payload.action !== 'LIVE_CAPTION_TEXT') dispatchPayload(payload);
+      if (payload && payload.action !== 'LIVE_CAPTION_TEXT') {
+        routeMappedPayload(payload);
+      }
     });
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
@@ -751,7 +931,7 @@ export function useRealCommsBridge({
         handleCallNativeOrSynthetic(ev);
       } else {
         const mapped = ev.packageName ? mapRawNotificationToPayload(ev, false) : ev;
-        if (mapped) dispatchPayload(mapped);
+        routeMappedPayload(mapped);
       }
     });
 
@@ -768,12 +948,11 @@ export function useRealCommsBridge({
     nativeModule,
     checkNativeNotificationAccess,
     dispatchPayload,
-    enqueueOfflineStructuredEvent,
     finalizeActiveCall,
     flushOfflineQueue,
     recordCallSpeechTurn,
     refreshContactsIndex,
-    resolveSavedName,
+    resolveCallIdentity,
   ]);
 
   const clearCommsAlert = useCallback(() => setLatestCommsAlert(null), []);
