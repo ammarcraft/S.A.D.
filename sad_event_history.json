@@ -70,5 +70,17 @@
     "otp": "",
     "offlineSynced": false,
     "timestamp": 1797359313650
+  },
+  {
+    "id": "msg_1797359335059_mlgcn",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "General (5 messages): ~ 𒌐",
+    "senderEmail": "",
+    "subject": "",
+    "body": "💟 Sent a sticker",
+    "otp": "",
+    "offlineSynced": false,
+    "timestamp": 1797359334988
   }
 ]

@@ -1283,6 +1283,21 @@
           "deletedOnPhone": false
         }
       ]
+    },
+    "General (5 messages): ~ 𒌐": {
+      "compartmentTitle": "General (5 messages): ~ 𒌐",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797359335059_mlgcn",
+          "time": "11:58 PM",
+          "subject": "",
+          "summary": "💟 Sent a sticker",
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
     }
   },
   "gmail": {
