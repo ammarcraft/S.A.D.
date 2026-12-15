@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import ipaddress
 import json
 import os
 import re
@@ -224,12 +225,60 @@ MAIN_EVENT_LOOP = None
 NTFY_TOPIC_URL = "https://ntfy.sh/sad_ammar_bridge_8765"
 ACTIVE_TUNNEL_URL = ""
 ACTIVE_HTTPS_TUNNEL = ""
-TUNNEL_PROCESS = None
+TAILSCALE_CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
 SHUTTING_DOWN = False
 TUNNEL_LOCK = threading.Lock()
 PHONE_OUTBOX = []
 OUTBOX_SEQ = 0
 OUTBOX_TYPES = {"USERS_LIST", "SENSITIVITY_UPDATE", "VOICE_COMMAND_RESULT", "GAZE_ALERT", "TUNNEL_UPDATE"}
+
+def _is_tailscale_ipv4(ip_str: str) -> bool:
+    try:
+        return ipaddress.IPv4Address(str(ip_str).strip()) in TAILSCALE_CGNAT
+    except Exception:
+        return False
+
+def get_tailscale_ip() -> str:
+    # 1. Query official Tailscale CLI (Windows path or PATH)
+    for exe in (r"C:\Program Files\Tailscale\tailscale.exe", "tailscale"):
+        try:
+            out = subprocess.check_output(
+                [exe, "ip", "-4"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=2.5,
+            )
+            for tok in out.splitlines():
+                candidate = tok.strip()
+                if _is_tailscale_ipv4(candidate):
+                    return candidate
+        except Exception:
+            pass
+
+    # 2. Scan local interfaces for 100.64.0.0/10 addresses
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            candidate = info[4][0]
+            if _is_tailscale_ipv4(candidate):
+                return candidate
+    except Exception:
+        pass
+
+    if os.name == "nt":
+        try:
+            ip_out = subprocess.check_output(
+                ["ipconfig"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=2.5,
+            )
+            for match in re.findall(r"\b(100\.\d{1,3}\.\d{1,3}\.\d{1,3})\b", ip_out):
+                if _is_tailscale_ipv4(match):
+                    return match
+        except Exception:
+            pass
+
+    return ""
 
 def get_local_lan_ip() -> str:
     sock = None
@@ -238,7 +287,7 @@ def get_local_lan_ip() -> str:
         sock.settimeout(0.8)
         sock.connect(("8.8.8.8", 80))
         ip = sock.getsockname()[0]
-        if ip and not ip.startswith("127."):
+        if ip and not ip.startswith("127.") and not _is_tailscale_ipv4(ip):
             return ip
     except Exception:
         pass
@@ -250,7 +299,7 @@ def get_local_lan_ip() -> str:
                 pass
     try:
         ip = socket.gethostbyname(socket.gethostname())
-        if ip and not ip.startswith("127."):
+        if ip and not ip.startswith("127.") and not _is_tailscale_ipv4(ip):
             return ip
     except Exception:
         pass
@@ -259,7 +308,9 @@ def get_local_lan_ip() -> str:
 def build_discovery_payload() -> dict:
     with TUNNEL_LOCK:
         https_tun = ACTIVE_HTTPS_TUNNEL
+    ts_ip = get_tailscale_ip()
     return {
+        "tailscale_ip": ts_ip,
         "lan_ip": get_local_lan_ip(),
         "ws_port": 8765,
         "http_port": 8080,
@@ -369,64 +420,29 @@ def publish_tunnel_url(raw_url: str, source: str = "manual") -> dict:
         "ntfyError": ntfy_error,
     }
 
-def _localhost_run_worker():
-    global TUNNEL_PROCESS
-    url_re = re.compile(r"https?://[a-z0-9-]+\.lhr\.life", re.I)
-    cmd = [
-        "ssh",
-        "-o", "StrictHostKeyChecking=no",
-        "-o", "UserKnownHostsFile=/dev/null",
-        "-o", "ServerAliveInterval=15",
-        "-o", "ExitOnForwardFailure=yes",
-        "-R", "80:localhost:8080",
-        "nokey@localhost.run",
-    ]
-    while not SHUTTING_DOWN:
-        try:
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-                text=True,
-                bufsize=1,
-            )
-            TUNNEL_PROCESS = proc
-            if proc.stdout is not None:
-                for line in proc.stdout:
-                    if SHUTTING_DOWN:
-                        break
-                    clean_line = re.sub(r"\x1b\[[0-9;]*[mK]", "", line)
-                    m = url_re.search(clean_line)
-                    if m:
-                        found = m.group(0)
-                        if "admin.localhost.run" in found.lower():
-                            continue
-                        publish_tunnel_url(found, source="ssh_8080")
-            proc.wait()
-        except Exception as ssh_err:
-            print(f"[TUNNEL:ssh_8080] Disabled/retrying: {ssh_err}")
-            break
-        if SHUTTING_DOWN or os.environ.get("SAD_DISABLE_AUTO_TUNNEL") == "1":
-            break
-        time.sleep(3)
-
 async def periodic_ntfy_beacon_loop():
-    # Publish LAN + active tunnel discovery payload on startup and every 20 seconds
+    # Publish Tailscale P2P + LAN discovery payload on startup and every 20 seconds (zero SSH subprocesses)
     while not SHUTTING_DOWN:
+        payload = build_discovery_payload()
+        ts_ip = payload.get("tailscale_ip", "")
+        ts_ws = f"ws://{ts_ip}:8765" if ts_ip else ""
         if os.environ.get("SAD_DISABLE_NTFY_PUBLISH") != "1":
-            payload = build_discovery_payload()
-            await asyncio.to_thread(post_discovery_to_ntfy, payload)
+            ntfy_ok, _ = await asyncio.to_thread(post_discovery_to_ntfy, payload)
+        else:
+            ntfy_ok = False
+        if MAIN_EVENT_LOOP is not None and MAIN_EVENT_LOOP.is_running():
+            try:
+                await broadcast({
+                    "type": "TUNNEL_UPDATE",
+                    "tailscale_ip": ts_ip,
+                    "tailscale_ws": ts_ws,
+                    "lan_ip": payload["lan_ip"],
+                    "wssUrl": ts_ws or ACTIVE_TUNNEL_URL,
+                    "ntfyPublished": ntfy_ok,
+                })
+            except Exception:
+                pass
         await asyncio.sleep(20)
-
-def start_auto_tunnel_if_idle():
-    if os.environ.get("SAD_DISABLE_AUTO_TUNNEL") == "1":
-        return
-    with TUNNEL_LOCK:
-        has_active = bool(ACTIVE_TUNNEL_URL)
-    if has_active:
-        return
-    threading.Thread(target=_localhost_run_worker, daemon=True).start()
 
 def load_json(path, default):
     if os.path.exists(path):
@@ -744,12 +760,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   </div>
 
   <div class="block" style="margin-bottom:12px; padding:10px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-    <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:260px;">
-      <span style="color:var(--amber); font-weight:900; font-size:11px; white-space:nowrap;">[WSS TUNNEL AUTO-PUBLISH]</span>
-      <input id="tunnelUrlInput" class="search-input" style="max-width:460px;" placeholder="Paste https://*.lhr.life or https://*.trycloudflare.com ..." />
-      <button class="btn" onclick="publishTunnel()">PUBLISH WSS</button>
+    <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:260px; flex-wrap:wrap;">
+      <span style="color:var(--teal); font-weight:900; font-size:11px; white-space:nowrap;">[TAILSCALE P2P BRIDGE]</span>
+      <span id="tailscalePrimaryBadge" class="pill ok" style="font-size:12px; letter-spacing:0.4px;">DETECTING 100.x TAILSCALE IP...</span>
+      <input id="tunnelUrlInput" class="search-input" style="max-width:340px;" placeholder="Optional manual IP/URL override..." />
+      <button class="btn" onclick="publishTunnel()">PUBLISH IP</button>
     </div>
-    <span id="tunnelStatusBadge" class="pill warn">TUNNEL: STANDBY</span>
+    <span id="tunnelStatusBadge" class="pill warn">LAN / P2P SYNCING...</span>
   </div>
 
   <div id="viewTelemetry" class="grid">
@@ -1116,14 +1133,22 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         document.getElementById("testDetail").textContent = msg.summary;
       }
       if (msg.type === "USERS_LIST") renderUsers(msg.users || []);
-      if (msg.type === "TUNNEL_UPDATE" && msg.wssUrl) {
+      if (msg.type === "TUNNEL_UPDATE") {
+        const tsEl = document.getElementById("tailscalePrimaryBadge");
+        if (tsEl) {
+          if (msg.tailscale_ip) {
+            tsEl.textContent = "TAILSCALE: ws://" + msg.tailscale_ip + ":8765";
+            tsEl.className = "pill ok";
+          } else if (msg.lan_ip) {
+            tsEl.textContent = "LAN: ws://" + msg.lan_ip + ":8765 (Tailscale OFF)";
+            tsEl.className = "pill warn";
+          }
+        }
         const badge = document.getElementById("tunnelStatusBadge");
-        if (badge) {
-          badge.textContent = "WSS: " + msg.wssUrl + (msg.ntfyPublished ? " (NTFY LIVE)" : "");
+        if (badge && msg.wssUrl) {
+          badge.textContent = "ACTIVE: " + msg.wssUrl + (msg.ntfyPublished ? " (NTFY LIVE)" : "");
           badge.className = "pill ok";
         }
-        const inp = document.getElementById("tunnelUrlInput");
-        if (inp && !inp.value) inp.value = msg.wssUrl;
       }
       if (msg.type === "LOG") {
         totalEvents++;
@@ -1217,11 +1242,22 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     }
   }
   fetch("/api/tunnel").then(r => r.json()).then(d => {
-    if (d && d.wssUrl) {
+    const tsEl = document.getElementById("tailscalePrimaryBadge");
+    if (tsEl && d) {
+      if (d.tailscale_ip) {
+        tsEl.textContent = "TAILSCALE: ws://" + d.tailscale_ip + ":8765";
+        tsEl.className = "pill ok";
+      } else if (d.lan_ip) {
+        tsEl.textContent = "LAN: ws://" + d.lan_ip + ":8765 (Tailscale OFF)";
+        tsEl.className = "pill warn";
+      }
+    }
+    if (d && (d.tailscale_ws || d.wssUrl)) {
       const inp = document.getElementById("tunnelUrlInput");
       const badge = document.getElementById("tunnelStatusBadge");
-      if (inp && !inp.value) inp.value = d.wssUrl;
-      if (badge) { badge.textContent = "WSS: " + d.wssUrl; badge.className = "pill ok"; }
+      const activeAddr = d.tailscale_ws || d.wssUrl;
+      if (inp && !inp.value) inp.value = activeAddr;
+      if (badge) { badge.textContent = "READY: " + activeAddr; badge.className = "pill ok"; }
     }
   }).catch(() => {});
   function handleDrop(e) {
@@ -1257,8 +1293,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         if clean_path == "/api/tunnel":
+            ts_ip = get_tailscale_ip()
             payload = json.dumps({
-                "ok": bool(ACTIVE_TUNNEL_URL),
+                "ok": bool(ts_ip or ACTIVE_TUNNEL_URL),
+                "tailscale_ip": ts_ip,
+                "tailscale_ws": f"ws://{ts_ip}:8765" if ts_ip else "",
+                "lan_ip": get_local_lan_ip(),
                 "wssUrl": ACTIVE_TUNNEL_URL,
                 "ntfyTopic": NTFY_TOPIC_URL,
             }).encode("utf-8")
@@ -1410,9 +1450,13 @@ async def start_aiohttp_site():
         })
 
     async def handle_get_tunnel(_request):
+        ts_ip = get_tailscale_ip()
         return aiohttp_web.json_response(
             {
-                "ok": bool(ACTIVE_TUNNEL_URL),
+                "ok": bool(ts_ip or ACTIVE_TUNNEL_URL),
+                "tailscale_ip": ts_ip,
+                "tailscale_ws": f"ws://{ts_ip}:8765" if ts_ip else "",
+                "lan_ip": get_local_lan_ip(),
                 "wssUrl": ACTIVE_TUNNEL_URL,
                 "ntfyTopic": NTFY_TOPIC_URL,
             },
@@ -1520,6 +1564,7 @@ async def start_aiohttp_site():
                 "ts": int(time.time() * 1000),
                 "seq": OUTBOX_SEQ,
                 "lan_ip": get_local_lan_ip(),
+                "tailscale_ip": get_tailscale_ip(),
                 "cursorSensitivity": cursor_sensitivity,
                 "tunnelUrl": ACTIVE_TUNNEL_URL,
                 "tunnel_url": ACTIVE_HTTPS_TUNNEL,
@@ -2037,13 +2082,16 @@ async def main():
     else:
         threading.Thread(target=start_http_server, daemon=True).start()
 
-    start_auto_tunnel_if_idle()
     beacon_task = asyncio.create_task(periodic_ntfy_beacon_loop())
     glide_task = asyncio.create_task(continuous_edge_glide_loop())
+    ts_ip = get_tailscale_ip()
     print("====================================================")
     print(f" S.A.D. PC Command & Admin : http://localhost:8080 (LAN {get_local_lan_ip()})")
+    if ts_ip:
+        print(f" Tailscale P2P Bridge      : ws://{ts_ip}:8765 (HTTP http://{ts_ip}:8080)")
+    else:
+        print(" Tailscale P2P Bridge      : Not detected (waiting for 100.64.0.0/10)")
     print(" Discover endpoint         : /sad-discover")
-    print(" Tunnel auto-publish API   : POST /api/set-tunnel")
     print(" Self-Test endpoint        : /api/self-test")
     print(" Continuous Edge-Glide + Knock Popup + Comms ACTIVE")
     print("====================================================")
@@ -2063,11 +2111,6 @@ async def main():
         WS_SERVER_ACTIVE = False
         beacon_task.cancel()
         glide_task.cancel()
-        if TUNNEL_PROCESS is not None:
-            try:
-                TUNNEL_PROCESS.terminate()
-            except Exception:
-                pass
         if runner is not None:
             await runner.cleanup()
 
