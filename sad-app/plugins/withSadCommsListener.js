@@ -92,8 +92,13 @@ object SadCommsBus {
   const notiServiceKt = `package ${pkg}
 
 import android.app.Notification
+import android.app.Person
+import android.os.Build
+import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 class SadNotificationListenerService : NotificationListenerService() {
@@ -102,9 +107,42 @@ class SadNotificationListenerService : NotificationListenerService() {
       "com.whatsapp",
       "com.whatsapp.w4b",
       "com.google.android.gm",
-      "com.google.android.apps.messaging"
+      "com.google.android.apps.messaging",
+      "com.google.android.as"
     )
     private val postedTimestamps = ConcurrentHashMap<String, Long>()
+  }
+
+  private fun extractMessagingStyleJson(extras: Bundle): String {
+    val rawArr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      extras.getParcelableArray(Notification.EXTRA_MESSAGES, Bundle::class.java)
+    } else {
+      @Suppress("DEPRECATION")
+      extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+    } ?: return ""
+
+    val out = JSONArray()
+    for (item in rawArr) {
+      val b = item as? Bundle ?: continue
+      val msgText = b.getCharSequence("text")?.toString()?.trim() ?: ""
+      if (msgText.isEmpty()) continue
+      var senderName = b.getCharSequence("sender")?.toString()?.trim() ?: ""
+      if (senderName.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val person = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          b.getParcelable("sender_person", Person::class.java)
+        } else {
+          @Suppress("DEPRECATION")
+          b.getParcelable("sender_person")
+        }
+        senderName = person?.name?.toString()?.trim() ?: ""
+      }
+      val obj = JSONObject()
+      obj.put("sender", senderName)
+      obj.put("text", msgText)
+      obj.put("timestamp", b.getLong("time", System.currentTimeMillis()))
+      out.put(obj)
+    }
+    return if (out.length() > 0) out.toString() else ""
   }
 
   private fun extractFields(sbn: StatusBarNotification?): Map<String, Any?>? {
@@ -119,10 +157,27 @@ class SadNotificationListenerService : NotificationListenerService() {
     val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim() ?: ""
     val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
     val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
-    val body = if (bigText.isNotEmpty()) bigText else text
+    val convTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim() ?: ""
+
+    val linesArr = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+    val textLinesStr = linesArr
+      ?.mapNotNull { it?.toString()?.trim() }
+      ?.filter { it.isNotEmpty() }
+      ?.joinToString("\\n")
+      ?: ""
+
+    val messagingStyleJson = extractMessagingStyleJson(extras)
+    val body = when {
+      bigText.isNotEmpty() -> bigText
+      text.isNotEmpty() -> text
+      textLinesStr.isNotEmpty() -> textLinesStr
+      else -> ""
+    }
 
     val isGroupSummary = (noti.flags and Notification.FLAG_GROUP_SUMMARY) != 0
-    if (isGroupSummary && body.isEmpty()) return null
+    if (isGroupSummary && messagingStyleJson.isEmpty() && textLinesStr.isEmpty() && body.isEmpty()) {
+      return null
+    }
 
     return mapOf(
       "packageName" to pkg,
@@ -130,6 +185,11 @@ class SadNotificationListenerService : NotificationListenerService() {
       "emailOrSubText" to subText,
       "title" to title,
       "body" to body,
+      "bigText" to bigText,
+      "textLines" to textLinesStr,
+      "conversationTitle" to convTitle,
+      "messagingStyleJson" to messagingStyleJson,
+      "isGroupSummary" to isGroupSummary,
       "key" to sbn.key,
       "timestamp" to System.currentTimeMillis()
     )
