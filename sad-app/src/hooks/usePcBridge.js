@@ -212,6 +212,7 @@ export function usePcBridge({
   onUsersList,
   onSensitivityUpdate,
   onVoiceResult,
+  onSyncAck,
 } = {}) {
   const [address, setAddress] = useState(PERMANENT_TAILSCALE_WSS);
   const [status, setStatus] = useState('disconnected'); // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
@@ -261,6 +262,8 @@ export function usePcBridge({
   onSensitivityRef.current = onSensitivityUpdate;
   const onVoiceResultRef = useRef(onVoiceResult);
   onVoiceResultRef.current = onVoiceResult;
+  const onSyncAckRef = useRef(onSyncAck);
+  onSyncAckRef.current = onSyncAck;
 
   const handleServerEvent = useCallback((msg) => {
     if (!msg || typeof msg !== 'object') return;
@@ -276,6 +279,8 @@ export function usePcBridge({
       if (onSensitivityRef.current) onSensitivityRef.current(msg.value);
     } else if (msg.type === 'VOICE_COMMAND_RESULT') {
       if (onVoiceResultRef.current) onVoiceResultRef.current(msg);
+    } else if (msg.type === 'SYNC_ACK') {
+      if (onSyncAckRef.current) onSyncAckRef.current(msg);
     }
   }, []);
 
@@ -350,6 +355,8 @@ export function usePcBridge({
     async (payload) => {
       const base = httpsBaseUrlRef.current;
       if (!base || transportModeRef.current !== 'HTTPS') return false;
+      const timeoutMs =
+        payload?.type === 'BATCH_SYNC' || payload?.action === 'BATCH_SYNC' ? 7000 : 3000;
       try {
         const res = await fetchWithTimeout(
           `${base}/api/cmd`,
@@ -358,7 +365,7 @@ export function usePcBridge({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
           },
-          3000
+          timeoutMs
         );
         if (!res || !res.ok) return false;
         const data = await res.json();
