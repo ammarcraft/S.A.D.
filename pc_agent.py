@@ -1848,6 +1848,62 @@ async def start_aiohttp_site():
             "notis": load_notis(),
             "otps": get_clean_otps(),
             "history": load_event_history(),
+            "callerDirectory": load_caller_directory(),
+        })
+
+    async def handle_caller_name(request):
+        try:
+            data = await request.json()
+        except Exception:
+            try:
+                raw_txt = await request.text()
+                data = json.loads(raw_txt) if raw_txt.strip() else {}
+            except Exception:
+                data = {}
+        clean_name = str(data.get("name") or "").strip()
+        raw_num = str(data.get("number") or "").strip()
+        call_key = str(data.get("callKey") or "").strip()
+        norm10 = normalize_phone_10(raw_num) or normalize_phone_10(call_key)
+        if not clean_name:
+            return aiohttp_web.json_response({"ok": False, "error": "Missing name"}, status=400)
+
+        target_num = raw_num or call_key or norm10
+        if norm10:
+            learn_caller_name(target_num, clean_name, source="MANUAL_SAVE", manual=True)
+
+        calls = load_calls()
+        updated_keys = []
+        for k, entry in list(calls.items()):
+            entry_norm = normalize_phone_10(entry.get("number") or entry.get("registeredName") or k)
+            if (call_key and k == call_key) or (norm10 and entry_norm == norm10):
+                entry["savedName"] = clean_name
+                entry["isUnsaved"] = False
+                if norm10 and not entry.get("number"):
+                    entry["number"] = target_num
+                updated_keys.append(k)
+        if updated_keys:
+            save_calls(calls)
+
+        events = load_event_history()
+        ev_changed = False
+        for ev in events:
+            ev_norm = normalize_phone_10(ev.get("number") or ev.get("senderEmail") or ev.get("sender"))
+            if (call_key and ev.get("savedName") == call_key) or (norm10 and ev_norm == norm10):
+                ev["sender"] = clean_name
+                ev["savedName"] = clean_name
+                ev["isUnsaved"] = False
+                ev_changed = True
+        if ev_changed:
+            save_event_history(events)
+
+        await push_comms_state()
+        await emit_log("CALLER_SAVED", f"Saved caller '{clean_name}' for {target_num or call_key}", "PASS")
+        return aiohttp_web.json_response({
+            "ok": True,
+            "number": norm10 or target_num,
+            "name": clean_name,
+            "updatedKeys": updated_keys,
+            "callerDirectory": load_caller_directory(),
         })
 
     async def handle_history(_request):
@@ -1989,6 +2045,7 @@ async def start_aiohttp_site():
     app.router.add_get("/sad-discover", handle_discover)
     app.router.add_get("/api/self-test", handle_self_test)
     app.router.add_get("/api/comms", handle_comms)
+    app.router.add_post("/api/caller-name", handle_caller_name)
     app.router.add_get("/api/history", handle_history)
     app.router.add_get("/api/tunnel", handle_get_tunnel)
     app.router.add_post("/api/set-tunnel", handle_set_tunnel)
@@ -2038,48 +2095,118 @@ async def ingest_call_record(
     call_time: str = None,
     call_summary: dict = None,
     call_state: str = "IDLE",
+    call_source: str = "SIM_CALL",
+    call_media: str = "VOICE",
+    number: str = "",
+    is_unsaved: bool = None,
+    call_id: str = None,
     offline_synced: bool = False,
     event_id: str = None,
     timestamp_ms: int = None,
     silent: bool = False,
 ):
     calls = load_calls()
-    key = (saved_name or "").strip() or (registered_name or "").strip() or "Unknown"
+    phone_num = str(number or "").strip() or extract_phone_from_text(registered_name) or extract_phone_from_text(saved_name)
+    norm10 = normalize_phone_10(phone_num)
+
+    # Auto-learn registered Caller ID / WhatsApp display name into persistent caller_directory.json
+    clean_reg = str(registered_name or "").strip()
+    clean_saved = str(saved_name or "").strip()
+    if phone_num:
+        if not _is_generic_caller_label(clean_saved) and normalize_phone_10(clean_saved) != norm10:
+            learn_caller_name(phone_num, clean_saved, source=call_source or "CALL", manual=(is_unsaved is False))
+        if not _is_generic_caller_label(clean_reg):
+            learn_caller_name(phone_num, clean_reg, source=f"{call_source}_ID", manual=False)
+
+    # Enrich from persistent caller_directory.json if number is known
+    known = lookup_caller_directory(phone_num) if phone_num else None
+    resolved_saved = clean_saved
+    resolved_unsaved = bool(is_unsaved) if is_unsaved is not None else _is_generic_caller_label(resolved_saved)
+    if known:
+        if known.get("manual"):
+            resolved_saved = known["name"]
+            resolved_unsaved = False
+        elif _is_generic_caller_label(resolved_saved) or normalize_phone_10(resolved_saved) == norm10:
+            resolved_saved = known["name"]
+        if not clean_reg or _is_generic_caller_label(clean_reg):
+            clean_reg = known["name"]
+
+    if not resolved_saved:
+        resolved_saved = phone_num or clean_reg or "Unsaved Caller"
+    src_norm = "WHATSAPP_CALL" if str(call_source or "").upper() == "WHATSAPP_CALL" else "SIM_CALL"
+    media_norm = "VIDEO" if str(call_media or "").upper() == "VIDEO" else "VOICE"
+
+    # Key stably by normalized 10-digit number (when available) so renaming/re-ringing merges cleanly
+    key = (norm10 if (resolved_unsaved and norm10) else None) or resolved_saved or phone_num or clean_reg or f"Unsaved_{int(time.time())}"
+    if norm10 and resolved_unsaved:
+        key = phone_num or norm10
+
     ts_sec = (_parse_ts_ms(timestamp_ms) / 1000.0) if timestamp_ms else time.time()
     now = datetime.fromtimestamp(ts_sec)
     d_label = date_label or f"TODAY • {now.strftime('%d %b %Y').upper()}"
     t_label = call_time or now.strftime("%I:%M %p")
     chat_turns = turns if isinstance(turns, list) else []
-    summary_obj = call_summary if isinstance(call_summary, dict) and call_summary.get("tldr") else summarize_call_session(chat_turns, key, duration)
+    summary_obj = call_summary if isinstance(call_summary, dict) and call_summary.get("tldr") else summarize_call_session(chat_turns, resolved_saved or key, duration)
 
     entry = calls.setdefault(key, {
         "key": key,
-        "savedName": saved_name or key,
-        "registeredName": registered_name or "Carrier Registered ID",
+        "savedName": resolved_saved,
+        "registeredName": clean_reg or phone_num or "Carrier Registered ID",
+        "number": phone_num,
+        "isUnsaved": resolved_unsaved,
+        "callSource": src_norm,
+        "callMedia": media_norm,
         "logs": []
     })
-    if registered_name:
-        entry["registeredName"] = registered_name
-    entry["logs"].insert(0, {
-        "id": event_id or f"call_{int(ts_sec * 1000)}",
+    entry["savedName"] = resolved_saved
+    if clean_reg:
+        entry["registeredName"] = clean_reg
+    if phone_num:
+        entry["number"] = phone_num
+    entry["isUnsaved"] = resolved_unsaved
+    entry["callSource"] = src_norm
+    entry["callMedia"] = media_norm
+
+    sess_id = event_id or call_id or f"call_{int(ts_sec * 1000)}"
+    sess_payload = {
+        "id": sess_id,
+        "callId": call_id or sess_id,
         "dateLabel": d_label,
         "time": t_label,
         "duration": duration,
         "callState": call_state,
+        "callSource": src_norm,
+        "callMedia": media_norm,
+        "number": phone_num,
+        "isUnsaved": resolved_unsaved,
         "turns": chat_turns,
         "callChat": chat_turns,
         "callSummary": summary_obj,
         "offlineSynced": offline_synced,
-    })
+    }
+    existing_idx = next(
+        (i for i, item in enumerate(entry["logs"]) if call_id and item.get("callId") == call_id),
+        None,
+    )
+    if existing_idx is not None:
+        entry["logs"][existing_idx] = sess_payload
+    else:
+        entry["logs"].insert(0, sess_payload)
     save_calls(calls)
+
     append_event_history({
-        "id": event_id or f"call_{int(ts_sec * 1000)}",
+        "id": sess_id,
+        "callId": call_id or sess_id,
         "type": call_state or "CALL_EVENT",
-        "app": "phone",
-        "sender": saved_name or key,
-        "senderEmail": registered_name or "",
-        "subject": f"{call_state} ({duration})",
-        "body": summary_obj.get("tldr", f"Call with {key}"),
+        "app": "whatsapp" if src_norm == "WHATSAPP_CALL" else "phone",
+        "callSource": src_norm,
+        "callMedia": media_norm,
+        "number": phone_num,
+        "isUnsaved": resolved_unsaved,
+        "sender": resolved_saved or key,
+        "senderEmail": clean_reg or phone_num or "",
+        "subject": f"{'WHATSAPP ' + media_norm if src_norm == 'WHATSAPP_CALL' else 'SIM CALL'} • {call_state} ({duration})",
+        "body": summary_obj.get("tldr", f"Call with {resolved_saved}"),
         "otp": "",
         "callChat": chat_turns,
         "callSummary": summary_obj,
@@ -2088,7 +2215,11 @@ async def ingest_call_record(
     })
     if not silent:
         await push_comms_state()
-    await emit_log("CALL_LOGGED", f"{saved_name} ({duration}) stored{' [OFFLINE SYNCED]' if offline_synced else ''}", "PASS")
+    await emit_log(
+        "CALL_LOGGED",
+        f"[{src_norm}] {resolved_saved}{' [UNSAVED]' if resolved_unsaved else ''} ({duration}) stored{' [OFFLINE SYNCED]' if offline_synced else ''}",
+        "PASS"
+    )
 
 async def ingest_notification(
     app: str,
@@ -2167,6 +2298,12 @@ async def ingest_notification(
             })
             save_otps(otps)
         await emit_log("OTP_VAULT", f"Captured OTP {otp_code} ({bucket_name}) — 10m timer active", "PASS", alert=True)
+
+    # Auto-learn phone number -> display name mappings seen in WhatsApp / SMS / Caller ID notifications
+    if bucket_name in ("whatsapp", "messages"):
+        maybe_num = extract_phone_from_text(f"{sender} {email_or_id} {title} {body}")
+        if maybe_num and not _is_generic_caller_label(comp_title):
+            learn_caller_name(maybe_num, comp_title, source=f"NOTI_{bucket_name.upper()}", manual=False)
 
     if not silent:
         await push_comms_state(popup={"app": bucket_name, "sender": comp_title, "summary": summary})
@@ -2300,7 +2437,7 @@ async def process_command(data: dict, reply_fn):
 
     elif action == "CALL_EVENT":
         await ingest_call_record(
-            saved_name=data.get("savedName", "Unknown"),
+            saved_name=data.get("savedName", ""),
             registered_name=data.get("registeredName", ""),
             duration=data.get("duration", "00m 00s"),
             turns=data.get("callChat") or data.get("turns", []),
@@ -2308,6 +2445,11 @@ async def process_command(data: dict, reply_fn):
             call_time=data.get("time"),
             call_summary=data.get("callSummary"),
             call_state=data.get("callState", "IDLE"),
+            call_source=data.get("callSource", "SIM_CALL"),
+            call_media=data.get("callMedia", "VOICE"),
+            number=data.get("number", "") or data.get("phoneNumber", ""),
+            is_unsaved=data.get("isUnsaved"),
+            call_id=data.get("callId"),
             offline_synced=bool(data.get("offlineSynced", False)),
             event_id=data.get("id"),
             timestamp_ms=data.get("timestamp"),
@@ -2343,14 +2485,19 @@ async def process_command(data: dict, reply_fn):
             eid = ev.get("id")
             ev_type = str(ev.get("type") or "").upper()
             ev_app = str(ev.get("app") or "").lower()
-            if ev_app == "phone" or ev_type in ("RINGING", "OFFHOOK", "IDLE", "MISSED", "INCOMING", "OUTGOING", "CALL_EVENT"):
+            if ev_app == "phone" or ev.get("callSource") or ev_type in ("RINGING", "OFFHOOK", "IDLE", "MISSED", "INCOMING", "OUTGOING", "ENDED", "CALL_EVENT"):
                 await ingest_call_record(
-                    saved_name=ev.get("savedName") or ev.get("sender") or "Unknown",
+                    saved_name=ev.get("savedName") or ev.get("sender") or "",
                     registered_name=ev.get("registeredName") or ev.get("senderEmail") or "",
                     duration=ev.get("duration") or "00m 00s",
                     turns=ev.get("callChat") or [],
                     call_summary=ev.get("callSummary"),
                     call_state=ev.get("callState") or ev_type or "IDLE",
+                    call_source=ev.get("callSource") or ("WHATSAPP_CALL" if ev_app == "whatsapp" else "SIM_CALL"),
+                    call_media=ev.get("callMedia") or "VOICE",
+                    number=ev.get("number") or ev.get("phoneNumber") or "",
+                    is_unsaved=ev.get("isUnsaved"),
+                    call_id=ev.get("callId") or eid,
                     offline_synced=True,
                     event_id=eid,
                     timestamp_ms=ev.get("timestamp"),
