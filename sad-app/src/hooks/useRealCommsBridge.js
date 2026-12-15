@@ -17,10 +17,13 @@ import {
   parseGmailNotification,
   parseMessagingNotification,
   parseWhatsAppCallNotification,
+  renameCallContactGroup,
   summarizeCallTranscript,
+  upsertCallContactGroup,
 } from '../utils/commsParser';
 
 export const OFFLINE_EVENT_QUEUE_KEY = '@sad_offline_event_queue';
+export const CALL_CONTACTS_STORAGE_KEY = '@sad_call_contacts_v1';
 const MAX_OFFLINE_QUEUE = 500;
 const NOTI_DEDUP_WINDOW_MS = 5000;
 
@@ -273,6 +276,7 @@ export function useRealCommsBridge({
     callChat: [],
   });
   const [lastCallSummaryRecord, setLastCallSummaryRecord] = useState(null);
+  const [callContacts, setCallContacts] = useState([]);
 
   const sendActionRef = useRef(sendAction);
   sendActionRef.current = sendAction;
@@ -301,6 +305,22 @@ export function useRealCommsBridge({
 
   useEffect(() => {
     readOfflineQueue().then((list) => setOfflineQueueCount(list.length));
+    AsyncStorage.getItem(CALL_CONTACTS_STORAGE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setCallContacts(parsed);
+      })
+      .catch(() => {});
+  }, []);
+
+  const persistContactCall = useCallback((record) => {
+    if (!record) return;
+    setCallContacts((prev) => {
+      const next = upsertCallContactGroup(prev, record);
+      AsyncStorage.setItem(CALL_CONTACTS_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
   }, []);
 
   const checkNativeNotificationAccess = useCallback(async () => {
@@ -409,12 +429,11 @@ export function useRealCommsBridge({
             : payload.body || payload.title || 'New incoming message',
         });
       } else if (payload.action === 'CALL_EVENT') {
-        const srcTag = payload.callSource === 'WHATSAPP_CALL' ? `WA ${payload.callMedia || 'VOICE'}` : 'CALL';
-        const unsavedTag = payload.isUnsaved ? ' [UNSAVED]' : '';
+        persistContactCall(payload);
         setLatestCommsAlert({
           id: payload.id || `call_${now}`,
           kind: 'CALL',
-          title: `${srcTag} (${payload.callState || 'LIVE'})${unsavedTag} • ${payload.savedName || payload.number || 'Caller'}`,
+          title: `${payload.savedName || payload.number || 'Caller'}`,
           body: payload.callSummary?.tldr || `${payload.registeredName || payload.number || 'Voice Line'} (${payload.duration || '00m 00s'})`.trim(),
         });
       }
@@ -428,7 +447,7 @@ export function useRealCommsBridge({
       await enqueueOfflineStructuredEvent(payload);
       return false;
     },
-    [enqueueOfflineStructuredEvent]
+    [enqueueOfflineStructuredEvent, persistContactCall]
   );
 
   useEffect(() => {
@@ -955,6 +974,43 @@ export function useRealCommsBridge({
     resolveCallIdentity,
   ]);
 
+  const saveContactLabel = useCallback(
+    (contactKey, number, newName) => {
+      const cleanName = String(newName || '').trim();
+      if (!cleanName) return false;
+      setCallContacts((prev) => {
+        const next = renameCallContactGroup(prev, contactKey, number, cleanName);
+        AsyncStorage.setItem(CALL_CONTACTS_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+        return next;
+      });
+      const norm = normalizePhone10(number || contactKey);
+      setCallSession((prev) => {
+        if (!prev.active) return prev;
+        if ((norm && normalizePhone10(prev.number || prev.phoneNumber) === norm) || prev.savedName === contactKey) {
+          return { ...prev, savedName: cleanName, isUnsaved: false };
+        }
+        return prev;
+      });
+      setLastCallSummaryRecord((prev) => {
+        if (!prev) return prev;
+        if ((norm && normalizePhone10(prev.number || prev.phoneNumber) === norm) || prev.savedName === contactKey) {
+          return { ...prev, savedName: cleanName, isUnsaved: false };
+        }
+        return prev;
+      });
+      if (isConnectedRef.current && sendActionRef.current) {
+        sendActionRef.current({
+          action: 'SAVE_CALLER_NAME',
+          callKey: contactKey,
+          number: number || '',
+          name: cleanName,
+        });
+      }
+      return true;
+    },
+    []
+  );
+
   const clearCommsAlert = useCallback(() => setLatestCommsAlert(null), []);
   const dismissCallSummary = useCallback(() => setLastCallSummaryRecord(null), []);
 
@@ -966,6 +1022,8 @@ export function useRealCommsBridge({
     clearCommsAlert,
     callSession,
     lastCallSummaryRecord,
+    callContacts,
+    saveContactLabel,
     activeSpeaker,
     toggleActiveSpeaker,
     recordCallSpeechTurn,
