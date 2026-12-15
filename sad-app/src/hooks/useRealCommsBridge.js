@@ -10,8 +10,16 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Contacts from 'expo-contacts';
 import * as Notifications from 'expo-notifications';
+import {
+  parseGmailNotification,
+  parseMessagingNotification,
+  summarizeCallTranscript,
+} from '../utils/commsParser';
 
-const COMMS_QUEUE_KEY = '@sad_comms_offline_queue_v1';
+export const OFFLINE_EVENT_QUEUE_KEY = '@sad_offline_event_queue';
+const MAX_OFFLINE_QUEUE = 500;
+const NOTI_DEDUP_WINDOW_MS = 5000;
+
 const TARGET_PACKAGES = {
   'com.whatsapp': 'whatsapp',
   'com.whatsapp.w4b': 'whatsapp',
@@ -20,6 +28,8 @@ const TARGET_PACKAGES = {
   gmail: 'gmail',
   'com.google.android.apps.messaging': 'messages',
   messages: 'messages',
+  'com.google.android.as': 'live_caption',
+  live_caption: 'live_caption',
 };
 
 function formatDurationMMSS(msOrSec, isSeconds = false) {
@@ -36,93 +46,162 @@ function normalizePhoneDigits(raw) {
   return digits.length > 10 ? digits.slice(-10) : digits;
 }
 
-async function enqueueCommsPayload(payload) {
-  try {
-    const raw = await AsyncStorage.getItem(COMMS_QUEUE_KEY);
-    const list = raw ? JSON.parse(raw) : [];
-    const next = [...(Array.isArray(list) ? list : []), payload].slice(-150);
-    await AsyncStorage.setItem(COMMS_QUEUE_KEY, JSON.stringify(next));
-  } catch (_e) {}
+function makeEventId(prefix = 'evt') {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function mapNativeNotiToPayload(ev, isRemoved = false) {
+async function readOfflineQueue() {
+  try {
+    const raw = await AsyncStorage.getItem(OFFLINE_EVENT_QUEUE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_e) {
+    return [];
+  }
+}
+
+async function writeOfflineQueue(list) {
+  const capped = (Array.isArray(list) ? list : []).slice(-MAX_OFFLINE_QUEUE);
+  try {
+    await AsyncStorage.setItem(OFFLINE_EVENT_QUEUE_KEY, JSON.stringify(capped));
+  } catch (_e) {}
+  return capped.length;
+}
+
+function buildStructuredOfflineEvent(payload) {
+  const now = payload.timestamp || Date.now();
+  if (payload.action === 'CALL_EVENT') {
+    return {
+      id: payload.id || makeEventId('call'),
+      type: payload.callType || payload.callState || 'CALL_EVENT',
+      callState: payload.callState || 'IDLE',
+      app: 'phone',
+      sender: payload.savedName || 'Unknown',
+      senderEmail: payload.registeredName || '',
+      subject: `${payload.callState || 'IDLE'} (${payload.duration || '00m 00s'})`,
+      body: payload.callSummary?.tldr || `${payload.callType || 'CALL'} • ${payload.duration || '00m 00s'}`,
+      otp: '',
+      duration: payload.duration || '00m 00s',
+      savedName: payload.savedName || 'Unknown',
+      registeredName: payload.registeredName || 'Unknown ID',
+      callChat: Array.isArray(payload.callChat) ? payload.callChat : [],
+      callSummary: payload.callSummary || null,
+      timestamp: now,
+    };
+  }
+
+  return {
+    id: payload.id || makeEventId('noti'),
+    type: payload.action === 'NOTI_DELETED_ON_PHONE' ? 'NOTI_DELETED_ON_PHONE' : 'NOTI_EVENT',
+    app: payload.app || 'messages',
+    sender: payload.sender || 'Unknown',
+    senderEmail: payload.senderEmail || payload.emailOrId || '',
+    subject: payload.subject || payload.title || '',
+    body: payload.body || '',
+    otp: payload.otp || '',
+    callChat: null,
+    callSummary: null,
+    timestamp: now,
+  };
+}
+
+function mapRawNotificationToPayload(ev, isRemoved = false) {
   if (!ev) return null;
   const pkg = String(ev.packageName || ev.app || '').toLowerCase();
   const appKey = TARGET_PACKAGES[pkg];
   if (!appKey) return null;
 
-  const title = String(ev.title || '').trim();
-  const body = String(ev.body || '').trim();
-  const subText = String(ev.emailOrSubText || '').trim();
-  const combined = `${subText} ${title} ${body}`;
-  const emailMatch = combined.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
-  const emailOrId = emailMatch ? emailMatch[0] : subText || title;
-  const sender = String(ev.sender || title || subText || 'Unknown').trim();
-  const compartmentKey = appKey === 'gmail' ? emailOrId || sender : sender || emailOrId;
+  if (appKey === 'live_caption') {
+    const captionText = String(ev.bigText || ev.body || ev.text || ev.textLines || ev.title || '').trim();
+    if (!captionText) return null;
+    return { action: 'LIVE_CAPTION_TEXT', text: captionText, timestamp: Date.now() };
+  }
 
   if (isRemoved) {
+    const fallbackSender = String(ev.sender || ev.title || '').trim() || 'Unknown';
     if (!ev.antiDelete) return null;
     return {
+      id: makeEventId('del'),
       action: 'NOTI_DELETED_ON_PHONE',
       app: appKey,
-      sender: compartmentKey,
+      sender: fallbackSender,
+      timestamp: Date.now(),
     };
   }
 
+  if (appKey === 'gmail') {
+    const parsed = parseGmailNotification(ev);
+    return {
+      id: makeEventId('mail'),
+      action: 'NOTI_EVENT',
+      app: 'gmail',
+      sender: parsed.sender,
+      senderEmail: parsed.senderEmail,
+      emailOrId: parsed.senderEmail || parsed.sender,
+      subject: parsed.subject,
+      title: parsed.subject || parsed.sender,
+      body: parsed.body,
+      otp: parsed.otp || '',
+      timestamp: Number(ev.timestamp) || Date.now(),
+    };
+  }
+
+  const parsedMsg = parseMessagingNotification(ev, appKey);
+  if (!parsedMsg) return null;
+
   return {
+    id: makeEventId('msg'),
     action: 'NOTI_EVENT',
     app: appKey,
-    sender,
-    emailOrId,
-    title: title || sender,
-    body,
+    sender: parsedMsg.sender,
+    senderEmail: '',
+    emailOrId: parsedMsg.sender,
+    subject: parsedMsg.subject,
+    title: parsedMsg.subject || parsedMsg.sender,
+    body: parsedMsg.body,
+    otp: parsedMsg.otp || '',
+    timestamp: Number(ev.timestamp) || Date.now(),
   };
 }
 
 function mapExpoNotificationToPayload(notification) {
   const content = notification?.request?.content;
   if (!content) return null;
-
   const data = content.data && typeof content.data === 'object' ? content.data : {};
   const rawApp = String(data.app || data.packageName || data.source || '').toLowerCase();
-  const appKey = TARGET_PACKAGES[rawApp];
-  if (!appKey) return null;
+  if (!TARGET_PACKAGES[rawApp]) return null;
 
-  const title = String(content.title || data.title || '').trim();
-  const body = String(content.body || data.body || '').trim();
-  const sender = String(data.sender || title || 'Unknown').trim();
-  const emailOrId = String(data.emailOrId || data.email || data.phone || title || '').trim();
-  const compartmentKey = appKey === 'gmail' ? emailOrId || sender : sender || emailOrId;
-
-  const isDeleted =
+  const isRemoved =
     data.isRemoved === true ||
     data.deleted === true ||
-    /this message was deleted|message was deleted|deleted this message/i.test(body);
+    /this message was deleted|message was deleted|deleted this message/i.test(String(content.body || data.body || ''));
 
-  if (isDeleted) {
-    return {
-      action: 'NOTI_DELETED_ON_PHONE',
-      app: appKey,
-      sender: compartmentKey,
-    };
-  }
-
-  return {
-    action: 'NOTI_EVENT',
-    app: appKey,
-    sender,
-    emailOrId,
-    title: title || sender,
-    body,
-  };
+  return mapRawNotificationToPayload(
+    {
+      packageName: rawApp,
+      title: content.title || data.title,
+      body: content.body || data.body,
+      bigText: data.bigText || content.body,
+      textLines: data.textLines,
+      conversationTitle: data.conversationTitle,
+      messages: data.messages,
+      emailOrSubText: data.subText || data.emailOrSubText,
+      sender: data.sender,
+      subject: data.subject,
+      isGroupSummary: Boolean(data.isGroupSummary),
+      antiDelete: isRemoved,
+    },
+    isRemoved
+  );
 }
 
 /**
- * Native + Expo Comms Bridge:
- * - Subscribes to NativeEventEmitter(NativeModules.SadCommsModule) for SAD_NATIVE_NOTI,
- *   SAD_NATIVE_NOTI_REMOVED (anti-delete), and SAD_NATIVE_CALL in standalone .apk builds.
- * - Falls back gracefully in Expo Go with zero errors.
- * - Queues payloads in AsyncStorage when offline and flushes automatically on WebSocket reconnect.
+ * Full-Day Offline Comms Queue + Real Calls/Notifications + Two-Way Call Transcript Hook:
+ * - Persists offline call & notification events into @sad_offline_event_queue (up to 500 events)
+ * - Auto-flushes chronologically via BATCH_SYNC on reconnect and clears acked IDs upon SYNC_ACK
+ * - Gmail parser ignores user's own ammarkhan6211@gmail.com and android.subText
+ * - Google Messages parser filters group summaries, dedups 5s window, and extracts OTPs
+ * - Tracks live RINGING/OFFHOOK/IDLE/MISSED call chat + Android Live Caption + Call Summary
  */
 export function useRealCommsBridge({
   isConnected,
@@ -134,9 +213,21 @@ export function useRealCommsBridge({
   const hasNativeCommsModule = Boolean(nativeModule);
 
   const [latestCommsAlert, setLatestCommsAlert] = useState(null);
-  const [notificationAccessEnabled, setNotificationAccessEnabled] = useState(
-    !hasNativeCommsModule
-  );
+  const [notificationAccessEnabled, setNotificationAccessEnabled] = useState(!hasNativeCommsModule);
+  const [offlineQueueCount, setOfflineQueueCount] = useState(0);
+  const [activeSpeaker, setActiveSpeaker] = useState('CALLER'); // 'ME' | 'CALLER'
+  const [callSession, setCallSession] = useState({
+    active: false,
+    callState: 'IDLE',
+    callType: 'INCOMING',
+    connectedAt: null,
+    phoneNumber: '',
+    savedName: 'Unknown',
+    registeredName: '',
+    duration: '00m 00s',
+    callChat: [],
+  });
+  const [lastCallSummaryRecord, setLastCallSummaryRecord] = useState(null);
 
   const sendActionRef = useRef(sendAction);
   sendActionRef.current = sendAction;
@@ -147,19 +238,23 @@ export function useRealCommsBridge({
   const isAccessEnabledRef = useRef(Boolean(isAccessEnabled));
   isAccessEnabledRef.current = Boolean(isAccessEnabled);
 
+  const activeSpeakerRef = useRef(activeSpeaker);
+  activeSpeakerRef.current = activeSpeaker;
+
+  const callSessionRef = useRef(callSession);
+  callSessionRef.current = callSession;
+
   const lastToggleSeqRef = useRef(0);
   const discardUntilRef = useRef(0);
-
   const contactsMapRef = useRef(new Map());
-  const callSessionRef = useRef({
-    active: false,
-    connectedAt: null,
-    phoneNumber: '',
-    savedName: 'Unknown',
-    turns: [],
-  });
   const flushingRef = useRef(false);
-  const lastNotiFingerprintRef = useRef({ key: '', ts: 0 });
+  const inFlightBatchIdsRef = useRef([]);
+  const lastNotiDedupRef = useRef(new Map());
+  const lastCaptionTextRef = useRef({ text: '', ts: 0 });
+
+  useEffect(() => {
+    readOfflineQueue().then((list) => setOfflineQueueCount(list.length));
+  }, []);
 
   const checkNativeNotificationAccess = useCallback(async () => {
     if (!nativeModule || typeof nativeModule.isNotificationAccessEnabled !== 'function') {
@@ -183,6 +278,28 @@ export function useRealCommsBridge({
     }
   }, [nativeModule]);
 
+  const enqueueOfflineStructuredEvent = useCallback(async (rawPayload) => {
+    const structured = buildStructuredOfflineEvent(rawPayload);
+    const list = await readOfflineQueue();
+    const next = [...list, structured].slice(-MAX_OFFLINE_QUEUE);
+    const len = await writeOfflineQueue(next);
+    setOfflineQueueCount(len);
+    return structured;
+  }, []);
+
+  const handleSyncAck = useCallback(async (ackMsg) => {
+    const ackedIds = Array.isArray(ackMsg?.syncedIds) && ackMsg.syncedIds.length > 0
+      ? new Set(ackMsg.syncedIds)
+      : new Set(inFlightBatchIdsRef.current);
+    inFlightBatchIdsRef.current = [];
+    if (ackedIds.size === 0) return;
+
+    const current = await readOfflineQueue();
+    const remaining = current.filter((item) => !ackedIds.has(item.id));
+    const len = await writeOfflineQueue(remaining);
+    setOfflineQueueCount(len);
+  }, []);
+
   const flushOfflineQueue = useCallback(async () => {
     if (
       !isAccessEnabledRef.current ||
@@ -194,63 +311,76 @@ export function useRealCommsBridge({
     }
     flushingRef.current = true;
     try {
-      const raw = await AsyncStorage.getItem(COMMS_QUEUE_KEY);
-      const list = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(list) || list.length === 0) return;
-
-      const remaining = [];
-      let failed = false;
-      for (let i = 0; i < list.length; i++) {
-        if (failed) {
-          remaining.push(list[i]);
-          continue;
-        }
-        const ok = sendActionRef.current(list[i]);
-        if (!ok) {
-          failed = true;
-          remaining.push(list[i]);
-        }
+      const list = await readOfflineQueue();
+      if (list.length === 0) {
+        setOfflineQueueCount(0);
+        return;
       }
-      await AsyncStorage.setItem(COMMS_QUEUE_KEY, JSON.stringify(remaining));
+      const chronological = [...list].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+      inFlightBatchIdsRef.current = chronological.map((e) => e.id).filter(Boolean);
+      const sent = sendActionRef.current({
+        type: 'BATCH_SYNC',
+        action: 'BATCH_SYNC',
+        events: chronological,
+      });
+      if (!sent) {
+        inFlightBatchIdsRef.current = [];
+      }
     } catch (_e) {
     } finally {
       flushingRef.current = false;
     }
   }, []);
 
-  const dispatchPayload = useCallback(async (payload) => {
-    if (!payload || !isAccessEnabledRef.current) return false;
-
-    if (payload.action === 'NOTI_EVENT') {
-      const fp = `${payload.app}|${payload.sender}|${payload.body}`;
+  const dispatchPayload = useCallback(
+    async (payload) => {
+      if (!payload || !isAccessEnabledRef.current) return false;
       const now = Date.now();
-      if (lastNotiFingerprintRef.current.key === fp && now - lastNotiFingerprintRef.current.ts < 1200) {
-        return true;
+
+      if (payload.action === 'NOTI_EVENT') {
+        const dedupKey = `${payload.app}|${String(payload.sender || '').toLowerCase()}|${String(payload.body || '').trim()}`;
+        const prevTs = lastNotiDedupRef.current.get(dedupKey) || 0;
+        if (now - prevTs < NOTI_DEDUP_WINDOW_MS) {
+          return true;
+        }
+        lastNotiDedupRef.current.set(dedupKey, now);
+        if (lastNotiDedupRef.current.size > 60) {
+          for (const [k, ts] of lastNotiDedupRef.current.entries()) {
+            if (now - ts > NOTI_DEDUP_WINDOW_MS * 2) lastNotiDedupRef.current.delete(k);
+          }
+        }
+
+        const senderBadge = payload.senderEmail
+          ? `${payload.sender} <${payload.senderEmail}>`
+          : payload.sender || 'Alert';
+        setLatestCommsAlert({
+          id: payload.id || `noti_${now}`,
+          kind: 'NOTI',
+          title: `${String(payload.app || 'MSG').toUpperCase()} • ${senderBadge}`,
+          body: payload.subject && payload.app === 'gmail'
+            ? `${payload.subject}: ${payload.body || ''}`
+            : payload.body || payload.title || 'New incoming message',
+        });
+      } else if (payload.action === 'CALL_EVENT' && (payload.callState === 'ENDED' || payload.callState === 'IDLE' || payload.callState === 'MISSED')) {
+        setLatestCommsAlert({
+          id: payload.id || `call_${now}`,
+          kind: 'CALL',
+          title: `CALL • ${payload.savedName || 'Unknown'}`,
+          body: payload.callSummary?.tldr || `${payload.registeredName || ''} (${payload.duration || '00m 00s'})`.trim(),
+        });
       }
-      lastNotiFingerprintRef.current = { key: fp, ts: now };
 
-      setLatestCommsAlert({
-        id: `noti_${now}`,
-        kind: 'NOTI',
-        title: `${String(payload.app || 'MSG').toUpperCase()} • ${payload.sender || 'Alert'}`,
-        body: payload.body || payload.title || 'New incoming message',
-      });
-    } else if (payload.action === 'CALL_EVENT') {
-      setLatestCommsAlert({
-        id: `call_${Date.now()}`,
-        kind: 'CALL',
-        title: `CALL • ${payload.savedName || 'Unknown'}`,
-        body: `${payload.registeredName || ''} (${payload.duration || '00m 00s'})`.trim(),
-      });
-    }
+      if (isConnectedRef.current && sendActionRef.current) {
+        const ok = sendActionRef.current(payload);
+        if (ok) return true;
+      }
 
-    if (isConnectedRef.current && sendActionRef.current) {
-      const ok = sendActionRef.current(payload);
-      if (ok) return true;
-    }
-    await enqueueCommsPayload(payload);
-    return false;
-  }, []);
+      // Queue full structured event into @sad_offline_event_queue while disconnected
+      await enqueueOfflineStructuredEvent(payload);
+      return false;
+    },
+    [enqueueOfflineStructuredEvent]
+  );
 
   useEffect(() => {
     if (isConnected && isAccessEnabled) {
@@ -258,12 +388,24 @@ export function useRealCommsBridge({
     }
   }, [isConnected, isAccessEnabled, flushOfflineQueue]);
 
-  // Load saved Android contacts via Expo SDK 58 Contact.getAllDetails API
+  // Live 1s duration ticker during OFFHOOK active call
+  useEffect(() => {
+    if (!callSession.active || !callSession.connectedAt) return;
+    const timer = setInterval(() => {
+      setCallSession((prev) => {
+        if (!prev.active || !prev.connectedAt) return prev;
+        const dur = formatDurationMMSS(Date.now() - prev.connectedAt, false);
+        if (dur === prev.duration) return prev;
+        return { ...prev, duration: dur };
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [callSession.active, callSession.connectedAt]);
+
   const refreshContactsIndex = useCallback(async () => {
     try {
       const perm = await Contacts.requestPermissionsAsync();
       if (!perm?.granted) return;
-
       if (Contacts.Contact && typeof Contacts.Contact.getAllDetails === 'function') {
         const fields = [
           Contacts.ContactField.FULL_NAME,
@@ -275,14 +417,11 @@ export function useRealCommsBridge({
         const map = new Map();
         for (const c of details || []) {
           const displayName =
-            c.fullName ||
-            [c.givenName, c.familyName].filter(Boolean).join(' ').trim();
+            c.fullName || [c.givenName, c.familyName].filter(Boolean).join(' ').trim();
           if (!displayName || !Array.isArray(c.phones)) continue;
           for (const p of c.phones) {
             const norm = normalizePhoneDigits(p.number);
-            if (norm.length >= 7) {
-              map.set(norm, displayName);
-            }
+            if (norm.length >= 7) map.set(norm, displayName);
           }
         }
         contactsMapRef.current = map;
@@ -298,30 +437,103 @@ export function useRealCommsBridge({
     return phoneNumber ? String(phoneNumber) : 'Unknown';
   }, []);
 
-  const recordCallSpeechTurn = useCallback((speaker, text) => {
-    if (!isAccessEnabledRef.current) return;
-    const clean = String(text || '').trim();
-    if (!clean || !callSessionRef.current.active) return;
-    const turns = callSessionRef.current.turns;
-    const label = speaker === 'Ammar' ? 'Ammar' : callSessionRef.current.savedName || 'Caller';
-    const last = turns[turns.length - 1];
-    if (last && last.speaker === label && last.text === clean) return;
-    turns.push({ speaker: label, text: clean });
+  const toggleActiveSpeaker = useCallback(() => {
+    setActiveSpeaker((prev) => (prev === 'ME' ? 'CALLER' : 'ME'));
   }, []);
 
-  // Enforce hard privacy cut-off & auto-check notification access when toggled ON
-  useEffect(() => {
-    if (!isAccessEnabled) {
-      setLatestCommsAlert(null);
-      callSessionRef.current = {
+  const recordCallSpeechTurn = useCallback((speakerOverride, text, source = 'MIC') => {
+    if (!isAccessEnabledRef.current) return;
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    const cur = callSessionRef.current;
+    if (!cur.active) return;
+
+    const resolvedSender =
+      speakerOverride === 'ME' || speakerOverride === 'Ammar' || speakerOverride === 'YOU'
+        ? 'ME'
+        : speakerOverride === 'CALLER'
+        ? 'CALLER'
+        : activeSpeakerRef.current;
+
+    const label = resolvedSender === 'ME' ? 'YOU' : cur.savedName || 'Caller';
+    setCallSession((prev) => {
+      if (!prev.active) return prev;
+      const last = prev.callChat[prev.callChat.length - 1];
+      if (last && last.sender === resolvedSender && last.text === clean) return prev;
+      const nextTurn = {
+        id: makeEventId('turn'),
+        sender: resolvedSender,
+        speaker: resolvedSender === 'ME' ? 'Ammar' : label,
+        text: clean,
+        source,
+        timestamp: Date.now(),
+      };
+      return { ...prev, callChat: [...prev.callChat, nextTurn] };
+    });
+  }, []);
+
+  const finalizeActiveCall = useCallback(
+    (overrideDurationSec = null, callTypeOverride = null) => {
+      const cur = callSessionRef.current;
+      if (!cur.active) return;
+      const elapsedMs = cur.connectedAt ? Date.now() - cur.connectedAt : 0;
+      const durationStr =
+        typeof overrideDurationSec === 'number'
+          ? formatDurationMMSS(overrideDurationSec, true)
+          : formatDurationMMSS(elapsedMs, false);
+      const finalType = callTypeOverride || cur.callType || 'INCOMING';
+      const finalState = finalType === 'MISSED' ? 'MISSED' : 'IDLE';
+      const chatList = Array.isArray(cur.callChat) ? cur.callChat : [];
+      const summary = summarizeCallTranscript(chatList, cur.savedName || 'Caller', durationStr);
+
+      const finalRecord = {
+        id: makeEventId('call'),
+        action: 'CALL_EVENT',
+        callState: finalState,
+        callType: finalType,
+        savedName: cur.savedName || 'Unknown',
+        registeredName: cur.registeredName || cur.phoneNumber || 'Unknown ID',
+        duration: durationStr,
+        turns: chatList,
+        callChat: chatList,
+        callSummary: summary,
+        timestamp: Date.now(),
+      };
+
+      setLastCallSummaryRecord(finalRecord);
+      setCallSession({
         active: false,
+        callState: 'IDLE',
+        callType: 'INCOMING',
         connectedAt: null,
         phoneNumber: '',
         savedName: 'Unknown',
-        turns: [],
-      };
-      lastNotiFingerprintRef.current = { key: '', ts: 0 };
-      AsyncStorage.removeItem(COMMS_QUEUE_KEY).catch(() => {});
+        registeredName: '',
+        duration: '00m 00s',
+        callChat: [],
+      });
+
+      dispatchPayload(finalRecord);
+    },
+    [dispatchPayload]
+  );
+
+  // Privacy cut-off resets active memory session & listeners while keeping @sad_offline_event_queue until PC ack
+  useEffect(() => {
+    if (!isAccessEnabled) {
+      setLatestCommsAlert(null);
+      setCallSession({
+        active: false,
+        callState: 'IDLE',
+        callType: 'INCOMING',
+        connectedAt: null,
+        phoneNumber: '',
+        savedName: 'Unknown',
+        registeredName: '',
+        duration: '00m 00s',
+        callChat: [],
+      });
+      lastNotiDedupRef.current.clear();
       return;
     }
 
@@ -341,11 +553,8 @@ export function useRealCommsBridge({
     openNotificationAccessSettings,
   ]);
 
-  // Subscribe to native SadCommsModule events + Expo listeners + AppState refresh ONLY when isAccessEnabled === true
   useEffect(() => {
-    if (!isAccessEnabled) {
-      return;
-    }
+    if (!isAccessEnabled) return;
 
     let mounted = true;
     discardUntilRef.current = Date.now() + 250;
@@ -362,11 +571,62 @@ export function useRealCommsBridge({
           ]);
         } catch (_e) {}
       }
-
       try {
         await Notifications.requestPermissionsAsync();
       } catch (_e) {}
     })();
+
+    const handleCallNativeOrSynthetic = (ev) => {
+      if (!mounted || !ev || !isAccessEnabledRef.current) return;
+      const status = String(ev.status || '').toUpperCase();
+      const regName = String(ev.registeredName || '').trim();
+      const resolvedSaved =
+        ev.savedName && ev.savedName !== regName ? String(ev.savedName) : resolveSavedName(regName);
+
+      if (status === 'RINGING' || status === 'OFFHOOK') {
+        setLatestCommsAlert({
+          id: `call_live_${Date.now()}`,
+          kind: 'CALL',
+          title: `${status} • ${resolvedSaved}`,
+          body: regName || 'Line active',
+        });
+
+        setCallSession((prev) => {
+          const isAlready = prev.active;
+          return {
+            active: true,
+            callState: status,
+            callType: ev.callType || prev.callType || 'INCOMING',
+            connectedAt: status === 'OFFHOOK' ? prev.connectedAt || Date.now() : prev.connectedAt,
+            phoneNumber: regName || prev.phoneNumber,
+            savedName: resolvedSaved || prev.savedName,
+            registeredName: regName || prev.registeredName,
+            duration: prev.duration || '00m 00s',
+            callChat: isAlready ? prev.callChat : [],
+          };
+        });
+
+        // Also queue lifecycle state if offline so full-day call timeline is captured
+        if (!isConnectedRef.current) {
+          enqueueOfflineStructuredEvent({
+            id: makeEventId('callstate'),
+            action: 'CALL_EVENT',
+            callState: status,
+            callType: status,
+            savedName: resolvedSaved,
+            registeredName: regName,
+            duration: '00m 00s',
+            callChat: [],
+            timestamp: Date.now(),
+          });
+        }
+      } else if (status === 'ENDED' || status === 'IDLE' || status === 'MISSED') {
+        finalizeActiveCall(
+          typeof ev.durationSec === 'number' ? ev.durationSec : null,
+          ev.callType || (status === 'MISSED' ? 'MISSED' : null)
+        );
+      }
+    };
 
     const nativeSubs = [];
     if (nativeModule) {
@@ -374,74 +634,36 @@ export function useRealCommsBridge({
 
       nativeSubs.push(
         emitter.addListener('SAD_NATIVE_NOTI', (ev) => {
-          if (!mounted || !isAccessEnabledRef.current) return;
-          if (Date.now() < discardUntilRef.current) return;
-          const payload = mapNativeNotiToPayload(ev, false);
-          if (payload) dispatchPayload(payload);
+          if (!mounted || !isAccessEnabledRef.current || Date.now() < discardUntilRef.current) return;
+          const payload = mapRawNotificationToPayload(ev, false);
+          if (!payload) return;
+          if (payload.action === 'LIVE_CAPTION_TEXT') {
+            const now = Date.now();
+            if (
+              lastCaptionTextRef.current.text !== payload.text ||
+              now - lastCaptionTextRef.current.ts > 2500
+            ) {
+              lastCaptionTextRef.current = { text: payload.text, ts: now };
+              recordCallSpeechTurn(null, payload.text, 'LIVE_CAPTION');
+            }
+            return;
+          }
+          dispatchPayload(payload);
         })
       );
 
       nativeSubs.push(
         emitter.addListener('SAD_NATIVE_NOTI_REMOVED', (ev) => {
-          if (!mounted || !isAccessEnabledRef.current) return;
-          if (Date.now() < discardUntilRef.current) return;
-          const payload = mapNativeNotiToPayload(ev, true);
+          if (!mounted || !isAccessEnabledRef.current || Date.now() < discardUntilRef.current) return;
+          const payload = mapRawNotificationToPayload(ev, true);
           if (payload) dispatchPayload(payload);
         })
       );
 
       nativeSubs.push(
         emitter.addListener('SAD_NATIVE_CALL', (ev) => {
-          if (!mounted || !ev || !isAccessEnabledRef.current) return;
           if (Date.now() < discardUntilRef.current) return;
-          const status = String(ev.status || '');
-          const regName = String(ev.registeredName || '').trim();
-          const resolvedSaved =
-            ev.savedName && ev.savedName !== regName
-              ? String(ev.savedName)
-              : resolveSavedName(regName);
-
-          if (status === 'RINGING' || status === 'OFFHOOK') {
-            setLatestCommsAlert({
-              id: `call_live_${Date.now()}`,
-              kind: 'CALL',
-              title: `${status === 'RINGING' ? 'INCOMING' : 'ACTIVE'} CALL • ${resolvedSaved}`,
-              body: regName || 'Line active',
-            });
-            if (!callSessionRef.current.active) {
-              callSessionRef.current = {
-                active: true,
-                connectedAt: status === 'OFFHOOK' ? Date.now() : null,
-                phoneNumber: regName,
-                savedName: resolvedSaved,
-                turns: [],
-              };
-            } else {
-              if (status === 'OFFHOOK' && !callSessionRef.current.connectedAt) {
-                callSessionRef.current.connectedAt = Date.now();
-              }
-              if (resolvedSaved && resolvedSaved !== 'Unknown') {
-                callSessionRef.current.savedName = resolvedSaved;
-              }
-            }
-          } else if (status === 'ENDED') {
-            const turns = callSessionRef.current.active ? callSessionRef.current.turns : [];
-            const durationStr = formatDurationMMSS(Number(ev.durationSec || 0), true);
-            callSessionRef.current = {
-              active: false,
-              connectedAt: null,
-              phoneNumber: '',
-              savedName: 'Unknown',
-              turns: [],
-            };
-            dispatchPayload({
-              action: 'CALL_EVENT',
-              savedName: resolvedSaved || 'Unknown',
-              registeredName: regName || 'Unknown ID',
-              duration: durationStr,
-              turns,
-            });
-          }
+          handleCallNativeOrSynthetic(ev);
         })
       );
 
@@ -455,13 +677,18 @@ export function useRealCommsBridge({
     const notiReceivedSub = Notifications.addNotificationReceivedListener((notification) => {
       if (!mounted) return;
       const payload = mapExpoNotificationToPayload(notification);
-      if (payload) dispatchPayload(payload);
+      if (!payload) return;
+      if (payload.action === 'LIVE_CAPTION_TEXT') {
+        recordCallSpeechTurn(null, payload.text, 'LIVE_CAPTION');
+        return;
+      }
+      dispatchPayload(payload);
     });
 
     const notiResponseSub = Notifications.addNotificationResponseReceivedListener((response) => {
       if (!mounted) return;
       const payload = mapExpoNotificationToPayload(response?.notification);
-      if (payload) dispatchPayload(payload);
+      if (payload && payload.action !== 'LIVE_CAPTION_TEXT') dispatchPayload(payload);
     });
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
@@ -479,8 +706,14 @@ export function useRealCommsBridge({
       }
     });
 
-    const internalSub = DeviceEventEmitter.addListener('SAD_COMMS_EVENT', (payload) => {
-      if (mounted && payload) dispatchPayload(payload);
+    const internalSub = DeviceEventEmitter.addListener('SAD_COMMS_EVENT', (ev) => {
+      if (!mounted || !ev) return;
+      if (ev.type === 'NATIVE_CALL_SIM') {
+        handleCallNativeOrSynthetic(ev);
+      } else {
+        const mapped = ev.packageName ? mapRawNotificationToPayload(ev, false) : ev;
+        if (mapped) dispatchPayload(mapped);
+      }
     });
 
     return () => {
@@ -496,14 +729,16 @@ export function useRealCommsBridge({
     nativeModule,
     checkNativeNotificationAccess,
     dispatchPayload,
+    enqueueOfflineStructuredEvent,
+    finalizeActiveCall,
     flushOfflineQueue,
+    recordCallSpeechTurn,
     refreshContactsIndex,
     resolveSavedName,
   ]);
 
-  const clearCommsAlert = useCallback(() => {
-    setLatestCommsAlert(null);
-  }, []);
+  const clearCommsAlert = useCallback(() => setLatestCommsAlert(null), []);
+  const dismissCallSummary = useCallback(() => setLastCallSummaryRecord(null), []);
 
   return {
     hasNativeCommsModule,
@@ -511,7 +746,15 @@ export function useRealCommsBridge({
     openNotificationAccessSettings,
     latestCommsAlert,
     clearCommsAlert,
+    callSession,
+    lastCallSummaryRecord,
+    activeSpeaker,
+    toggleActiveSpeaker,
     recordCallSpeechTurn,
+    finalizeActiveCall,
+    dismissCallSummary,
+    offlineQueueCount,
     flushOfflineQueue,
+    handleSyncAck,
   };
 }
