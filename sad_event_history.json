@@ -58,5 +58,17 @@
     "otp": "",
     "offlineSynced": true,
     "timestamp": 1797359287572
+  },
+  {
+    "id": "msg_1797359313657_343q0",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "General (4 messages): ~ Omkar",
+    "senderEmail": "",
+    "subject": "",
+    "body": "pehle kya smjhe the 👽",
+    "otp": "",
+    "offlineSynced": false,
+    "timestamp": 1797359313650
   }
 ]

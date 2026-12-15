@@ -1268,6 +1268,21 @@
           "deletedOnPhone": false
         }
       ]
+    },
+    "General (4 messages): ~ Omkar": {
+      "compartmentTitle": "General (4 messages): ~ Omkar",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797359313657_343q0",
+          "time": "11:58 PM",
+          "subject": "",
+          "summary": "pehle kya smjhe the 👽",
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
     }
   },
   "gmail": {
