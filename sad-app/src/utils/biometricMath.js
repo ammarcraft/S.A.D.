@@ -461,9 +461,9 @@ export function matchHandWithFaceBlock(liveSig, profile, threshold = 0.72) {
 
 /**
  * 4-Step Directional Face Matcher (FACE_RIGHT / FACE_LEFT).
- * Rejects empty walls (isFlatOrCovered) strictly below 0.35.
+ * Calibrated >= 0.58 (58%) match; rejects empty walls strictly below 0.35.
  */
-export function matchDirectionalFace(liveSig, targetFaceSig, threshold = 0.66) {
+export function matchDirectionalFace(liveSig, targetFaceSig, threshold = 0.58) {
   if (!liveSig || liveSig.isFlatOrCovered) {
     return { matched: false, confidence: 0.24, isWallOrEmpty: true };
   }
@@ -480,9 +480,9 @@ export function matchDirectionalFace(liveSig, targetFaceSig, threshold = 0.66) {
 
 /**
  * 4-Step Directional Hand Matcher (HAND_RIGHT / HAND_LEFT).
- * Rejects empty walls and face-only frames using hand-zone delta against bare-face baseline + motion delta.
+ * Calibrated >= 0.58 (58%) match; rejects empty walls & face-only frames.
  */
-export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold = 0.66, prevSig = null) {
+export function matchDirectionalHand(liveSig, targetHandSig, profile, threshold = 0.58, prevSig = null) {
   if (!liveSig || liveSig.isFlatOrCovered) {
     return {
       matched: false,

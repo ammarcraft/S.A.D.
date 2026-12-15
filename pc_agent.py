@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import re
+import socket
 import subprocess
 import tempfile
 import threading
@@ -222,12 +223,67 @@ WS_SERVER_ACTIVE = False
 MAIN_EVENT_LOOP = None
 NTFY_TOPIC_URL = "https://ntfy.sh/sad_ammar_bridge_8765"
 ACTIVE_TUNNEL_URL = ""
+ACTIVE_HTTPS_TUNNEL = ""
 TUNNEL_PROCESS = None
 SHUTTING_DOWN = False
 TUNNEL_LOCK = threading.Lock()
 PHONE_OUTBOX = []
 OUTBOX_SEQ = 0
 OUTBOX_TYPES = {"USERS_LIST", "SENSITIVITY_UPDATE", "VOICE_COMMAND_RESULT", "GAZE_ALERT", "TUNNEL_UPDATE"}
+
+def get_local_lan_ip() -> str:
+    sock = None
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(0.8)
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
+    try:
+        ip = socket.gethostbyname(socket.gethostname())
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    return "127.0.0.1"
+
+def build_discovery_payload() -> dict:
+    with TUNNEL_LOCK:
+        https_tun = ACTIVE_HTTPS_TUNNEL
+    return {
+        "lan_ip": get_local_lan_ip(),
+        "ws_port": 8765,
+        "http_port": 8080,
+        "tunnel_url": https_tun,
+        "ts": int(time.time()),
+    }
+
+def post_discovery_to_ntfy(payload_dict: dict) -> tuple[bool, str]:
+    try:
+        body_line = json.dumps(payload_dict, separators=(",", ":")).encode("utf-8")
+        req = urllib.request.Request(
+            NTFY_TOPIC_URL,
+            data=body_line,
+            method="POST",
+            headers={
+                "Title": "SAD Dual Bridge Discovery",
+                "Tags": "satellite,link",
+                "Content-Type": "application/json; charset=utf-8",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return (200 <= resp.status < 300), ""
+    except Exception as pub_err:
+        return False, str(pub_err)
 
 def enqueue_phone_event(payload: dict):
     global OUTBOX_SEQ
@@ -260,42 +316,44 @@ def normalize_tunnel_to_wss(raw_url: str) -> str:
         return "wss://" + clean
     return "ws://" + clean
 
+def normalize_tunnel_to_https(raw_url: str) -> str:
+    clean = re.sub(r"\s+", "", str(raw_url or "")).rstrip("/")
+    if not clean:
+        return ""
+    if clean.lower().startswith("wss://"):
+        return "https://" + clean[6:]
+    if clean.lower().startswith("ws://"):
+        return "http://" + clean[5:]
+    if clean.lower().startswith("https://") or clean.lower().startswith("http://"):
+        return clean
+    return "https://" + clean
+
 def publish_tunnel_url(raw_url: str, source: str = "manual") -> dict:
-    global ACTIVE_TUNNEL_URL
+    global ACTIVE_TUNNEL_URL, ACTIVE_HTTPS_TUNNEL
     wss_url = normalize_tunnel_to_wss(raw_url)
+    https_url = normalize_tunnel_to_https(raw_url)
     if not wss_url:
         return {"ok": False, "error": "Empty tunnel URL", "wssUrl": ""}
 
     with TUNNEL_LOCK:
         ACTIVE_TUNNEL_URL = wss_url
+        ACTIVE_HTTPS_TUNNEL = https_url
 
-    ntfy_ok = False
-    ntfy_error = ""
-    try:
-        req = urllib.request.Request(
-            NTFY_TOPIC_URL,
-            data=wss_url.encode("utf-8"),
-            method="POST",
-            headers={
-                "Title": "SAD WSS/HTTPS Bridge URL",
-                "Tags": "satellite,link",
-                "Content-Type": "text/plain; charset=utf-8",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            ntfy_ok = 200 <= resp.status < 300
-    except Exception as pub_err:
-        ntfy_error = str(pub_err)
+    discovery = build_discovery_payload()
+    if os.environ.get("SAD_DISABLE_NTFY_PUBLISH") == "1":
+        ntfy_ok, ntfy_error = False, "disabled"
+    else:
+        ntfy_ok, ntfy_error = post_discovery_to_ntfy(discovery)
 
-    print(f"[TUNNEL:{source}] Active={wss_url} (WSS: {wss_url}/ws | HTTPS: https://{wss_url.split('://', 1)[-1]}) | ntfy={ntfy_ok}")
+    print(f"[TUNNEL:{source}] LAN={discovery['lan_ip']}:8765 | Tunnel={https_url} | WSS={wss_url}/ws | ntfy={ntfy_ok}")
     if MAIN_EVENT_LOOP is not None and MAIN_EVENT_LOOP.is_running():
         try:
             asyncio.run_coroutine_threadsafe(
-                broadcast({"type": "TUNNEL_UPDATE", "wssUrl": wss_url, "ntfyPublished": ntfy_ok}),
+                broadcast({"type": "TUNNEL_UPDATE", "wssUrl": wss_url, "tunnel_url": https_url, "lan_ip": discovery["lan_ip"], "ntfyPublished": ntfy_ok}),
                 MAIN_EVENT_LOOP,
             )
             asyncio.run_coroutine_threadsafe(
-                emit_log("TUNNEL_PUB", f"{wss_url}/ws (ntfy={'OK' if ntfy_ok else 'LOCAL'})", "PASS"),
+                emit_log("TUNNEL_PUB", f"{https_url} + LAN {discovery['lan_ip']} (ntfy={'OK' if ntfy_ok else 'LOCAL'})", "PASS"),
                 MAIN_EVENT_LOOP,
             )
         except Exception:
@@ -304,6 +362,8 @@ def publish_tunnel_url(raw_url: str, source: str = "manual") -> dict:
     return {
         "ok": True,
         "wssUrl": wss_url,
+        "tunnel_url": https_url,
+        "lan_ip": discovery["lan_ip"],
         "ntfyPublished": ntfy_ok,
         "ntfyTopic": NTFY_TOPIC_URL,
         "ntfyError": ntfy_error,
@@ -311,8 +371,7 @@ def publish_tunnel_url(raw_url: str, source: str = "manual") -> dict:
 
 def _localhost_run_worker():
     global TUNNEL_PROCESS
-    ansi_re = re.compile(r"\x1b\[[0-9;]*[mK]", re.I)
-    url_re = re.compile(r"https?://[a-zA-Z0-9._-]+\.(?:lhr\.life|trycloudflare\.com)(?::\d+)?", re.I)
+    url_re = re.compile(r"https?://[a-z0-9-]+\.lhr\.life", re.I)
     cmd = [
         "ssh",
         "-o", "StrictHostKeyChecking=no",
@@ -337,7 +396,7 @@ def _localhost_run_worker():
                 for line in proc.stdout:
                     if SHUTTING_DOWN:
                         break
-                    clean_line = ansi_re.sub("", line)
+                    clean_line = re.sub(r"\x1b\[[0-9;]*[mK]", "", line)
                     m = url_re.search(clean_line)
                     if m:
                         found = m.group(0)
@@ -351,6 +410,14 @@ def _localhost_run_worker():
         if SHUTTING_DOWN or os.environ.get("SAD_DISABLE_AUTO_TUNNEL") == "1":
             break
         time.sleep(3)
+
+async def periodic_ntfy_beacon_loop():
+    # Publish LAN + active tunnel discovery payload on startup and every 20 seconds
+    while not SHUTTING_DOWN:
+        if os.environ.get("SAD_DISABLE_NTFY_PUBLISH") != "1":
+            payload = build_discovery_payload()
+            await asyncio.to_thread(post_discovery_to_ntfy, payload)
+        await asyncio.sleep(20)
 
 def start_auto_tunnel_if_idle():
     if os.environ.get("SAD_DISABLE_AUTO_TUNNEL") == "1":
@@ -1305,7 +1372,23 @@ def release_stale_ports(ports=(8765, 8080)):
         time.sleep(0.25)
 
 async def start_aiohttp_site():
-    app = aiohttp_web.Application()
+    cors_headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    }
+
+    @aiohttp_web.middleware
+    async def cors_middleware(request, handler):
+        if request.method == "OPTIONS":
+            return aiohttp_web.Response(status=204, headers=cors_headers)
+        resp = await handler(request)
+        if not isinstance(resp, aiohttp_web.WebSocketResponse):
+            for k, v in cors_headers.items():
+                resp.headers.setdefault(k, v)
+        return resp
+
+    app = aiohttp_web.Application(middlewares=[cors_middleware])
 
     async def handle_discover(_request):
         return aiohttp_web.json_response(
@@ -1415,8 +1498,13 @@ async def start_aiohttp_site():
         if isinstance(data, dict) and data:
             await process_command(data, collect_reply)
         return aiohttp_web.json_response(
-            {"ok": True, "replies": replies, "seq": OUTBOX_SEQ},
-            headers={"Access-Control-Allow-Origin": "*"},
+            {
+                "ok": True,
+                "ts": int(time.time() * 1000),
+                "replies": replies,
+                "seq": OUTBOX_SEQ,
+            },
+            headers=cors_headers,
         )
 
     async def handle_http_state(request):
@@ -1429,13 +1517,16 @@ async def start_aiohttp_site():
             {
                 "ok": True,
                 "status": "ONLINE",
+                "ts": int(time.time() * 1000),
                 "seq": OUTBOX_SEQ,
+                "lan_ip": get_local_lan_ip(),
                 "cursorSensitivity": cursor_sensitivity,
                 "tunnelUrl": ACTIVE_TUNNEL_URL,
+                "tunnel_url": ACTIVE_HTTPS_TUNNEL,
                 "clients": len(CONNECTED_CLIENTS),
                 "events": pending,
             },
-            headers={"Access-Control-Allow-Origin": "*"},
+            headers=cors_headers,
         )
 
     app.router.add_get("/ws", handle_aiohttp_ws)
@@ -1936,7 +2027,8 @@ async def handle_client(websocket):
             is_dragging = False
 
 async def main():
-    global WS_SERVER_ACTIVE, MAIN_EVENT_LOOP
+    global WS_SERVER_ACTIVE, MAIN_EVENT_LOOP, SHUTTING_DOWN
+    SHUTTING_DOWN = False
     MAIN_EVENT_LOOP = asyncio.get_running_loop()
     release_stale_ports((8765, 8080))
     runner = None
@@ -1946,9 +2038,10 @@ async def main():
         threading.Thread(target=start_http_server, daemon=True).start()
 
     start_auto_tunnel_if_idle()
+    beacon_task = asyncio.create_task(periodic_ntfy_beacon_loop())
     glide_task = asyncio.create_task(continuous_edge_glide_loop())
     print("====================================================")
-    print(" S.A.D. PC Command & Admin : http://localhost:8080")
+    print(f" S.A.D. PC Command & Admin : http://localhost:8080 (LAN {get_local_lan_ip()})")
     print(" Discover endpoint         : /sad-discover")
     print(" Tunnel auto-publish API   : POST /api/set-tunnel")
     print(" Self-Test endpoint        : /api/self-test")
@@ -1968,6 +2061,7 @@ async def main():
     finally:
         SHUTTING_DOWN = True
         WS_SERVER_ACTIVE = False
+        beacon_task.cancel()
         glide_task.cancel()
         if TUNNEL_PROCESS is not None:
             try:

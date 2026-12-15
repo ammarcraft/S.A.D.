@@ -7,9 +7,9 @@ const HIGH_FREQ_ACTIONS = new Set(['CURSOR', 'AIR_MOUSE_MOVE', 'SCROLL']);
 const LAST_WS_URL_KEY = '@sad_last_ws_url';
 const NTFY_POLL_URL = 'https://ntfy.sh/sad_ammar_bridge_8765/json?poll=1';
 const FALLBACK_TUNNEL_URL = 'wss://5cba4e99ef1d82.app.lhr.life';
-const WS_HANDSHAKE_TIMEOUT_MS = 2500;
+const WS_HANDSHAKE_TIMEOUT_MS = 1800;
 const HEARTBEAT_INTERVAL_MS = 15000;
-const HTTPS_POLL_INTERVAL_MS = 1200;
+const HTTPS_POLL_INTERVAL_MS = 1000;
 
 function isPrivateLanHost(host) {
   if (!host) return false;
@@ -86,32 +86,61 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 2400) {
   }
 }
 
-async function fetchLatestNtfyTunnelUrl(timeoutMs = 2200) {
-  try {
-    const res = await fetchWithTimeout(NTFY_POLL_URL, {}, timeoutMs);
-    if (!res || !res.ok) return '';
-    const text = await res.text();
-    if (!text) return '';
+export function parseNtfyDiscoveryText(text) {
+  const empty = { lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: '', displayUrl: '' };
+  if (!text || typeof text !== 'string') return empty;
+  const lines = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
 
-    const lines = text.trim().split('\n').reverse();
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      try {
-        const evt = JSON.parse(line);
-        if (evt && evt.event && evt.event !== 'message') continue;
-        const msg = String(evt?.message || '').trim();
-        const urlMatch = msg.match(/(?:wss?|https?):\/\/[^\s"'<>]+/i);
-        if (urlMatch && urlMatch[0]) {
-          const clean = sanitizeWsUrl(urlMatch[0]);
-          if (isValidWsUrl(clean)) return clean;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const evt = JSON.parse(lines[i]);
+      if (evt && evt.event && evt.event !== 'message') continue;
+      const msgRaw = String(evt?.message ?? '').trim();
+      if (!msgRaw) continue;
+
+      if (msgRaw.startsWith('{')) {
+        try {
+          const info = JSON.parse(msgRaw);
+          const lanIp = String(info?.lan_ip || '').trim();
+          const wsPort = Number(info?.ws_port) || 8765;
+          const httpPort = Number(info?.http_port) || 8080;
+          const rawTunnel = String(info?.tunnel_url || '').trim();
+          const cleanTunnel = rawTunnel ? sanitizeWsUrl(rawTunnel) : '';
+          const tunnelUrl = cleanTunnel && isValidWsUrl(cleanTunnel) ? cleanTunnel : '';
+          const displayUrl = tunnelUrl || (lanIp ? `ws://${lanIp}:${wsPort}` : '');
+          if (lanIp || tunnelUrl) {
+            return { lanIp, wsPort, httpPort, tunnelUrl, displayUrl };
+          }
+        } catch (_innerErr) {}
+      }
+
+      const urlMatch = msgRaw.match(/(?:wss?|https?):\/\/[^\s"'<>]+/i);
+      if (urlMatch && urlMatch[0]) {
+        const clean = sanitizeWsUrl(urlMatch[0]);
+        if (isValidWsUrl(clean)) {
+          return { lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: clean, displayUrl: clean };
         }
-      } catch (_parseErr) {}
-    }
-  } catch (_err) {}
-  return '';
+      }
+    } catch (_parseErr) {}
+  }
+  return empty;
 }
 
-function buildPriorityWsUrls(currentCleanUrl, ntfyTunnelUrl = '') {
+async function fetchLatestNtfyDiscovery(timeoutMs = 2000) {
+  try {
+    const res = await fetchWithTimeout(NTFY_POLL_URL, {}, timeoutMs);
+    if (!res || !res.ok) return { lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: '', displayUrl: '' };
+    const text = await res.text();
+    return parseNtfyDiscoveryText(text);
+  } catch (_err) {
+    return { lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: '', displayUrl: '' };
+  }
+}
+
+function buildPriorityWsUrls(currentCleanUrl, discovery = {}) {
   const ordered = [];
   const seen = new Set();
   const pushUrl = (u) => {
@@ -121,7 +150,14 @@ function buildPriorityWsUrls(currentCleanUrl, ntfyTunnelUrl = '') {
     ordered.push(clean);
   };
 
-  if (ntfyTunnelUrl) pushUrl(ntfyTunnelUrl);
+  // Path 1: USB Localhost, Path 2: Direct LAN/Hotspot, Path 3: Rotating Cloud Tunnel + Fallback
+  pushUrl('ws://127.0.0.1:8765');
+  if (discovery?.lanIp) {
+    pushUrl(`ws://${discovery.lanIp}:${discovery.wsPort || 8765}`);
+  }
+  if (discovery?.tunnelUrl) {
+    pushUrl(discovery.tunnelUrl);
+  }
   if (currentCleanUrl) {
     const host = currentCleanUrl.replace(/^wss?:\/\//i, '').split('/')[0];
     if (!isPrivateLanHost(host)) {
@@ -129,27 +165,34 @@ function buildPriorityWsUrls(currentCleanUrl, ntfyTunnelUrl = '') {
     }
   }
   pushUrl(FALLBACK_TUNNEL_URL);
-  pushUrl('ws://127.0.0.1:8765');
 
   return ordered;
 }
 
-function buildHttpsFallbackBases(ntfyTunnelUrl, currentCleanUrl) {
+function buildHttpsFallbackBases(discovery = {}, currentCleanUrl = '') {
   const ordered = [];
   const seen = new Set();
   const pushBase = (u) => {
     const base = deriveHttpsBaseUrl(u);
     if (!base || seen.has(base)) return;
-    const host = base.replace(/^https?:\/\//i, '').split('/')[0];
-    if (isPrivateLanHost(host)) return;
     seen.add(base);
     ordered.push(base);
   };
 
-  if (ntfyTunnelUrl) pushBase(ntfyTunnelUrl);
-  if (currentCleanUrl) pushBase(currentCleanUrl);
-  pushBase(FALLBACK_TUNNEL_URL);
   pushBase('http://127.0.0.1:8080');
+  if (discovery?.lanIp) {
+    pushBase(`http://${discovery.lanIp}:${discovery.httpPort || 8080}`);
+  }
+  if (discovery?.tunnelUrl) {
+    pushBase(discovery.tunnelUrl);
+  }
+  if (currentCleanUrl) {
+    const host = currentCleanUrl.replace(/^wss?:\/\//i, '').split('/')[0];
+    if (!isPrivateLanHost(host)) {
+      pushBase(currentCleanUrl);
+    }
+  }
+  pushBase(FALLBACK_TUNNEL_URL);
   return ordered;
 }
 
@@ -252,10 +295,11 @@ export function usePcBridge({
       } catch (_e) {}
 
       try {
-        const tunnelUrl = await fetchLatestNtfyTunnelUrl();
-        if (mounted && tunnelUrl && !userEditedAddressRef.current) {
-          addressRef.current = tunnelUrl;
-          setAddress(tunnelUrl);
+        const discovery = await fetchLatestNtfyDiscovery();
+        const discoveredUrl = discovery?.displayUrl || discovery?.tunnelUrl;
+        if (mounted && discoveredUrl && !userEditedAddressRef.current) {
+          addressRef.current = discoveredUrl;
+          setAddress(discoveredUrl);
         }
       } catch (_e) {}
     })();
@@ -663,19 +707,20 @@ export function usePcBridge({
     isScanningRef.current = true;
     setStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting');
 
-    // Poll ntfy.sh for the newest rotating localhost.run URL
-    const ntfyTunnelUrl = await fetchLatestNtfyTunnelUrl();
+    // Poll ntfy.sh for the newest dual LAN + rotating localhost.run discovery payload
+    const discovery = await fetchLatestNtfyDiscovery();
     if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
 
-    if (ntfyTunnelUrl && ntfyTunnelUrl !== addressRef.current && !userEditedAddressRef.current) {
-      addressRef.current = ntfyTunnelUrl;
-      setAddress(ntfyTunnelUrl);
+    const preferredDisplay = discovery?.displayUrl || discovery?.tunnelUrl;
+    if (preferredDisplay && preferredDisplay !== addressRef.current && !userEditedAddressRef.current) {
+      addressRef.current = preferredDisplay;
+      setAddress(preferredDisplay);
     }
 
     const cleanUrl = sanitizeWsUrl(addressRef.current);
-    const wsCandidates = buildPriorityWsUrls(cleanUrl, ntfyTunnelUrl);
+    const wsCandidates = buildPriorityWsUrls(cleanUrl, discovery);
 
-    // 1. Try WSS /ws (and ws://127.0.0.1:8765) first for 2500ms
+    // 1. Simultaneously race USB (127.0.0.1), LAN (lan_ip:8765), and Tunnel (wss://.../ws) up to 1800ms
     const wsWinner = await probeBatchAsync(wsCandidates, WS_HANDSHAKE_TIMEOUT_MS, myToken);
     if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
 
@@ -684,8 +729,8 @@ export function usePcBridge({
       return;
     }
 
-    // 2. Automatic HTTPS_BRIDGE Relay Fallback if WSS did not open within 2500ms
-    const httpsBases = buildHttpsFallbackBases(ntfyTunnelUrl, cleanUrl);
+    // 2. Automatic HTTPS_BRIDGE Fallback after 1800ms (races http://127.0.0.1:8080, http://<lan_ip>:8080, https://<tunnel>)
+    const httpsBases = buildHttpsFallbackBases(discovery, cleanUrl);
     const httpsWinner = await probeHttpsFallbacksAsync(httpsBases, myToken);
     if (scanTokenRef.current !== myToken || !shouldConnectRef.current) return;
 

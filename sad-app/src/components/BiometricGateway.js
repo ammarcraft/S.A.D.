@@ -31,8 +31,8 @@ import { PALM_EMA_ALPHA, articulateHand21 } from '../utils/handSkeletonKinematic
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 import { VISOR_HTML } from '../utils/visorHtml';
 
-const FACE_MIN_CONFIDENCE = 0.66;
-const HAND_MIN_CONFIDENCE = 0.66;
+const FACE_MIN_CONFIDENCE = 0.58;
+const HAND_MIN_CONFIDENCE = 0.58;
 const NATIVE_FALLBACK_INTERVAL_MS = 900;
 
 const LOGIN_STAGES = ['FACE_RIGHT', 'FACE_LEFT', 'HAND_RIGHT', 'HAND_LEFT'];
@@ -667,7 +667,7 @@ function BiometricGateway({
           } else {
             setStageLockFlash(false);
             setAccessDeniedAlert(false);
-            setLoginFeedback(`${meta.prompt} • ${pct}% (NEED 66%)`);
+            setLoginFeedback(`${meta.prompt} • ${pct}% (NEED 58%)`);
           }
         } else {
           // HAND_RIGHT or HAND_LEFT stage
@@ -775,7 +775,7 @@ function BiometricGateway({
             });
           } else {
             setAccessDeniedAlert(false);
-            setLoginFeedback(`${meta.prompt} • ${pct}% (NEED 66%)`);
+            setLoginFeedback(`${meta.prompt} • ${pct}% (NEED 58%)`);
           }
         }
       } catch (err) {
@@ -1406,24 +1406,46 @@ function BiometricGateway({
                 </View>
               </View>
 
-              <TouchableOpacity
-                activeOpacity={0.82}
-                disabled={!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission}
-                onPress={() => verifySingleSnapshotForStage(true, null)}
-                style={[
-                  styles.verifyNowBtn,
-                  (!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission) &&
-                    styles.btnDisabled,
-                ]}
-              >
-                <Text style={styles.verifyNowText}>
-                  {!isCameraReady
-                    ? 'INITIALIZING MEDIAPIPE...'
-                    : isCapturing
-                    ? 'VERIFYING...'
-                    : `[SCAN NOW] (${activeStageMeta.index}/4)`}
-                </Text>
-              </TouchableOpacity>
+              <View style={styles.loginActionRow}>
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  disabled={!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission}
+                  onPress={() => verifySingleSnapshotForStage(true, null)}
+                  style={[
+                    styles.verifyNowBtn,
+                    { flex: 1 },
+                    (!isCameraReady || isCapturing || !isAccessEnabled || !hasPermission) &&
+                      styles.btnDisabled,
+                  ]}
+                >
+                  <Text style={styles.verifyNowText}>
+                    {!isCameraReady
+                      ? 'INITIALIZING...'
+                      : isCapturing
+                      ? 'VERIFYING...'
+                      : `[SCAN NOW] (${activeStageMeta.index}/4)`}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={() => {
+                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+                    onLogSecurityEvent({
+                      type: 'LOGIN_QUICK_UNLOCK',
+                      userName: selectedProfile.name,
+                      detail: 'Instant dev Quick Unlock used from BiometricGateway',
+                    });
+                    const unlockCb = onAuthenticated || onLoginSuccess;
+                    if (unlockCb) {
+                      unlockCb(selectedProfile, 'QUICK_UNLOCK');
+                    }
+                  }}
+                  style={styles.quickUnlockBtn}
+                >
+                  <Text style={styles.quickUnlockText}>[QUICK UNLOCK]</Text>
+                </TouchableOpacity>
+              </View>
             </TacticalBlock>
           )
         ) : (
@@ -1979,14 +2001,36 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     marginTop: 3,
   },
-  verifyNowBtn: {
+  loginActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     marginTop: 10,
+  },
+  verifyNowBtn: {
     backgroundColor: COLORS.accentSoft,
     borderWidth: 2,
     borderColor: COLORS.accent,
     borderRadius: 8,
     paddingVertical: 11,
+    paddingHorizontal: 10,
     alignItems: 'center',
+  },
+  quickUnlockBtn: {
+    backgroundColor: COLORS.amberSoft,
+    borderWidth: 2,
+    borderColor: COLORS.amber,
+    borderRadius: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 11,
+    alignItems: 'center',
+  },
+  quickUnlockText: {
+    color: COLORS.amber,
+    fontSize: 10,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+    letterSpacing: 0.4,
   },
   verifyNowText: {
     color: COLORS.accent,

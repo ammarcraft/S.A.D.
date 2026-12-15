@@ -274,6 +274,22 @@ export const VISOR_HTML = `<!DOCTYPE html>
         const rw = Math.max(8, rx1 - rx0 + 1);
         const rh = Math.max(8, ry1 - ry0 + 1);
 
+        // Pass 1: ROI mean-brightness & contrast normalization stats
+        let roiLumSum = 0;
+        let roiLumSqSum = 0;
+        let roiTotalPx = 0;
+        for (let y = ry0; y <= ry1; y++) {
+          for (let x = rx0; x <= rx1; x++) {
+            const idx = (y * dw + x) * 4;
+            const lum = (0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]) / 255;
+            roiLumSum += lum;
+            roiLumSqSum += lum * lum;
+            roiTotalPx += 1;
+          }
+        }
+        const roiMean = roiLumSum / Math.max(1, roiTotalPx);
+        const roiStd = Math.max(0.015, Math.sqrt(Math.max(0, roiLumSqSum / Math.max(1, roiTotalPx) - roiMean * roiMean)));
+
         const raw16 = new Array(16).fill(0);
         const cnt16 = new Array(16).fill(0);
         const rgbNormR9 = new Array(9).fill(0);
@@ -283,9 +299,8 @@ export const VISOR_HTML = `<!DOCTYPE html>
         let totalPx = 0;
         let leftLum = 0;
         let rightLum = 0;
-        let lumSum = 0;
-        let lumSqSum = 0;
 
+        // Pass 2: Extract mean- & contrast-normalized luminance grid + illumination-invariant RGB ratios
         for (let y = ry0; y <= ry1; y++) {
           const gy = Math.min(3, Math.floor(((y - ry0) / rh) * 4));
           const gy3 = Math.min(2, Math.floor(((y - ry0) / rh) * 3));
@@ -296,10 +311,11 @@ export const VISOR_HTML = `<!DOCTYPE html>
             const r = data[idx];
             const g = data[idx + 1];
             const b = data[idx + 2];
-            const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            const rawLum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            const normLum = Math.max(-2.5, Math.min(2.5, (rawLum - roiMean) / roiStd));
 
             const cell = gy * 4 + gx;
-            raw16[cell] += lum;
+            raw16[cell] += normLum;
             cnt16[cell] += 1;
 
             const c9 = gy3 * 3 + gx3;
@@ -308,10 +324,8 @@ export const VISOR_HTML = `<!DOCTYPE html>
             rgbNormG9[c9] += g / sumRgb;
             cnt9[c9] += 1;
 
-            lumSum += lum;
-            lumSqSum += lum * lum;
-            if (x - rx0 < rw / 2) leftLum += lum;
-            else rightLum += lum;
+            if (x - rx0 < rw / 2) leftLum += rawLum;
+            else rightLum += rawLum;
 
             const maxC = Math.max(r, g, b);
             const minC = Math.min(r, g, b);
@@ -329,9 +343,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
           rgbNorm9.push(Number((rgbNormG9[k] / Math.max(1, cnt9[k])).toFixed(4)));
         }
 
-        const gMean = lumSum / Math.max(1, totalPx);
-        const gVar = Math.max(0, lumSqSum / Math.max(1, totalPx) - gMean * gMean);
-        const lumStd = Math.sqrt(gVar);
+        const lumStd = Math.sqrt(Math.max(0, roiLumSqSum / Math.max(1, roiTotalPx) - roiMean * roiMean));
 
         const zMean = mean16.reduce((a, b) => a + b, 0) / 16;
         const zStd = Math.sqrt(mean16.reduce((a, b) => a + (b - zMean) * (b - zMean), 0) / 16);
