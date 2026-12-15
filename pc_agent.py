@@ -223,8 +223,10 @@ CONNECTED_CLIENTS = set()
 WS_SERVER_ACTIVE = False
 MAIN_EVENT_LOOP = None
 NTFY_TOPIC_URL = "https://ntfy.sh/sad_ammar_bridge_8765"
-ACTIVE_TUNNEL_URL = ""
-ACTIVE_HTTPS_TUNNEL = ""
+PERMANENT_TAILSCALE_WSS = "wss://ammar.tail8d2fbb.ts.net/ws"
+PERMANENT_TAILSCALE_HTTPS = "https://ammar.tail8d2fbb.ts.net"
+ACTIVE_TUNNEL_URL = PERMANENT_TAILSCALE_WSS
+ACTIVE_HTTPS_TUNNEL = PERMANENT_TAILSCALE_HTTPS
 TAILSCALE_CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
 SHUTTING_DOWN = False
 TUNNEL_LOCK = threading.Lock()
@@ -307,14 +309,17 @@ def get_local_lan_ip() -> str:
 
 def build_discovery_payload() -> dict:
     with TUNNEL_LOCK:
-        https_tun = ACTIVE_HTTPS_TUNNEL
-    ts_ip = get_tailscale_ip()
+        https_tun = ACTIVE_HTTPS_TUNNEL or PERMANENT_TAILSCALE_HTTPS
+        wss_tun = ACTIVE_TUNNEL_URL or PERMANENT_TAILSCALE_WSS
     return {
-        "tailscale_ip": ts_ip,
+        "tailscale_wss": PERMANENT_TAILSCALE_WSS,
+        "tailscale_https": PERMANENT_TAILSCALE_HTTPS,
+        "tailscale_ip": get_tailscale_ip(),
         "lan_ip": get_local_lan_ip(),
         "ws_port": 8765,
         "http_port": 8080,
         "tunnel_url": https_tun,
+        "wss_url": wss_tun,
         "ts": int(time.time()),
     }
 
@@ -421,11 +426,10 @@ def publish_tunnel_url(raw_url: str, source: str = "manual") -> dict:
     }
 
 async def periodic_ntfy_beacon_loop():
-    # Publish Tailscale P2P + LAN discovery payload on startup and every 20 seconds (zero SSH subprocesses)
+    # Publish encrypted Tailscale Serve WSS + discovery payload on startup and every 20 seconds
     while not SHUTTING_DOWN:
         payload = build_discovery_payload()
         ts_ip = payload.get("tailscale_ip", "")
-        ts_ws = f"ws://{ts_ip}:8765" if ts_ip else ""
         if os.environ.get("SAD_DISABLE_NTFY_PUBLISH") != "1":
             ntfy_ok, _ = await asyncio.to_thread(post_discovery_to_ntfy, payload)
         else:
@@ -434,10 +438,12 @@ async def periodic_ntfy_beacon_loop():
             try:
                 await broadcast({
                     "type": "TUNNEL_UPDATE",
+                    "tailscale_wss": PERMANENT_TAILSCALE_WSS,
+                    "tailscale_https": PERMANENT_TAILSCALE_HTTPS,
                     "tailscale_ip": ts_ip,
-                    "tailscale_ws": ts_ws,
+                    "tailscale_ws": PERMANENT_TAILSCALE_WSS,
                     "lan_ip": payload["lan_ip"],
-                    "wssUrl": ts_ws or ACTIVE_TUNNEL_URL,
+                    "wssUrl": PERMANENT_TAILSCALE_WSS,
                     "ntfyPublished": ntfy_ok,
                 })
             except Exception:
@@ -761,8 +767,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   <div class="block" style="margin-bottom:12px; padding:10px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
     <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:260px; flex-wrap:wrap;">
-      <span style="color:var(--teal); font-weight:900; font-size:11px; white-space:nowrap;">[TAILSCALE P2P BRIDGE]</span>
-      <span id="tailscalePrimaryBadge" class="pill ok" style="font-size:12px; letter-spacing:0.4px;">DETECTING 100.x TAILSCALE IP...</span>
+      <span style="color:var(--teal); font-weight:900; font-size:11px; white-space:nowrap;">[TAILSCALE SERVE WSS]</span>
+      <span id="tailscalePrimaryBadge" class="pill ok" style="font-size:12px; letter-spacing:0.4px;">wss://ammar.tail8d2fbb.ts.net/ws</span>
       <input id="tunnelUrlInput" class="search-input" style="max-width:340px;" placeholder="Optional manual IP/URL override..." />
       <button class="btn" onclick="publishTunnel()">PUBLISH IP</button>
     </div>
@@ -1136,17 +1142,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       if (msg.type === "TUNNEL_UPDATE") {
         const tsEl = document.getElementById("tailscalePrimaryBadge");
         if (tsEl) {
-          if (msg.tailscale_ip) {
-            tsEl.textContent = "TAILSCALE: ws://" + msg.tailscale_ip + ":8765";
-            tsEl.className = "pill ok";
-          } else if (msg.lan_ip) {
-            tsEl.textContent = "LAN: ws://" + msg.lan_ip + ":8765 (Tailscale OFF)";
-            tsEl.className = "pill warn";
-          }
+          tsEl.textContent = "SERVE: " + (msg.tailscale_wss || "wss://ammar.tail8d2fbb.ts.net/ws");
+          tsEl.className = "pill ok";
         }
         const badge = document.getElementById("tunnelStatusBadge");
         if (badge && msg.wssUrl) {
-          badge.textContent = "ACTIVE: " + msg.wssUrl + (msg.ntfyPublished ? " (NTFY LIVE)" : "");
+          badge.textContent = "HTTPS/WSS: " + msg.wssUrl + (msg.ntfyPublished ? " (NTFY LIVE)" : "");
           badge.className = "pill ok";
         }
       }
@@ -1244,18 +1245,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   fetch("/api/tunnel").then(r => r.json()).then(d => {
     const tsEl = document.getElementById("tailscalePrimaryBadge");
     if (tsEl && d) {
-      if (d.tailscale_ip) {
-        tsEl.textContent = "TAILSCALE: ws://" + d.tailscale_ip + ":8765";
-        tsEl.className = "pill ok";
-      } else if (d.lan_ip) {
-        tsEl.textContent = "LAN: ws://" + d.lan_ip + ":8765 (Tailscale OFF)";
-        tsEl.className = "pill warn";
-      }
+      tsEl.textContent = "SERVE: " + (d.tailscale_wss || "wss://ammar.tail8d2fbb.ts.net/ws");
+      tsEl.className = "pill ok";
     }
-    if (d && (d.tailscale_ws || d.wssUrl)) {
+    if (d && (d.tailscale_wss || d.wssUrl)) {
       const inp = document.getElementById("tunnelUrlInput");
       const badge = document.getElementById("tunnelStatusBadge");
-      const activeAddr = d.tailscale_ws || d.wssUrl;
+      const activeAddr = d.tailscale_wss || d.wssUrl;
       if (inp && !inp.value) inp.value = activeAddr;
       if (badge) { badge.textContent = "READY: " + activeAddr; badge.className = "pill ok"; }
     }
@@ -1295,11 +1291,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if clean_path == "/api/tunnel":
             ts_ip = get_tailscale_ip()
             payload = json.dumps({
-                "ok": bool(ts_ip or ACTIVE_TUNNEL_URL),
+                "ok": True,
+                "tailscale_wss": PERMANENT_TAILSCALE_WSS,
+                "tailscale_https": PERMANENT_TAILSCALE_HTTPS,
                 "tailscale_ip": ts_ip,
-                "tailscale_ws": f"ws://{ts_ip}:8765" if ts_ip else "",
+                "tailscale_ws": PERMANENT_TAILSCALE_WSS,
                 "lan_ip": get_local_lan_ip(),
-                "wssUrl": ACTIVE_TUNNEL_URL,
+                "wssUrl": ACTIVE_TUNNEL_URL or PERMANENT_TAILSCALE_WSS,
                 "ntfyTopic": NTFY_TOPIC_URL,
             }).encode("utf-8")
             self.send_response(200)
@@ -1415,7 +1413,7 @@ async def start_aiohttp_site():
     cors_headers = {
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
     }
 
     @aiohttp_web.middleware
@@ -1453,11 +1451,13 @@ async def start_aiohttp_site():
         ts_ip = get_tailscale_ip()
         return aiohttp_web.json_response(
             {
-                "ok": bool(ts_ip or ACTIVE_TUNNEL_URL),
+                "ok": True,
+                "tailscale_wss": PERMANENT_TAILSCALE_WSS,
+                "tailscale_https": PERMANENT_TAILSCALE_HTTPS,
                 "tailscale_ip": ts_ip,
-                "tailscale_ws": f"ws://{ts_ip}:8765" if ts_ip else "",
+                "tailscale_ws": PERMANENT_TAILSCALE_WSS,
                 "lan_ip": get_local_lan_ip(),
-                "wssUrl": ACTIVE_TUNNEL_URL,
+                "wssUrl": ACTIVE_TUNNEL_URL or PERMANENT_TAILSCALE_WSS,
                 "ntfyTopic": NTFY_TOPIC_URL,
             },
             headers={"Access-Control-Allow-Origin": "*"},
@@ -2087,10 +2087,7 @@ async def main():
     ts_ip = get_tailscale_ip()
     print("====================================================")
     print(f" S.A.D. PC Command & Admin : http://localhost:8080 (LAN {get_local_lan_ip()})")
-    if ts_ip:
-        print(f" Tailscale P2P Bridge      : ws://{ts_ip}:8765 (HTTP http://{ts_ip}:8080)")
-    else:
-        print(" Tailscale P2P Bridge      : Not detected (waiting for 100.64.0.0/10)")
+    print(f" Tailscale Serve WSS       : {PERMANENT_TAILSCALE_WSS} (HTTPS {PERMANENT_TAILSCALE_HTTPS})")
     print(" Discover endpoint         : /sad-discover")
     print(" Self-Test endpoint        : /api/self-test")
     print(" Continuous Edge-Glide + Knock Popup + Comms ACTIVE")
