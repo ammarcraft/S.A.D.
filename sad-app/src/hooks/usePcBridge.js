@@ -131,7 +131,11 @@ export function parseNtfyDiscoveryText(text) {
 
 async function fetchLatestNtfyDiscovery(timeoutMs = 2000) {
   try {
-    const res = await fetchWithTimeout(NTFY_POLL_URL, {}, timeoutMs);
+    const res = await fetchWithTimeout(
+      NTFY_POLL_URL,
+      { headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } },
+      timeoutMs
+    );
     if (!res || !res.ok) return { lanIp: '', wsPort: 8765, httpPort: 8080, tunnelUrl: '', displayUrl: '' };
     const text = await res.text();
     return parseNtfyDiscoveryText(text);
