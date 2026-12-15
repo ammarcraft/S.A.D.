@@ -10,47 +10,62 @@ import {
 import * as Haptics from 'expo-haptics';
 import { COLORS } from '../constants/theme';
 import { TacticalBlock } from './TacticalBlock';
+import ContactDetailModal from './ContactDetailModal';
 
 /**
- * Two-Way Chat-Bubble Call Transcript & Call Summary HUD Card:
- * - Right-aligned cyan/emerald bubbles -> sender === 'ME' ('YOU')
- * - Left-aligned dark/amber bubbles -> sender === 'CALLER' (caller name)
- * - Speaker toggle [ME ->] / [CALLER <-], speakerphone hint, note input & TL;DR + bullet highlights
+ * Clean Dark-Glassmorphic (#0B0F17) Live Call HUD + Grouped Contact Calls Drawer:
+ * - Zero WHATSAPP CALL / SIM CALL pill clutter on top-level cards or header
+ * - Groups call logs, transcripts, and summaries by contact identity
+ * - Tapping any contact opens ContactDetailModal with clean SIM & WHATSAPP tabs
  */
 function CallTranscriptCard({
   callSession,
   lastCallSummaryRecord,
+  callContacts = [],
   activeSpeaker = 'CALLER',
   onToggleSpeaker,
   onAddNoteTurn,
   onFinalizeCall,
   onDismissSummary,
+  onSaveCallerName,
 }) {
   const [noteInput, setNoteInput] = useState('');
+  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [selectedContactKey, setSelectedContactKey] = useState(null);
+  const [inlineDrafts, setInlineDrafts] = useState({});
 
   const isLive = Boolean(callSession?.active);
   const record = isLive ? callSession : lastCallSummaryRecord;
-  if (!record) return null;
+  const contacts = Array.isArray(callContacts) ? callContacts : [];
 
-  const callerName = record.savedName || record.number || 'Unsaved Caller';
-  const isWhatsAppCall = record.callSource === 'WHATSAPP_CALL';
-  const mediaLabel = record.callMedia === 'VIDEO' ? 'VIDEO' : 'VOICE';
-  const isUnsaved = Boolean(record.isUnsaved);
-  const callerNumber = record.number || record.phoneNumber || '';
-  const regLine = [callerNumber, record.registeredName]
-    .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
-    .join(' • ');
-  const turns = Array.isArray(record.callChat)
-    ? record.callChat
-    : Array.isArray(record.turns)
-    ? record.turns
+  if (!record && contacts.length === 0) return null;
+
+  const selectedContact = selectedContactKey
+    ? contacts.find((c) => c.key === selectedContactKey) || null
+    : null;
+
+  const callerName = record ? record.savedName || record.number || 'Unsaved Caller' : '';
+  const callerNumber = record ? record.number || record.phoneNumber || '' : '';
+  const regLine = record
+    ? [callerNumber, record.registeredName]
+        .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+        .join(' • ')
+    : '';
+  const turns = record
+    ? Array.isArray(record.callChat)
+      ? record.callChat
+      : Array.isArray(record.turns)
+      ? record.turns
+      : []
     : [];
-  const summary = record.callSummary || null;
-  const callStateLabel = isLive
-    ? record.callState === 'RINGING'
-      ? 'RINGING'
-      : 'OFFHOOK // LIVE'
-    : `ENDED // ${record.callState || 'IDLE'}`;
+  const summary = record?.callSummary || null;
+  const callStateLabel = record
+    ? isLive
+      ? record.callState === 'RINGING'
+        ? 'RINGING'
+        : 'LIVE'
+      : `ENDED // ${record.callState || 'IDLE'}`
+    : '';
 
   const handleSubmitNote = () => {
     const clean = noteInput.trim();
@@ -60,215 +75,260 @@ function CallTranscriptCard({
     setNoteInput('');
   };
 
+  const handleInlineSave = (contact) => {
+    const draft = String(inlineDrafts[contact.key] || '').trim();
+    if (!draft || !onSaveCallerName) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    onSaveCallerName(contact.key, contact.number || '', draft);
+    setInlineDrafts((prev) => {
+      const next = { ...prev };
+      delete next[contact.key];
+      return next;
+    });
+  };
+
   return (
-    <TacticalBlock
-      borderColor={isWhatsAppCall ? '#25D366' : isLive ? COLORS.accent : COLORS.amber}
-      padding={10}
-      style={styles.cardWrap}
-    >
-      <View style={styles.badgeBar}>
-        <View
-          style={[
-            styles.sourcePill,
-            isWhatsAppCall ? styles.sourceWhatsApp : styles.sourceSim,
-          ]}
+    <View style={styles.container}>
+      {Boolean(record) && (
+        <TacticalBlock
+          borderColor={isLive ? '#00F0FF' : '#243044'}
+          backgroundColor="#0B0F17"
+          padding={10}
+          style={styles.cardWrap}
         >
-          <Text
-            style={[
-              styles.sourcePillText,
-              { color: isWhatsAppCall ? '#25D366' : COLORS.accent },
-            ]}
-          >
-            {isWhatsAppCall ? `WHATSAPP CALL • ${mediaLabel}` : 'SIM CALL'}
-          </Text>
-        </View>
-        {isUnsaved && (
-          <View style={styles.unsavedPill}>
-            <Text style={styles.unsavedPillText}>UNSAVED</Text>
+          <View style={styles.topRow}>
+            <View style={styles.titleCol}>
+              <Text numberOfLines={1} style={styles.headerTitle}>
+                [+] {callerName}
+              </Text>
+              <Text numberOfLines={1} style={styles.headerSub}>
+                {callStateLabel} • {regLine || 'Voice Line'} • {record.duration || '00m 00s'}
+              </Text>
+            </View>
+            {!isLive && onDismissSummary ? (
+              <TouchableOpacity
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  onDismissSummary();
+                }}
+                style={styles.closeBtn}
+              >
+                <Text style={styles.closeBtnText}>[X]</Text>
+              </TouchableOpacity>
+            ) : (
+              onFinalizeCall && (
+                <TouchableOpacity
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                    onFinalizeCall();
+                  }}
+                  style={styles.endBtn}
+                >
+                  <Text style={styles.endBtnText}>[END & SUM]</Text>
+                </TouchableOpacity>
+              )
+            )}
           </View>
-        )}
-      </View>
 
-      <View style={styles.topRow}>
-        <View style={styles.titleCol}>
-          <Text numberOfLines={1} style={styles.headerTitle}>
-            [+] CALL // {callerName.toUpperCase()}
-          </Text>
-          <Text numberOfLines={1} style={styles.headerSub}>
-            {callStateLabel} • {regLine || 'Voice Line'} • {record.duration || '00m 00s'}
-          </Text>
-        </View>
-        {!isLive && onDismissSummary ? (
-          <TouchableOpacity
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {});
-              onDismissSummary();
-            }}
-            style={styles.closeBtn}
+          {isLive && (
+            <View style={styles.hintBanner}>
+              <Text style={styles.hintText}>
+                TIP: Enable Speakerphone for 2-way mic pickup & Live Caption
+              </Text>
+            </View>
+          )}
+
+          <ScrollView
+            style={styles.chatScroll}
+            contentContainerStyle={styles.chatContent}
+            nestedScrollEnabled
           >
-            <Text style={styles.closeBtnText}>[X]</Text>
-          </TouchableOpacity>
-        ) : (
-          onFinalizeCall && (
-            <TouchableOpacity
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                onFinalizeCall();
-              }}
-              style={styles.endBtn}
-            >
-              <Text style={styles.endBtnText}>[END & SUM]</Text>
-            </TouchableOpacity>
-          )
-        )}
-      </View>
+            {turns.length === 0 ? (
+              <Text style={styles.emptyChat}>
+                {isLive
+                  ? 'Listening via Live Caption & mic turns. Tap toggle or type below to log turns...'
+                  : 'No speech turns logged during this call.'}
+              </Text>
+            ) : (
+              turns.map((turn, idx) => {
+                const isMe =
+                  turn.sender === 'ME' ||
+                  String(turn.speaker || '').toUpperCase() === 'YOU' ||
+                  String(turn.speaker || '').toLowerCase() === 'ammar';
+                return (
+                  <View
+                    key={turn.id || `turn_${idx}`}
+                    style={[styles.bubbleRow, isMe ? styles.rowRight : styles.rowLeft]}
+                  >
+                    <View style={[styles.bubble, isMe ? styles.bubbleMe : styles.bubbleCaller]}>
+                      <Text style={[styles.bubbleLabel, { color: isMe ? '#34D399' : COLORS.amber }]}>
+                        {isMe ? 'YOU' : callerName.toUpperCase()}
+                      </Text>
+                      <Text style={styles.bubbleText}>{turn.text}</Text>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </ScrollView>
 
-      {isLive && (
-        <View style={styles.hintBanner}>
-          <Text style={styles.hintText}>
-            TIP: Enable Speakerphone for 2-way mic pickup & Live Caption
-          </Text>
-        </View>
+          {isLive && (
+            <View style={styles.inputBar}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  if (onToggleSpeaker) onToggleSpeaker();
+                }}
+                style={[
+                  styles.speakerToggleBtn,
+                  activeSpeaker === 'ME' ? styles.speakerMe : styles.speakerCaller,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.speakerToggleText,
+                    { color: activeSpeaker === 'ME' ? '#34D399' : COLORS.amber },
+                  ]}
+                >
+                  {activeSpeaker === 'ME' ? '[ME ->]' : '[CALLER <-]'}
+                </Text>
+              </TouchableOpacity>
+
+              <TextInput
+                value={noteInput}
+                onChangeText={setNoteInput}
+                onSubmitEditing={handleSubmitNote}
+                placeholder={
+                  activeSpeaker === 'ME' ? 'Add what you said...' : `Add what ${callerName} said...`
+                }
+                placeholderTextColor={COLORS.textSecondary}
+                style={styles.noteInput}
+              />
+
+              <TouchableOpacity activeOpacity={0.8} onPress={handleSubmitNote} style={styles.sendBtn}>
+                <Text style={styles.sendBtnText}>[LOG]</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {summary && (summary.tldr || (summary.highlights && summary.highlights.length > 0)) && (
+            <View style={styles.summaryBox}>
+              <Text style={styles.summaryHeading}>[+] CALL SUMMARY // TL;DR</Text>
+              {Boolean(summary.tldr) && <Text style={styles.summaryTldr}>{summary.tldr}</Text>}
+              {Array.isArray(summary.highlights) &&
+                summary.highlights.map((item, idx) => (
+                  <Text key={`hl_${idx}`} style={styles.summaryBullet}>
+                    • {item}
+                  </Text>
+                ))}
+            </View>
+          )}
+        </TacticalBlock>
       )}
 
-      <ScrollView
-        style={styles.chatScroll}
-        contentContainerStyle={styles.chatContent}
-        nestedScrollEnabled
-      >
-        {turns.length === 0 ? (
-          <Text style={styles.emptyChat}>
-            {isLive
-              ? 'Listening via Live Caption & mic turns. Tap toggle or type below to log turns...'
-              : 'No speech turns logged during this call.'}
-          </Text>
-        ) : (
-          turns.map((turn, idx) => {
-            const isMe =
-              turn.sender === 'ME' ||
-              String(turn.speaker || '').toUpperCase() === 'YOU' ||
-              String(turn.speaker || '').toLowerCase() === 'ammar';
-            return (
-              <View
-                key={turn.id || `turn_${idx}`}
-                style={[styles.bubbleRow, isMe ? styles.rowRight : styles.rowLeft]}
-              >
-                <View style={[styles.bubble, isMe ? styles.bubbleMe : styles.bubbleCaller]}>
-                  <Text style={[styles.bubbleLabel, { color: isMe ? '#34D399' : COLORS.amber }]}>
-                    {isMe ? 'YOU' : callerName.toUpperCase()}
-                  </Text>
-                  <Text style={styles.bubbleText}>{turn.text}</Text>
-                </View>
-              </View>
-            );
-          })
-        )}
-      </ScrollView>
-
-      {isLive && (
-        <View style={styles.inputBar}>
+      {contacts.length > 0 && (
+        <TacticalBlock
+          borderColor="#243044"
+          backgroundColor="#0B0F17"
+          padding={10}
+          style={styles.cardWrap}
+        >
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
-              if (onToggleSpeaker) onToggleSpeaker();
+              setDrawerOpen((v) => !v);
             }}
-            style={[
-              styles.speakerToggleBtn,
-              activeSpeaker === 'ME' ? styles.speakerMe : styles.speakerCaller,
-            ]}
+            style={styles.drawerHead}
           >
-            <Text
-              style={[
-                styles.speakerToggleText,
-                { color: activeSpeaker === 'ME' ? '#34D399' : COLORS.amber },
-              ]}
-            >
-              {activeSpeaker === 'ME' ? '[ME ->]' : '[CALLER <-]'}
+            <Text style={styles.drawerTitle}>
+              [+] CALLS ({contacts.length})
+            </Text>
+            <Text style={styles.drawerToggle}>
+              {drawerOpen ? '[HIDE]' : '[OPEN]'}
             </Text>
           </TouchableOpacity>
 
-          <TextInput
-            value={noteInput}
-            onChangeText={setNoteInput}
-            onSubmitEditing={handleSubmitNote}
-            placeholder={
-              activeSpeaker === 'ME' ? 'Add what you said...' : `Add what ${callerName} said...`
-            }
-            placeholderTextColor={COLORS.textSecondary}
-            style={styles.noteInput}
-          />
+          {drawerOpen && (
+            <ScrollView
+              style={styles.contactsScroll}
+              contentContainerStyle={styles.contactsList}
+              nestedScrollEnabled
+            >
+              {contacts.map((c) => {
+                const logs = Array.isArray(c.logs) ? c.logs : [];
+                const displayName = c.savedName || c.number || 'Unsaved Caller';
+                const tsLabel = c.lastCallTime || logs[0]?.time || '--:--';
+                const countLabel = `${logs.length} ${logs.length === 1 ? 'CALL' : 'CALLS'}`;
+                return (
+                  <TouchableOpacity
+                    key={c.key}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setSelectedContactKey(c.key);
+                    }}
+                    style={styles.contactRow}
+                  >
+                    <View style={styles.contactRowTop}>
+                      <Text numberOfLines={1} style={styles.contactRowName}>
+                        {displayName}
+                      </Text>
+                      <Text style={styles.contactRowMeta}>
+                        {tsLabel} • {countLabel}
+                      </Text>
+                    </View>
 
-          <TouchableOpacity activeOpacity={0.8} onPress={handleSubmitNote} style={styles.sendBtn}>
-            <Text style={styles.sendBtnText}>[LOG]</Text>
-          </TouchableOpacity>
-        </View>
+                    {Boolean(c.isUnsaved) && (
+                      <View style={styles.inlineSaveRow}>
+                        <TextInput
+                          value={inlineDrafts[c.key] || ''}
+                          onChangeText={(txt) =>
+                            setInlineDrafts((prev) => ({ ...prev, [c.key]: txt }))
+                          }
+                          onSubmitEditing={() => handleInlineSave(c)}
+                          placeholder="Save caller name..."
+                          placeholderTextColor={COLORS.textSecondary}
+                          style={styles.inlineInput}
+                        />
+                        <TouchableOpacity
+                          activeOpacity={0.8}
+                          onPress={() => handleInlineSave(c)}
+                          style={styles.inlineSaveBtn}
+                        >
+                          <Text style={styles.inlineSaveBtnText}>[SAVE NAME]</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
+        </TacticalBlock>
       )}
 
-      {summary && (summary.tldr || (summary.highlights && summary.highlights.length > 0)) && (
-        <View style={styles.summaryBox}>
-          <Text style={styles.summaryHeading}>[+] CALL SUMMARY // TL;DR</Text>
-          {Boolean(summary.tldr) && <Text style={styles.summaryTldr}>{summary.tldr}</Text>}
-          {Array.isArray(summary.highlights) &&
-            summary.highlights.map((item, idx) => (
-              <Text key={`hl_${idx}`} style={styles.summaryBullet}>
-                • {item}
-              </Text>
-            ))}
-        </View>
-      )}
-    </TacticalBlock>
+      <ContactDetailModal
+        visible={Boolean(selectedContact)}
+        contact={selectedContact}
+        onClose={() => setSelectedContactKey(null)}
+        onSaveCallerName={onSaveCallerName}
+      />
+    </View>
   );
 }
 
 export default React.memo(CallTranscriptCard);
 
 const styles = StyleSheet.create({
+  container: {
+    width: '100%',
+  },
   cardWrap: {
     width: '94%',
     alignSelf: 'center',
     marginTop: 8,
-  },
-  badgeBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 6,
-  },
-  sourcePill: {
-    borderWidth: 1.5,
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 2.5,
-  },
-  sourceWhatsApp: {
-    borderColor: '#25D366',
-    backgroundColor: 'rgba(37, 211, 102, 0.16)',
-  },
-  sourceSim: {
-    borderColor: COLORS.accent,
-    backgroundColor: COLORS.accentSoft,
-  },
-  sourcePillText: {
-    fontSize: 9,
-    fontFamily: 'monospace',
-    fontWeight: '900',
-    letterSpacing: 0.4,
-  },
-  unsavedPill: {
-    borderWidth: 1.5,
-    borderColor: COLORS.amber,
-    backgroundColor: COLORS.amberSoft,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2.5,
-  },
-  unsavedPillText: {
-    color: COLORS.amber,
-    fontSize: 8.5,
-    fontFamily: 'monospace',
-    fontWeight: '900',
   },
   topRow: {
     flexDirection: 'row',
@@ -282,12 +342,12 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     color: COLORS.textPrimary,
-    fontSize: 10.5,
+    fontSize: 11,
     fontFamily: 'monospace',
     fontWeight: '900',
   },
   headerSub: {
-    color: COLORS.amber,
+    color: COLORS.textSecondary,
     fontSize: 8.5,
     fontFamily: 'monospace',
     marginTop: 2,
@@ -298,7 +358,7 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     paddingHorizontal: 7,
     paddingVertical: 3,
-    backgroundColor: COLORS.blockAlt,
+    backgroundColor: '#131926',
   },
   closeBtnText: {
     color: COLORS.textSecondary,
@@ -337,9 +397,9 @@ const styles = StyleSheet.create({
   },
   chatScroll: {
     maxHeight: 135,
-    backgroundColor: '#12151B',
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
+    backgroundColor: '#111622',
+    borderWidth: 1,
+    borderColor: '#243044',
     borderRadius: 6,
     padding: 7,
   },
@@ -364,7 +424,7 @@ const styles = StyleSheet.create({
   bubble: {
     maxWidth: '82%',
     borderRadius: 7,
-    borderWidth: 1.5,
+    borderWidth: 1,
     paddingHorizontal: 8,
     paddingVertical: 5,
   },
@@ -374,7 +434,7 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 2,
   },
   bubbleCaller: {
-    backgroundColor: '#1E232D',
+    backgroundColor: '#171E2C',
     borderColor: COLORS.amber,
     borderBottomLeftRadius: 2,
   },
@@ -417,9 +477,9 @@ const styles = StyleSheet.create({
   },
   noteInput: {
     flex: 1,
-    backgroundColor: '#12151B',
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
+    backgroundColor: '#111622',
+    borderWidth: 1,
+    borderColor: '#243044',
     borderRadius: 5,
     paddingHorizontal: 7,
     paddingVertical: 5,
@@ -428,30 +488,30 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
   },
   sendBtn: {
-    backgroundColor: COLORS.accentSoft,
-    borderWidth: 1.5,
-    borderColor: COLORS.accent,
+    backgroundColor: 'rgba(0, 240, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: '#00F0FF',
     borderRadius: 5,
     paddingHorizontal: 8,
     paddingVertical: 6,
   },
   sendBtnText: {
-    color: COLORS.accent,
+    color: '#00F0FF',
     fontSize: 8.5,
     fontFamily: 'monospace',
     fontWeight: '900',
   },
   summaryBox: {
     marginTop: 7,
-    backgroundColor: 'rgba(77, 182, 172, 0.10)',
-    borderWidth: 1.5,
-    borderColor: COLORS.accent,
+    backgroundColor: 'rgba(0, 240, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 240, 255, 0.45)',
     borderRadius: 6,
     padding: 7,
     gap: 3,
   },
   summaryHeading: {
-    color: COLORS.accent,
+    color: '#00F0FF',
     fontSize: 8.5,
     fontFamily: 'monospace',
     fontWeight: '900',
@@ -468,5 +528,88 @@ const styles = StyleSheet.create({
     fontSize: 8.5,
     fontFamily: 'monospace',
     lineHeight: 12,
+  },
+  drawerHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  drawerTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 10,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  drawerToggle: {
+    color: '#00F0FF',
+    fontSize: 9,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  contactsScroll: {
+    maxHeight: 175,
+    marginTop: 8,
+  },
+  contactsList: {
+    gap: 6,
+  },
+  contactRow: {
+    backgroundColor: '#111622',
+    borderWidth: 1,
+    borderColor: '#243044',
+    borderRadius: 7,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+  },
+  contactRowTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  contactRowName: {
+    flex: 1,
+    color: COLORS.textPrimary,
+    fontSize: 10.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  contactRowMeta: {
+    color: COLORS.textSecondary,
+    fontSize: 9,
+    fontFamily: 'monospace',
+    fontWeight: '700',
+  },
+  inlineSaveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+  },
+  inlineInput: {
+    flex: 1,
+    backgroundColor: '#0B0F17',
+    borderWidth: 1,
+    borderColor: '#29354B',
+    borderRadius: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    color: COLORS.textPrimary,
+    fontSize: 9.5,
+    fontFamily: 'monospace',
+  },
+  inlineSaveBtn: {
+    borderWidth: 1,
+    borderColor: COLORS.amber,
+    backgroundColor: COLORS.amberSoft,
+    borderRadius: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+  },
+  inlineSaveBtnText: {
+    color: COLORS.amber,
+    fontSize: 8.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
   },
 });
