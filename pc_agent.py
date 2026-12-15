@@ -1180,6 +1180,64 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     }).catch(() => {});
   }
 
+  function escHtml(val) {
+    return String(val == null ? "" : val)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function renderCallSourceBadgeHtml(callSource, callMedia, isUnsaved) {
+    const isWa = callSource === "WHATSAPP_CALL";
+    const srcPill = isWa
+      ? `<span style="background:rgba(37,211,102,0.16); border:1px solid #25D366; color:#25D366; border-radius:999px; padding:2px 8px; font-size:9px; font-weight:900; letter-spacing:0.3px;">WHATSAPP CALL${callMedia ? ' • ' + escHtml(callMedia) : ''}</span>`
+      : `<span style="background:rgba(77,182,172,0.12); border:1px solid var(--teal); color:var(--teal); border-radius:999px; padding:2px 8px; font-size:9px; font-weight:900; letter-spacing:0.3px;">SIM CALL</span>`;
+    const unsavedPill = isUnsaved
+      ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); border-radius:999px; padding:2px 7px; font-size:9px; font-weight:900;">UNSAVED</span>`
+      : "";
+    return srcPill + (unsavedPill ? " " + unsavedPill : "");
+  }
+
+  async function saveCallerName(encodedNumber, encodedKey, inputId, btnEl) {
+    const inp = document.getElementById(inputId);
+    const cleanName = inp ? inp.value.trim() : "";
+    if (!cleanName) return;
+    const prev = btnEl ? btnEl.textContent : "";
+    if (btnEl) btnEl.textContent = "SAVING...";
+    try {
+      const res = await fetch("/api/caller-name", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          number: decodeURIComponent(encodedNumber || ""),
+          callKey: decodeURIComponent(encodedKey || ""),
+          name: cleanName
+        })
+      });
+      const json = await res.json();
+      if (json && json.ok) {
+        if (btnEl) btnEl.textContent = "SAVED";
+        fetch("/api/comms").then(r => r.json()).then(state => {
+          callsData = state.calls || {};
+          historyData = state.history || [];
+          renderCallsGrid();
+          renderHistoryTimeline();
+          const modal = document.getElementById("callModal");
+          if (modal && modal.style.display === "flex") {
+            const k = decodeURIComponent(encodedKey || "");
+            if (callsData[k]) openCallModal(encodeURIComponent(k));
+          }
+        }).catch(() => {});
+      } else if (btnEl) {
+        btnEl.textContent = prev || "[SAVE NAME]";
+      }
+    } catch (_e) {
+      if (btnEl) btnEl.textContent = prev || "[SAVE NAME]";
+    }
+  }
+
   function renderHistoryTimeline() {
     const box = document.getElementById("historyTimeline");
     const badge = document.getElementById("historyCountBadge");
@@ -1193,16 +1251,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     box.innerHTML = recent.map(ev => {
       const ts = ev.timestamp ? new Date(Number(ev.timestamp)).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}) : (ev.timeLabel || "NOW");
       const offlineBadge = ev.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 6px; border-radius:4px; font-size:9px; font-weight:bold; margin-left:6px;">OFFLINE SYNCED</span>` : "";
-      const otpBtn = ev.otp ? `<button class="btn small" style="margin-left:8px;" onclick="copyOtpCode('${ev.otp}', this)">[COPY OTP: ${ev.otp}]</button>` : "";
-      const fromLine = ev.senderEmail ? `From: ${ev.sender} (${ev.senderEmail})` : (ev.sender || "Unknown");
-      const subj = ev.subject ? `<strong>${ev.subject}</strong> — ` : "";
+      const isCallEv = ev.callSource || ev.app === "phone" || ["RINGING","OFFHOOK","IDLE","MISSED","ENDED","CALL_EVENT"].includes(String(ev.type || "").toUpperCase());
+      const callBadges = isCallEv ? ` <span style="margin-left:6px;">${renderCallSourceBadgeHtml(ev.callSource || (ev.app === "whatsapp" ? "WHATSAPP_CALL" : "SIM_CALL"), ev.callMedia, ev.isUnsaved)}</span>` : "";
+      const otpBtn = ev.otp ? `<button class="btn small" style="margin-left:8px;" onclick="copyOtpCode('${escHtml(ev.otp)}', this)">[COPY OTP: ${escHtml(ev.otp)}]</button>` : "";
+      const fromLine = ev.senderEmail ? `From: ${escHtml(ev.sender)} (${escHtml(ev.senderEmail)})` : escHtml(ev.sender || ev.number || "Unknown");
+      const subj = ev.subject ? `<strong>${escHtml(ev.subject)}</strong> — ` : "";
       return `
         <div class="log-row" style="align-items:flex-start; flex-wrap:wrap; gap:6px;">
           <div style="flex:1; min-width:240px;">
-            <span style="color:var(--teal); font-weight:bold;">[${ts}] ${String(ev.app || ev.type || 'EVENT').toUpperCase()}</span>
-            ${offlineBadge}
-            <div style="font-size:11px; color:var(--text); margin-top:2px;">${fromLine}</div>
-            <div style="font-size:11px; color:#AEB7C4;">${subj}${ev.body || ''}</div>
+            <span style="color:var(--teal); font-weight:bold;">[${escHtml(ts)}] ${escHtml(String(ev.app || ev.type || 'EVENT').toUpperCase())}</span>
+            ${callBadges}${offlineBadge}
+            <div style="font-size:11px; color:var(--text); margin-top:2px;">${fromLine}${ev.number && ev.number !== ev.senderEmail && ev.number !== ev.sender ? ' • ' + escHtml(ev.number) : ''}</div>
+            <div style="font-size:11px; color:#AEB7C4;">${subj}${escHtml(ev.body || '')}</div>
           </div>
           <div>${otpBtn}</div>
         </div>
@@ -1217,30 +1277,47 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     const q = (document.getElementById("callSearch").value || "").toLowerCase();
     let list = Object.values(callsData).filter(c =>
       (c.savedName || "").toLowerCase().includes(q) ||
-      (c.registeredName || "").toLowerCase().includes(q)
+      (c.registeredName || "").toLowerCase().includes(q) ||
+      (c.number || "").toLowerCase().includes(q)
     );
     list.sort((a, b) => {
       const cmp = (a.savedName || "").localeCompare(b.savedName || "");
       return callSortAsc ? cmp : -cmp;
     });
     if (!list.length) {
-      grid.innerHTML = `<div class="kpi-sub">Waiting for incoming/outgoing phone calls. New contacts appear here automatically.</div>`;
+      grid.innerHTML = `<div class="kpi-sub">Waiting for incoming/outgoing phone & WhatsApp calls. Unsaved and saved numbers appear here automatically.</div>`;
       return;
     }
-    grid.innerHTML = list.map(c => {
+    grid.innerHTML = list.map((c, idx) => {
       const last = (c.logs && c.logs[0]) || {};
-      const offTag = last.offlineSynced ? `<span style="color:var(--teal); font-size:9px; font-weight:bold;">OFFLINE SYNCED</span>` : "";
-      const tldr = (last.callSummary && last.callSummary.tldr) ? `<div style="font-size:10px; color:#B7C0CE; margin-bottom:6px; line-height:1.3;">${last.callSummary.tldr}</div>` : "";
+      const callSource = c.callSource || last.callSource || "SIM_CALL";
+      const callMedia = c.callMedia || last.callMedia || "VOICE";
+      const isUnsaved = Boolean(c.isUnsaved);
+      const offTag = last.offlineSynced ? `<span style="color:var(--amber); font-size:9px; font-weight:bold;">OFFLINE SYNCED</span>` : "";
+      const topBadges = renderCallSourceBadgeHtml(callSource, callMedia, isUnsaved);
+      const tldr = (last.callSummary && last.callSummary.tldr) ? `<div style="font-size:10px; color:#B7C0CE; margin-bottom:6px; line-height:1.3;">${escHtml(last.callSummary.tldr)}</div>` : "";
+      const numLine = c.number && c.number !== c.registeredName ? `${escHtml(c.number)} • ${escHtml(c.registeredName || "Caller ID")}` : escHtml(c.registeredName || c.number || "Registered Caller ID");
+      const encKey = encodeURIComponent(c.key || c.savedName || "");
+      const encNum = encodeURIComponent(c.number || c.key || "");
+      const inputId = "saveCallerInp_" + idx;
+      const saveRow = isUnsaved ? `
+        <div style="display:flex; gap:4px; margin:6px 0;" onclick="event.stopPropagation()">
+          <input id="${inputId}" placeholder="Name this number..." style="flex:1; min-width:85px; background:#0F1218; border:1px solid var(--border); color:var(--text); border-radius:4px; padding:4px 6px; font-size:10px; font-family:monospace;" onclick="event.stopPropagation()" />
+          <button class="btn small" style="padding:4px 7px; font-size:9px;" onclick="event.stopPropagation(); saveCallerName('${encNum}', '${encKey}', '${inputId}', this)">[SAVE NAME]</button>
+        </div>
+      ` : "";
       return `
-        <div class="contact-card" onclick="openCallModal('${encodeURIComponent(c.key)}')">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
-            <div class="contact-saved">${c.savedName}</div>
+        <div class="contact-card" onclick="openCallModal('${encKey}')">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; flex-wrap:wrap; margin-bottom:6px;">
+            <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">${topBadges}</div>
             ${offTag}
           </div>
-          <div class="contact-reg">${c.registeredName || "Registered Caller ID"}</div>
+          <div class="contact-saved">${escHtml(c.savedName || c.number || "Unsaved Caller")}</div>
+          <div class="contact-reg">${numLine}</div>
+          ${saveRow}
           ${tldr}
           <div class="contact-meta">
-            <span>${last.duration || "00m 00s"}</span>
+            <span>${escHtml(last.duration || "00m 00s")}</span>
             <span>${(c.logs || []).length} LOGS</span>
           </div>
         </div>
@@ -1252,8 +1329,39 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     const key = decodeURIComponent(encodedKey);
     const contact = callsData[key];
     if (!contact) return;
-    document.getElementById("modalSavedName").textContent = contact.savedName;
-    document.getElementById("modalRegName").textContent = "Registered Caller ID: " + (contact.registeredName || "Unknown");
+    const last = (contact.logs && contact.logs[0]) || {};
+    const badgesEl = document.getElementById("modalCallBadges");
+    if (badgesEl) {
+      badgesEl.innerHTML = renderCallSourceBadgeHtml(
+        contact.callSource || last.callSource || "SIM_CALL",
+        contact.callMedia || last.callMedia || "VOICE",
+        Boolean(contact.isUnsaved)
+      );
+    }
+    document.getElementById("modalSavedName").textContent = contact.savedName || contact.number || "Unsaved Caller";
+    const regDisplay = contact.number && contact.number !== contact.registeredName
+      ? `${contact.number} • Registered Caller ID: ${contact.registeredName || "Unknown"}`
+      : `Registered Caller ID: ${contact.registeredName || contact.number || "Unknown"}`;
+    document.getElementById("modalRegName").textContent = regDisplay;
+
+    const saveBar = document.getElementById("modalSaveBar");
+    const saveInp = document.getElementById("modalSaveInput");
+    const saveBtn = document.getElementById("modalSaveBtn");
+    if (saveBar && saveInp && saveBtn) {
+      if (contact.isUnsaved) {
+        saveBar.style.display = "flex";
+        saveInp.value = "";
+        saveBtn.textContent = "[SAVE NAME]";
+        saveBtn.onclick = () => saveCallerName(
+          encodeURIComponent(contact.number || contact.key || ""),
+          encodeURIComponent(contact.key || ""),
+          "modalSaveInput",
+          saveBtn
+        );
+      } else {
+        saveBar.style.display = "none";
+      }
+    }
 
     const grouped = {};
     (contact.logs || []).forEach(log => {
@@ -1264,7 +1372,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
     let html = "";
     Object.keys(grouped).forEach(dateLabel => {
-      html += `<div class="date-divider">${dateLabel}</div>`;
+      html += `<div class="date-divider">${escHtml(dateLabel)}</div>`;
       grouped[dateLabel].forEach(sess => {
         const turnsList = sess.callChat || sess.turns || [];
         const bubbles = turnsList.map(t => {
@@ -1272,26 +1380,27 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           return `
             <div class="bubble-row ${isMe ? 'right' : 'left'}">
               <div class="bubble ${isMe ? 'ammar' : 'caller'}">
-                <strong>${isMe ? 'YOU' : contact.savedName}:</strong> ${t.text}
+                <strong>${isMe ? 'YOU' : escHtml(contact.savedName || "Caller")}:</strong> ${escHtml(t.text)}
               </div>
             </div>
           `;
         }).join("");
         const sum = sess.callSummary;
-        const bullets = sum && Array.isArray(sum.highlights) ? sum.highlights.map(h => `<li>${h}</li>`).join("") : "";
+        const bullets = sum && Array.isArray(sum.highlights) ? sum.highlights.map(h => `<li>${escHtml(h)}</li>`).join("") : "";
         const sumHtml = sum ? `
           <div style="margin-top:8px; padding:8px; border-radius:6px; background:rgba(77,182,172,0.10); border:1px solid var(--teal); font-size:11px;">
             <div style="color:var(--teal); font-weight:bold; margin-bottom:3px;">CALL SUMMARY // TL;DR</div>
-            <div style="color:var(--text); margin-bottom:4px;">${sum.tldr || ""}</div>
+            <div style="color:var(--text); margin-bottom:4px;">${escHtml(sum.tldr || "")}</div>
             ${bullets ? `<ul style="margin:0; padding-left:16px; color:var(--muted);">${bullets}</ul>` : ""}
           </div>
         ` : "";
+        const sessBadge = renderCallSourceBadgeHtml(sess.callSource || contact.callSource || "SIM_CALL", sess.callMedia || contact.callMedia || "VOICE", false);
         const offBadge = sess.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 6px; border-radius:4px; font-size:9px; font-weight:bold;">OFFLINE SYNCED</span>` : "";
         html += `
           <div class="call-session-card">
             <div class="session-head">
-              <span>TIME: ${sess.time || "--:--"} (${sess.callState || "IDLE"}) ${offBadge}</span>
-              <span style="color:var(--teal); font-weight:bold;">DURATION: ${sess.duration || "00m 00s"}</span>
+              <span>${sessBadge} TIME: ${escHtml(sess.time || "--:--")} (${escHtml(sess.callState || "IDLE")}) ${offBadge}</span>
+              <span style="color:var(--teal); font-weight:bold;">DURATION: ${escHtml(sess.duration || "00m 00s")}</span>
             </div>
             <div class="chat-stream">${bubbles || '<span class="kpi-sub">Call connected — no speech transcript captured.</span>'}</div>
             ${sumHtml}
