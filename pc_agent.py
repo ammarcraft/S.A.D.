@@ -501,6 +501,24 @@ def load_event_history():
 def save_event_history(events):
     save_json(EVENT_HISTORY_FILE, (events or [])[-500:])
 
+def _parse_ts_ms(val, default_now: bool = True) -> float:
+    if isinstance(val, (int, float)) and val > 0:
+        return float(val) * 1000.0 if val < 1e11 else float(val)
+    if isinstance(val, str):
+        s = val.strip()
+        if s:
+            try:
+                num = float(s)
+                if num > 0:
+                    return num * 1000.0 if num < 1e11 else num
+            except Exception:
+                pass
+            try:
+                return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() * 1000.0
+            except Exception:
+                pass
+    return (time.time() * 1000.0) if default_now else 0.0
+
 def append_event_history(entry: dict):
     if not isinstance(entry, dict):
         return
@@ -509,7 +527,7 @@ def append_event_history(entry: dict):
     if eid and any(e.get("id") == eid for e in events):
         return
     events.append(entry)
-    events.sort(key=lambda x: float(x.get("timestamp") or 0))
+    events.sort(key=lambda x: _parse_ts_ms(x.get("timestamp"), default_now=False))
     save_event_history(events[-500:])
 
 def parse_gmail_fields_py(sender: str, email_or_id: str, title: str, body: str, subject: str = ""):
@@ -1843,7 +1861,7 @@ async def ingest_call_record(
 ):
     calls = load_calls()
     key = (saved_name or "").strip() or (registered_name or "").strip() or "Unknown"
-    ts_sec = (float(timestamp_ms) / 1000.0) if timestamp_ms else time.time()
+    ts_sec = (_parse_ts_ms(timestamp_ms) / 1000.0) if timestamp_ms else time.time()
     now = datetime.fromtimestamp(ts_sec)
     d_label = date_label or f"TODAY • {now.strftime('%d %b %Y').upper()}"
     t_label = call_time or now.strftime("%I:%M %p")
@@ -1920,7 +1938,7 @@ async def ingest_notification(
         resolved_subject = subject or ""
 
     summary = summarize_notification(bucket_name, comp_title, resolved_subject or title, body)
-    ts_sec = (float(timestamp_ms) / 1000.0) if timestamp_ms else time.time()
+    ts_sec = (_parse_ts_ms(timestamp_ms) / 1000.0) if timestamp_ms else time.time()
     ts_str = datetime.fromtimestamp(ts_sec).strftime("%I:%M %p")
     otp_code = str(otp_hint or "").strip() or extract_otp(f"{resolved_subject} {title} {body}", allow_standalone=(bucket_name == "messages"))
 
@@ -2131,7 +2149,7 @@ async def process_command(data: dict, reply_fn):
     elif action == "BATCH_SYNC":
         events = data.get("events", [])
         if isinstance(events, list):
-            events_sorted = sorted(events, key=lambda e: float(e.get("timestamp") or 0) if isinstance(e, dict) else 0)
+            events_sorted = sorted(events, key=lambda e: _parse_ts_ms(e.get("timestamp"), default_now=False) if isinstance(e, dict) else 0.0)
         else:
             events_sorted = []
         synced_ids = []
