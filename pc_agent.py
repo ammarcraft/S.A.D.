@@ -211,6 +211,8 @@ DB_FILE = os.path.join(BASE_DIR, "sad_users_db.json")
 CALLS_DB_FILE = os.path.join(BASE_DIR, "sad_calls_db.json")
 NOTIS_DB_FILE = os.path.join(BASE_DIR, "sad_notis_db.json")
 OTPS_DB_FILE = os.path.join(BASE_DIR, "sad_otps_db.json")
+EVENT_HISTORY_FILE = os.path.join(BASE_DIR, "sad_event_history.json")
+USER_OWN_EMAIL = "ammarkhan6211@gmail.com"
 BIO_DIR = os.path.join(BASE_DIR, "sad_biometrics")
 os.makedirs(BIO_DIR, exist_ok=True)
 
@@ -492,6 +494,107 @@ def get_clean_otps():
 def save_otps(otps_list):
     save_json(OTPS_DB_FILE, otps_list)
 
+def load_event_history():
+    data = load_json(EVENT_HISTORY_FILE, [])
+    return data if isinstance(data, list) else []
+
+def save_event_history(events):
+    save_json(EVENT_HISTORY_FILE, (events or [])[-500:])
+
+def append_event_history(entry: dict):
+    if not isinstance(entry, dict):
+        return
+    events = load_event_history()
+    eid = entry.get("id")
+    if eid and any(e.get("id") == eid for e in events):
+        return
+    events.append(entry)
+    events.sort(key=lambda x: float(x.get("timestamp") or 0))
+    save_event_history(events[-500:])
+
+def parse_gmail_fields_py(sender: str, email_or_id: str, title: str, body: str, subject: str = ""):
+    email_re = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+    clean_sender = str(sender or "").strip()
+    clean_email = str(email_or_id or "").strip().lower()
+    if clean_email == USER_OWN_EMAIL:
+        clean_email = ""
+    for chunk in (clean_sender, title, body):
+        for em in email_re.findall(str(chunk or "")):
+            low = em.lower()
+            if low != USER_OWN_EMAIL:
+                if not clean_email:
+                    clean_email = low
+                if (not clean_sender or clean_sender.lower() == USER_OWN_EMAIL) and chunk:
+                    before = str(chunk).split(em)[0].replace("From:", "").strip(" <>\"':-")
+                    if before:
+                        clean_sender = before
+                break
+    if not clean_sender or clean_sender.lower() == USER_OWN_EMAIL:
+        clean_sender = clean_email or "Gmail Sender"
+    clean_subj = str(subject or title or "New Email").strip()
+    return clean_sender, clean_email, clean_subj
+
+def summarize_call_session(turns: list, saved_name: str, duration: str) -> dict:
+    clean_turns = [t for t in (turns or []) if isinstance(t, dict) and str(t.get("text", "")).strip()]
+    if not clean_turns:
+        return {
+            "tldr": f"Call with {saved_name} ({duration}). No speech transcript captured.",
+            "highlights": [f"Duration: {duration}"],
+        }
+
+    # Optional external/local LLM hook wrapped safely in try/except with instant extractive fallback
+    llm_url = os.environ.get("SAD_LLM_ENDPOINT", "").strip()
+    if llm_url:
+        try:
+            transcript_text = "\n".join(
+                f"{'You' if (t.get('sender') == 'ME' or str(t.get('speaker', '')).lower() in ('ammar', 'you')) else saved_name}: {t.get('text')}"
+                for t in clean_turns
+            )
+            req = urllib.request.Request(
+                llm_url,
+                data=json.dumps({
+                    "prompt": f"Summarize this call with {saved_name} ({duration}) into a 1-line TL;DR and bullet action items:\n{transcript_text}",
+                    "max_tokens": 180,
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=2.5) as r:
+                res_obj = json.loads(r.read().decode("utf-8"))
+                if isinstance(res_obj, dict) and res_obj.get("tldr"):
+                    return {
+                        "tldr": str(res_obj["tldr"])[:180],
+                        "highlights": list(res_obj.get("highlights") or [])[:4],
+                    }
+        except Exception:
+            pass
+
+    action_re = re.compile(r"\b(will|call back|send|meet|tomorrow|today|tonight|bring|buy|check|remind|reach|eta|pm|am|ok|done|confirmed|otp|code)\b", re.I)
+    caller_lines, me_lines, highlights = [], [], []
+    for t in clean_turns:
+        txt = str(t.get("text", "")).strip()
+        is_me = t.get("sender") == "ME" or str(t.get("speaker", "")).lower() in ("ammar", "you")
+        who = "You" if is_me else saved_name
+        if is_me:
+            me_lines.append(txt)
+        else:
+            caller_lines.append(txt)
+        if action_re.search(txt) and len(highlights) < 4:
+            highlights.append(f"{who}: {txt}")
+
+    if not highlights:
+        for t in clean_turns[:3]:
+            is_me = t.get("sender") == "ME" or str(t.get("speaker", "")).lower() in ("ammar", "you")
+            highlights.append(f"{'You' if is_me else saved_name}: {t.get('text')}")
+
+    first_caller = caller_lines[0] if caller_lines else ""
+    tldr = (
+        f"{saved_name} ({duration}): {first_caller}" + (f" — You: {me_lines[-1]}" if me_lines else "")
+        if first_caller
+        else f"Call with {saved_name} ({duration}): {clean_turns[-1].get('text', '')}"
+    )
+    return {"tldr": tldr[:160], "highlights": highlights}
+
 def save_base64_image(user_id: str, label: str, data_url: str) -> str:
     if not data_url or not isinstance(data_url, str) or "base64," not in data_url:
         return data_url or ""
@@ -508,14 +611,20 @@ def save_base64_image(user_id: str, label: str, data_url: str) -> str:
         print(f"[BIO SAVE WARN] {label}: {e}")
         return ""
 
-def extract_otp(text: str):
+def extract_otp(text: str, allow_standalone: bool = False):
     if not text:
         return None
-    low = text.lower()
-    keywords = ("otp", "verification", "verify", "code", "pin", "passcode", "one time", "one-time", "login", "auth")
+    cleaned = re.sub(r"\+\d[\d\s-]{7,15}\d", " ", text)
+    cleaned = re.sub(r"(?:rs\.?|inr|\$|usd|eur)\s*\d[\d,.]*", " ", cleaned, flags=re.I)
+    low = cleaned.lower()
+    keywords = ("otp", "verification", "verify", "code", "pin", "passcode", "one time", "one-time", "login", "auth", "2fa")
     if any(k in low for k in keywords):
-        m = re.search(r"\b(\d{4,8})\b", text)
+        m = re.search(r"(?:^|[^0-9])(\d{4,8})(?:[^0-9]|$)", cleaned)
         if m:
+            return m.group(1)
+    if allow_standalone:
+        m = re.search(r"\b(\d{4,8})\b", cleaned)
+        if m and not re.match(r"^(?:19|20)\d{2}$", m.group(1)):
             return m.group(1)
     return None
 
@@ -864,6 +973,17 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div class="kpi-sub">Instant notification summaries appear here (preserved even if deleted on phone).</div>
       </div>
     </div>
+
+    <!-- FULL-DAY PERSISTENT EVENT & OFFLINE SYNC HISTORY -->
+    <div class="block col-12">
+      <div class="block-header">
+        <span>[08 // OFFLINE SYNCED & LIVE EVENT TIMELINE (PERSISTED)]</span>
+        <span id="historyCountBadge" class="kpi-sub">0 EVENTS STORED</span>
+      </div>
+      <div id="historyTimeline" style="max-height:190px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;">
+        <div class="kpi-sub">Waiting for phone calls, Gmail, or Messages events (saved across restarts)...</div>
+      </div>
+    </div>
   </div>
 
   <!-- ADMIN & BIOMETRIC VAULT VIEW -->
@@ -909,15 +1029,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   let notisData = { whatsapp: {}, gmail: {}, messages: {} };
   let activeNotiApp = "whatsapp";
   let activeOtps = [];
+  let historyData = [];
   let toastTimer = null;
 
   fetch("/api/comms").then(r => r.json()).then(state => {
     callsData = state.calls || {};
     notisData = state.notis || { whatsapp: {}, gmail: {}, messages: {} };
     activeOtps = state.otps || [];
+    historyData = state.history || [];
     renderCallsGrid();
     renderNotiCompartments();
     renderOtps();
+    renderHistoryTimeline();
   }).catch(() => {});
 
   function switchTab(tab) {
@@ -953,6 +1076,47 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     toastTimer = setTimeout(() => { t.style.display = "none"; }, 4500);
   }
 
+  function copyOtpCode(code, btnEl) {
+    if (!code) return;
+    navigator.clipboard.writeText(String(code)).then(() => {
+      if (btnEl) {
+        const prev = btnEl.textContent;
+        btnEl.textContent = "COPIED!";
+        setTimeout(() => { btnEl.textContent = prev; }, 1400);
+      }
+    }).catch(() => {});
+  }
+
+  function renderHistoryTimeline() {
+    const box = document.getElementById("historyTimeline");
+    const badge = document.getElementById("historyCountBadge");
+    if (!box) return;
+    if (badge) badge.textContent = historyData.length + " EVENTS STORED";
+    if (!historyData.length) {
+      box.innerHTML = `<div class="kpi-sub">Waiting for phone calls, Gmail, or Messages events...</div>`;
+      return;
+    }
+    const recent = [...historyData].slice(-40).reverse();
+    box.innerHTML = recent.map(ev => {
+      const ts = ev.timestamp ? new Date(Number(ev.timestamp)).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}) : (ev.timeLabel || "NOW");
+      const offlineBadge = ev.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 6px; border-radius:4px; font-size:9px; font-weight:bold; margin-left:6px;">OFFLINE SYNCED</span>` : "";
+      const otpBtn = ev.otp ? `<button class="btn small" style="margin-left:8px;" onclick="copyOtpCode('${ev.otp}', this)">[COPY OTP: ${ev.otp}]</button>` : "";
+      const fromLine = ev.senderEmail ? `From: ${ev.sender} (${ev.senderEmail})` : (ev.sender || "Unknown");
+      const subj = ev.subject ? `<strong>${ev.subject}</strong> — ` : "";
+      return `
+        <div class="log-row" style="align-items:flex-start; flex-wrap:wrap; gap:6px;">
+          <div style="flex:1; min-width:240px;">
+            <span style="color:var(--teal); font-weight:bold;">[${ts}] ${String(ev.app || ev.type || 'EVENT').toUpperCase()}</span>
+            ${offlineBadge}
+            <div style="font-size:11px; color:var(--text); margin-top:2px;">${fromLine}</div>
+            <div style="font-size:11px; color:#AEB7C4;">${subj}${ev.body || ''}</div>
+          </div>
+          <div>${otpBtn}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
   function renderCallsGrid() {
     const grid = document.getElementById("callsGrid");
     const allKeys = Object.keys(callsData);
@@ -972,10 +1136,16 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     }
     grid.innerHTML = list.map(c => {
       const last = (c.logs && c.logs[0]) || {};
+      const offTag = last.offlineSynced ? `<span style="color:var(--teal); font-size:9px; font-weight:bold;">OFFLINE SYNCED</span>` : "";
+      const tldr = (last.callSummary && last.callSummary.tldr) ? `<div style="font-size:10px; color:#B7C0CE; margin-bottom:6px; line-height:1.3;">${last.callSummary.tldr}</div>` : "";
       return `
         <div class="contact-card" onclick="openCallModal('${encodeURIComponent(c.key)}')">
-          <div class="contact-saved">${c.savedName}</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+            <div class="contact-saved">${c.savedName}</div>
+            ${offTag}
+          </div>
           <div class="contact-reg">${c.registeredName || "Registered Caller ID"}</div>
+          ${tldr}
           <div class="contact-meta">
             <span>${last.duration || "00m 00s"}</span>
             <span>${(c.logs || []).length} LOGS</span>
@@ -1003,23 +1173,35 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     Object.keys(grouped).forEach(dateLabel => {
       html += `<div class="date-divider">${dateLabel}</div>`;
       grouped[dateLabel].forEach(sess => {
-        const bubbles = (sess.turns || []).map(t => {
-          const isAmmar = (t.speaker || "").toLowerCase() === "ammar";
+        const turnsList = sess.callChat || sess.turns || [];
+        const bubbles = turnsList.map(t => {
+          const isMe = t.sender === "ME" || ["ammar", "you"].includes((t.speaker || "").toLowerCase());
           return `
-            <div class="bubble-row ${isAmmar ? 'right' : 'left'}">
-              <div class="bubble ${isAmmar ? 'ammar' : 'caller'}">
-                <strong>${isAmmar ? 'Ammar' : contact.savedName} -</strong> ${t.text}
+            <div class="bubble-row ${isMe ? 'right' : 'left'}">
+              <div class="bubble ${isMe ? 'ammar' : 'caller'}">
+                <strong>${isMe ? 'YOU' : contact.savedName}:</strong> ${t.text}
               </div>
             </div>
           `;
         }).join("");
+        const sum = sess.callSummary;
+        const bullets = sum && Array.isArray(sum.highlights) ? sum.highlights.map(h => `<li>${h}</li>`).join("") : "";
+        const sumHtml = sum ? `
+          <div style="margin-top:8px; padding:8px; border-radius:6px; background:rgba(77,182,172,0.10); border:1px solid var(--teal); font-size:11px;">
+            <div style="color:var(--teal); font-weight:bold; margin-bottom:3px;">CALL SUMMARY // TL;DR</div>
+            <div style="color:var(--text); margin-bottom:4px;">${sum.tldr || ""}</div>
+            ${bullets ? `<ul style="margin:0; padding-left:16px; color:var(--muted);">${bullets}</ul>` : ""}
+          </div>
+        ` : "";
+        const offBadge = sess.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 6px; border-radius:4px; font-size:9px; font-weight:bold;">OFFLINE SYNCED</span>` : "";
         html += `
           <div class="call-session-card">
             <div class="session-head">
-              <span>TIME: ${sess.time || "--:--"}</span>
+              <span>TIME: ${sess.time || "--:--"} (${sess.callState || "IDLE"}) ${offBadge}</span>
               <span style="color:var(--teal); font-weight:bold;">DURATION: ${sess.duration || "00m 00s"}</span>
             </div>
             <div class="chat-stream">${bubbles || '<span class="kpi-sub">Call connected — no speech transcript captured.</span>'}</div>
+            ${sumHtml}
           </div>
         `;
       });
@@ -1042,17 +1224,31 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       return;
     }
     box.innerHTML = groups.map(g => {
-      const itemsHtml = (g.items || []).slice(0, 6).map(it => `
-        <div class="noti-summary" style="margin-top:4px; border-top:1px dashed #2A313E; padding-top:4px;">
-          <span style="color:var(--amber); font-size:10px;">[${it.time}]</span> ${it.summary}
-          ${it.deletedOnPhone ? `<span class="anti-del-badge">DELETED ON PHONE • SAVED</span>` : ""}
-        </div>
-      `).join("");
+      const itemsHtml = (g.items || []).slice(0, 6).map(it => {
+        const offTag = it.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; margin-left:6px;">OFFLINE SYNCED</span>` : "";
+        const otpBtn = it.otp ? `<button class="btn small" style="margin-left:6px; padding:2px 6px;" onclick="copyOtpCode('${it.otp}', this)">[COPY OTP: ${it.otp}]</button>` : "";
+        const subj = it.subject ? `<div style="font-size:11px; color:var(--teal); font-weight:bold;">Subject: ${it.subject}</div>` : "";
+        return `
+          <div class="noti-summary" style="margin-top:4px; border-top:1px dashed #2A313E; padding-top:4px;">
+            <div>
+              <span style="color:var(--amber); font-size:10px;">[${it.time}]</span>
+              ${offTag}${otpBtn}
+              ${it.deletedOnPhone ? `<span class="anti-del-badge">DELETED ON PHONE • SAVED</span>` : ""}
+            </div>
+            ${subj}
+            <div>${it.summary}</div>
+          </div>
+        `;
+      }).join("");
+      const subEmail = g.senderEmail ? `<div style="font-size:10px; color:var(--muted);">From: ${g.compartmentTitle} (${g.senderEmail})</div>` : "";
       return `
         <div class="noti-group">
           <div class="noti-group-head">
-            <span class="noti-sender">${g.compartmentTitle}</span>
-            <span class="kpi-sub">${(g.items || []).length} SUMMARIES</span>
+            <div>
+              <span class="noti-sender">${g.senderEmail ? "From: " + g.compartmentTitle : g.compartmentTitle}</span>
+              ${subEmail}
+            </div>
+            <span class="kpi-sub">${(g.items || []).length} ITEMS</span>
           </div>
           ${itemsHtml}
         </div>
@@ -1074,12 +1270,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       const mm = String(Math.floor(rem / 60)).padStart(2, "0");
       const ss = String(rem % 60).padStart(2, "0");
       return `
-        <div class="otp-chip" onclick="navigator.clipboard.writeText('${o.code}')" title="Click to copy OTP">
+        <div class="otp-chip">
           <div>
             <div style="font-size:9px; color:var(--muted);">${o.app.toUpperCase()} • ${o.sender}</div>
             <div class="otp-code">${o.code}</div>
           </div>
           <span class="otp-timer">${mm}:${ss}</span>
+          <button class="btn small" onclick="copyOtpCode('${o.code}', this)">[COPY OTP]</button>
         </div>
       `;
     }).join("");
@@ -1128,9 +1325,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         callsData = msg.calls || {};
         notisData = msg.notis || { whatsapp: {}, gmail: {}, messages: {} };
         activeOtps = msg.otps || [];
+        historyData = msg.history || historyData;
         renderCallsGrid();
         renderNotiCompartments();
         renderOtps();
+        renderHistoryTimeline();
         if (msg.popup) showNotiPopup(msg.popup.app, msg.popup.sender, msg.popup.summary);
       }
       if (msg.type === "TEST_REPORT") {
@@ -1311,7 +1510,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             payload = json.dumps({
                 "calls": load_calls(),
                 "notis": load_notis(),
-                "otps": get_clean_otps()
+                "otps": get_clean_otps(),
+                "history": load_event_history(),
             }).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1445,6 +1645,13 @@ async def start_aiohttp_site():
             "calls": load_calls(),
             "notis": load_notis(),
             "otps": get_clean_otps(),
+            "history": load_event_history(),
+        })
+
+    async def handle_history(_request):
+        return aiohttp_web.json_response({
+            "ok": True,
+            "events": load_event_history(),
         })
 
     async def handle_get_tunnel(_request):
@@ -1580,6 +1787,7 @@ async def start_aiohttp_site():
     app.router.add_get("/sad-discover", handle_discover)
     app.router.add_get("/api/self-test", handle_self_test)
     app.router.add_get("/api/comms", handle_comms)
+    app.router.add_get("/api/history", handle_history)
     app.router.add_get("/api/tunnel", handle_get_tunnel)
     app.router.add_post("/api/set-tunnel", handle_set_tunnel)
     app.router.add_get("/biometrics/{tail:.*}", handle_biometrics)
@@ -1615,15 +1823,32 @@ async def push_comms_state(popup=None):
         "calls": load_calls(),
         "notis": load_notis(),
         "otps": get_clean_otps(),
+        "history": load_event_history(),
         "popup": popup
     })
 
-async def ingest_call_record(saved_name: str, registered_name: str, duration: str, turns: list, date_label: str = None, call_time: str = None):
+async def ingest_call_record(
+    saved_name: str,
+    registered_name: str,
+    duration: str,
+    turns: list,
+    date_label: str = None,
+    call_time: str = None,
+    call_summary: dict = None,
+    call_state: str = "IDLE",
+    offline_synced: bool = False,
+    event_id: str = None,
+    timestamp_ms: int = None,
+    silent: bool = False,
+):
     calls = load_calls()
-    key = saved_name.strip() or registered_name.strip() or "Unknown"
-    now = datetime.now()
+    key = (saved_name or "").strip() or (registered_name or "").strip() or "Unknown"
+    ts_sec = (float(timestamp_ms) / 1000.0) if timestamp_ms else time.time()
+    now = datetime.fromtimestamp(ts_sec)
     d_label = date_label or f"TODAY • {now.strftime('%d %b %Y').upper()}"
     t_label = call_time or now.strftime("%I:%M %p")
+    chat_turns = turns if isinstance(turns, list) else []
+    summary_obj = call_summary if isinstance(call_summary, dict) and call_summary.get("tldr") else summarize_call_session(chat_turns, key, duration)
 
     entry = calls.setdefault(key, {
         "key": key,
@@ -1634,54 +1859,115 @@ async def ingest_call_record(saved_name: str, registered_name: str, duration: st
     if registered_name:
         entry["registeredName"] = registered_name
     entry["logs"].insert(0, {
+        "id": event_id or f"call_{int(ts_sec * 1000)}",
         "dateLabel": d_label,
         "time": t_label,
         "duration": duration,
-        "turns": turns
+        "callState": call_state,
+        "turns": chat_turns,
+        "callChat": chat_turns,
+        "callSummary": summary_obj,
+        "offlineSynced": offline_synced,
     })
     save_calls(calls)
-    await push_comms_state()
-    await emit_log("CALL_LOGGED", f"{saved_name} ({duration}) stored in Calls Vault", "PASS")
+    append_event_history({
+        "id": event_id or f"call_{int(ts_sec * 1000)}",
+        "type": call_state or "CALL_EVENT",
+        "app": "phone",
+        "sender": saved_name or key,
+        "senderEmail": registered_name or "",
+        "subject": f"{call_state} ({duration})",
+        "body": summary_obj.get("tldr", f"Call with {key}"),
+        "otp": "",
+        "callChat": chat_turns,
+        "callSummary": summary_obj,
+        "offlineSynced": offline_synced,
+        "timestamp": int(ts_sec * 1000),
+    })
+    if not silent:
+        await push_comms_state()
+    await emit_log("CALL_LOGGED", f"{saved_name} ({duration}) stored{' [OFFLINE SYNCED]' if offline_synced else ''}", "PASS")
 
-async def ingest_notification(app: str, sender: str, email_or_id: str, title: str, body: str):
-    app_key = app.lower()
+async def ingest_notification(
+    app: str,
+    sender: str,
+    email_or_id: str,
+    title: str,
+    body: str,
+    sender_email: str = "",
+    subject: str = "",
+    otp_hint: str = "",
+    offline_synced: bool = False,
+    event_id: str = None,
+    timestamp_ms: int = None,
+    silent: bool = False,
+):
+    app_key = (app or "messages").lower()
     if "whatsapp" in app_key:
         bucket_name = "whatsapp"
         comp_title = sender or email_or_id or "WhatsApp Contact"
+        resolved_email = ""
+        resolved_subject = subject or ""
     elif "gmail" in app_key or "mail" in app_key:
         bucket_name = "gmail"
-        comp_title = email_or_id or sender or "unknown@gmail.com"
+        comp_title, resolved_email, resolved_subject = parse_gmail_fields_py(
+            sender, sender_email or email_or_id, title, body, subject
+        )
     else:
         bucket_name = "messages"
         comp_title = sender or email_or_id or "SMS Sender"
+        resolved_email = ""
+        resolved_subject = subject or ""
 
-    summary = summarize_notification(bucket_name, sender, title, body)
-    ts_str = datetime.now().strftime("%I:%M %p")
+    summary = summarize_notification(bucket_name, comp_title, resolved_subject or title, body)
+    ts_sec = (float(timestamp_ms) / 1000.0) if timestamp_ms else time.time()
+    ts_str = datetime.fromtimestamp(ts_sec).strftime("%I:%M %p")
+    otp_code = str(otp_hint or "").strip() or extract_otp(f"{resolved_subject} {title} {body}", allow_standalone=(bucket_name == "messages"))
+
     notis = load_notis()
     app_bucket = notis.setdefault(bucket_name, {})
-    group = app_bucket.setdefault(comp_title, {"compartmentTitle": comp_title, "items": []})
-    item_id = f"n_{int(time.time() * 1000)}"
+    group = app_bucket.setdefault(comp_title, {"compartmentTitle": comp_title, "senderEmail": resolved_email, "items": []})
+    if resolved_email:
+        group["senderEmail"] = resolved_email
+    item_id = event_id or f"n_{int(ts_sec * 1000)}"
     group["items"].insert(0, {
         "id": item_id,
         "time": ts_str,
+        "subject": resolved_subject,
         "summary": summary,
+        "otp": otp_code or "",
+        "offlineSynced": offline_synced,
         "deletedOnPhone": False
     })
     save_notis(notis)
 
-    otp_code = extract_otp(f"{title} {body}")
+    append_event_history({
+        "id": item_id,
+        "type": "NOTI_EVENT",
+        "app": bucket_name,
+        "sender": comp_title,
+        "senderEmail": resolved_email,
+        "subject": resolved_subject,
+        "body": summary,
+        "otp": otp_code or "",
+        "offlineSynced": offline_synced,
+        "timestamp": int(ts_sec * 1000),
+    })
+
     if otp_code:
         otps = get_clean_otps()
-        otps.insert(0, {
-            "code": otp_code,
-            "app": bucket_name,
-            "sender": comp_title,
-            "expiresAt": time.time() + 600
-        })
-        save_otps(otps)
+        if not any(o.get("code") == otp_code and o.get("sender") == comp_title for o in otps):
+            otps.insert(0, {
+                "code": otp_code,
+                "app": bucket_name,
+                "sender": comp_title,
+                "expiresAt": time.time() + 600
+            })
+            save_otps(otps)
         await emit_log("OTP_VAULT", f"Captured OTP {otp_code} ({bucket_name}) — 10m timer active", "PASS", alert=True)
 
-    await push_comms_state(popup={"app": bucket_name, "sender": comp_title, "summary": summary})
+    if not silent:
+        await push_comms_state(popup={"app": bucket_name, "sender": comp_title, "summary": summary})
     await emit_log("NOTI_SUMMARY", f"[{bucket_name.upper()}] {comp_title}: {summary[:38]}", "PASS")
 
 async def continuous_edge_glide_loop():
@@ -1815,9 +2101,14 @@ async def process_command(data: dict, reply_fn):
             saved_name=data.get("savedName", "Unknown"),
             registered_name=data.get("registeredName", ""),
             duration=data.get("duration", "00m 00s"),
-            turns=data.get("turns", []),
+            turns=data.get("callChat") or data.get("turns", []),
             date_label=data.get("dateLabel"),
             call_time=data.get("time"),
+            call_summary=data.get("callSummary"),
+            call_state=data.get("callState", "IDLE"),
+            offline_synced=bool(data.get("offlineSynced", False)),
+            event_id=data.get("id"),
+            timestamp_ms=data.get("timestamp"),
         )
         await reply_fn({"type": "ACK", "action": "CALL_EVENT", "status": "OK"})
 
@@ -1828,8 +2119,69 @@ async def process_command(data: dict, reply_fn):
             email_or_id=data.get("emailOrId", ""),
             title=data.get("title", ""),
             body=data.get("body", ""),
+            sender_email=data.get("senderEmail", ""),
+            subject=data.get("subject", ""),
+            otp_hint=data.get("otp", ""),
+            offline_synced=bool(data.get("offlineSynced", False)),
+            event_id=data.get("id"),
+            timestamp_ms=data.get("timestamp"),
         )
         await reply_fn({"type": "ACK", "action": action, "status": "OK"})
+
+    elif action == "BATCH_SYNC":
+        events = data.get("events", [])
+        if isinstance(events, list):
+            events_sorted = sorted(events, key=lambda e: float(e.get("timestamp") or 0) if isinstance(e, dict) else 0)
+        else:
+            events_sorted = []
+        synced_ids = []
+        for ev in events_sorted:
+            if not isinstance(ev, dict):
+                continue
+            eid = ev.get("id")
+            ev_type = str(ev.get("type") or "").upper()
+            ev_app = str(ev.get("app") or "").lower()
+            if ev_app == "phone" or ev_type in ("RINGING", "OFFHOOK", "IDLE", "MISSED", "INCOMING", "OUTGOING", "CALL_EVENT"):
+                await ingest_call_record(
+                    saved_name=ev.get("savedName") or ev.get("sender") or "Unknown",
+                    registered_name=ev.get("registeredName") or ev.get("senderEmail") or "",
+                    duration=ev.get("duration") or "00m 00s",
+                    turns=ev.get("callChat") or [],
+                    call_summary=ev.get("callSummary"),
+                    call_state=ev.get("callState") or ev_type or "IDLE",
+                    offline_synced=True,
+                    event_id=eid,
+                    timestamp_ms=ev.get("timestamp"),
+                    silent=True,
+                )
+            elif ev_type == "NOTI_DELETED_ON_PHONE":
+                append_event_history({**ev, "offlineSynced": True})
+            else:
+                await ingest_notification(
+                    app=ev.get("app") or "messages",
+                    sender=ev.get("sender") or "",
+                    email_or_id=ev.get("senderEmail") or ev.get("sender") or "",
+                    title=ev.get("subject") or "",
+                    body=ev.get("body") or "",
+                    sender_email=ev.get("senderEmail") or "",
+                    subject=ev.get("subject") or "",
+                    otp_hint=ev.get("otp") or "",
+                    offline_synced=True,
+                    event_id=eid,
+                    timestamp_ms=ev.get("timestamp"),
+                    silent=True,
+                )
+            if eid:
+                synced_ids.append(eid)
+
+        await push_comms_state()
+        await emit_log("BATCH_SYNC", f"Synced {len(synced_ids)} offline events into sad_event_history.json", "PASS", alert=bool(synced_ids))
+        await reply_fn({
+            "type": "SYNC_ACK",
+            "syncedCount": len(synced_ids),
+            "syncedIds": synced_ids,
+            "ts": int(time.time() * 1000),
+        })
 
     elif action == "NOTI_DELETED_ON_PHONE":
         notis = load_notis()
