@@ -1,0 +1,62 @@
+[
+  {
+    "id": "msg_1797359254596_4xezk",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "Rais Khan",
+    "senderEmail": "",
+    "subject": "Rais Khan",
+    "body": "📷 Sent a photo",
+    "otp": "",
+    "offlineSynced": true,
+    "timestamp": 1797359254504
+  },
+  {
+    "id": "msg_1797359260255_mtkng",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "+91 78220 18384",
+    "senderEmail": "",
+    "subject": "+91 78220 18384",
+    "body": "No problem",
+    "otp": "",
+    "offlineSynced": true,
+    "timestamp": 1797359260254
+  },
+  {
+    "id": "msg_1797359273517_yhgyr",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "General (2 messages): ~ Omkar",
+    "senderEmail": "",
+    "subject": "General (2 messages): ~ Omkar",
+    "body": "imeant mostly hasn't opted for smart living , ig same reasons",
+    "otp": "",
+    "offlineSynced": true,
+    "timestamp": 1797359273516
+  },
+  {
+    "id": "msg_1797359283508_imgh9",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "General (3 messages): ~ 𒌐",
+    "senderEmail": "",
+    "subject": "General (3 messages): ~ 𒌐",
+    "body": "💟 Sent a sticker",
+    "otp": "",
+    "offlineSynced": true,
+    "timestamp": 1797359283502
+  },
+  {
+    "id": "msg_1797359287573_1u8ip",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "Rais Khan",
+    "senderEmail": "",
+    "subject": "Rais Khan",
+    "body": "📷 Sent a photo",
+    "otp": "",
+    "offlineSynced": true,
+    "timestamp": 1797359287572
+  }
+]

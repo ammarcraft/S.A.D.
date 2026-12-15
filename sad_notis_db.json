@@ -1199,6 +1199,75 @@
           "deletedOnPhone": false
         }
       ]
+    },
+    "Rais Khan": {
+      "compartmentTitle": "Rais Khan",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797359287573_1u8ip",
+          "time": "11:58 PM",
+          "subject": "Rais Khan",
+          "summary": "📷 Sent a photo",
+          "otp": "",
+          "offlineSynced": true,
+          "deletedOnPhone": false
+        },
+        {
+          "id": "msg_1797359254596_4xezk",
+          "time": "11:57 PM",
+          "subject": "Rais Khan",
+          "summary": "📷 Sent a photo",
+          "otp": "",
+          "offlineSynced": true,
+          "deletedOnPhone": false
+        }
+      ]
+    },
+    "+91 78220 18384": {
+      "compartmentTitle": "+91 78220 18384",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797359260255_mtkng",
+          "time": "11:57 PM",
+          "subject": "+91 78220 18384",
+          "summary": "No problem",
+          "otp": "",
+          "offlineSynced": true,
+          "deletedOnPhone": false
+        }
+      ]
+    },
+    "General (2 messages): ~ Omkar": {
+      "compartmentTitle": "General (2 messages): ~ Omkar",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797359273517_yhgyr",
+          "time": "11:57 PM",
+          "subject": "General (2 messages): ~ Omkar",
+          "summary": "imeant mostly hasn't opted for smart living , ig same reasons",
+          "otp": "",
+          "offlineSynced": true,
+          "deletedOnPhone": false
+        }
+      ]
+    },
+    "General (3 messages): ~ 𒌐": {
+      "compartmentTitle": "General (3 messages): ~ 𒌐",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797359283508_imgh9",
+          "time": "11:58 PM",
+          "subject": "General (3 messages): ~ 𒌐",
+          "summary": "💟 Sent a sticker",
+          "otp": "",
+          "offlineSynced": true,
+          "deletedOnPhone": false
+        }
+      ]
     }
   },
   "gmail": {
