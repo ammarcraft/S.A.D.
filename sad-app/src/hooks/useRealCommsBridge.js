@@ -11,8 +11,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Contacts from 'expo-contacts';
 import * as Notifications from 'expo-notifications';
 import {
+  extractPhoneNumber,
+  normalizePhone10,
+  parseCallerIdNotification,
   parseGmailNotification,
   parseMessagingNotification,
+  parseWhatsAppCallNotification,
   summarizeCallTranscript,
 } from '../utils/commsParser';
 
@@ -30,6 +34,12 @@ const TARGET_PACKAGES = {
   messages: 'messages',
   'com.google.android.as': 'live_caption',
   live_caption: 'live_caption',
+  'com.google.android.dialer': 'dialer',
+  'com.android.dialer': 'dialer',
+  'com.android.incallui': 'dialer',
+  'com.truecaller': 'dialer',
+  dialer: 'dialer',
+  truecaller: 'dialer',
 };
 
 function formatDurationMMSS(msOrSec, isSeconds = false) {
@@ -71,19 +81,27 @@ async function writeOfflineQueue(list) {
 function buildStructuredOfflineEvent(payload) {
   const now = payload.timestamp || Date.now();
   if (payload.action === 'CALL_EVENT') {
+    const src = payload.callSource || 'SIM_CALL';
+    const media = payload.callMedia || 'VOICE';
     return {
       id: payload.id || makeEventId('call'),
+      callId: payload.callId || payload.id || '',
       type: payload.callType || payload.callState || 'CALL_EVENT',
       callState: payload.callState || 'IDLE',
-      app: 'phone',
-      sender: payload.savedName || 'Unknown',
-      senderEmail: payload.registeredName || '',
-      subject: `${payload.callState || 'IDLE'} (${payload.duration || '00m 00s'})`,
+      callType: payload.callType || 'INCOMING',
+      callSource: src,
+      callMedia: media,
+      app: src === 'WHATSAPP_CALL' ? 'whatsapp' : 'phone',
+      sender: payload.savedName || payload.number || 'Unsaved Caller',
+      senderEmail: payload.registeredName || payload.number || '',
+      subject: `${src === 'WHATSAPP_CALL' ? `WHATSAPP ${media}` : 'SIM CALL'} • ${payload.callState || 'IDLE'} (${payload.duration || '00m 00s'})`,
       body: payload.callSummary?.tldr || `${payload.callType || 'CALL'} • ${payload.duration || '00m 00s'}`,
       otp: '',
       duration: payload.duration || '00m 00s',
-      savedName: payload.savedName || 'Unknown',
-      registeredName: payload.registeredName || 'Unknown ID',
+      savedName: payload.savedName || payload.number || 'Unsaved Caller',
+      registeredName: payload.registeredName || payload.number || 'Unsaved Caller ID',
+      number: payload.number || '',
+      isUnsaved: Boolean(payload.isUnsaved),
       callChat: Array.isArray(payload.callChat) ? payload.callChat : [],
       callSummary: payload.callSummary || null,
       timestamp: now,
@@ -112,9 +130,30 @@ function mapRawNotificationToPayload(ev, isRemoved = false) {
   if (!appKey) return null;
 
   if (appKey === 'live_caption') {
+    if (isRemoved) return null;
     const captionText = String(ev.bigText || ev.body || ev.text || ev.textLines || ev.title || '').trim();
     if (!captionText) return null;
     return { action: 'LIVE_CAPTION_TEXT', text: captionText, timestamp: Date.now() };
+  }
+
+  if (appKey === 'dialer') {
+    if (isRemoved) return null;
+    const parsedCallerId = parseCallerIdNotification(ev);
+    if (!parsedCallerId) return null;
+    return {
+      action: 'CALLER_ID_HINT',
+      packageName: pkg,
+      number: parsedCallerId.number,
+      registeredName: parsedCallerId.registeredName,
+      timestamp: Number(ev.timestamp) || Date.now(),
+    };
+  }
+
+  if (appKey === 'whatsapp') {
+    const waCall = parseWhatsAppCallNotification(ev, isRemoved);
+    if (waCall) {
+      return { action: 'WA_CALL_STATE', ...waCall };
+    }
   }
 
   if (isRemoved) {
