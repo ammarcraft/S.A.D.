@@ -771,11 +771,13 @@ function SadAppShell() {
               <CallTranscriptCard
                 callSession={commsBridge.callSession}
                 lastCallSummaryRecord={commsBridge.lastCallSummaryRecord}
+                callContacts={commsBridge.callContacts}
                 activeSpeaker={commsBridge.activeSpeaker}
                 onToggleSpeaker={commsBridge.toggleActiveSpeaker}
                 onAddNoteTurn={commsBridge.recordCallSpeechTurn}
                 onFinalizeCall={() => commsBridge.finalizeActiveCall()}
                 onDismissSummary={commsBridge.dismissCallSummary}
+                onSaveCallerName={commsBridge.saveContactLabel}
               />
 
               <ModeActionDeck
