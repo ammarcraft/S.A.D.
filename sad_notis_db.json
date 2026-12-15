@@ -1143,6 +1143,28 @@
           "deletedOnPhone": false
         }
       ]
+    },
+    "General (365 messages): ~ Vansh Singla CSE 2027": {
+      "compartmentTitle": "General (365 messages): ~ Vansh Singla CSE 2027",
+      "items": [
+        {
+          "id": "n_1797356316635",
+          "time": "11:08 PM",
+          "summary": "Hi folks!",
+          "deletedOnPhone": false
+        }
+      ]
+    },
+    "General": {
+      "compartmentTitle": "General",
+      "items": [
+        {
+          "id": "n_1797356316652",
+          "time": "11:08 PM",
+          "summary": "365 new messages",
+          "deletedOnPhone": false
+        }
+      ]
     }
   },
   "gmail": {
