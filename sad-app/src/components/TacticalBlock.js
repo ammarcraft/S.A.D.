@@ -10,6 +10,7 @@ export function TacticalBlock({
   children,
   style,
   borderColor = COLORS.border,
+  backgroundColor,
   showCorners = true,
   padding = 10,
 }) {
@@ -20,6 +21,7 @@ export function TacticalBlock({
         style={[
           styles.blockFace,
           { borderColor, padding },
+          backgroundColor ? { backgroundColor } : null,
         ]}
       >
         {showCorners && (
