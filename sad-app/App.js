@@ -54,6 +54,7 @@ import PrivacyShutterOverlay from './src/components/PrivacyShutterOverlay';
 import EclipseFloatingOrb from './src/components/EclipseFloatingOrb';
 import PrivacyControlCard from './src/components/PrivacyControlCard';
 import PrivacySettingsModal from './src/components/PrivacySettingsModal';
+import CallTranscriptCard from './src/components/CallTranscriptCard';
 
 function SadAppShell() {
   const { isAccessEnabled, accessChangeSeq } = usePrivacy();
@@ -228,19 +229,29 @@ function SadAppShell() {
   }, []);
 
   const executeVoiceCommandRef = useRef(null);
+  const commsBridgeRef = useRef(null);
 
   const handleVoiceResult = useCallback((msg) => {
     if (!msg) return;
+    const cleanTranscript = String(msg.transcript || '').trim();
+    if (cleanTranscript && commsBridgeRef.current?.callSession?.active) {
+      commsBridgeRef.current.recordCallSpeechTurn(null, cleanTranscript, 'VOICE');
+    }
     // Accept mode switches ONLY from high-confidence PC-transcribed commands while PC bridge is LIVE
     if (msg.matched && msg.command && bridgeRef.current?.isConnected) {
-      const cleanTranscript = String(msg.transcript || '').trim();
       if (cleanTranscript && executeVoiceCommandRef.current) {
         executeVoiceCommandRef.current(msg.command, cleanTranscript, {
           fromTranscribedBridge: true,
         });
       }
-    } else if (msg.transcript) {
-      setLastHeardPhrase(msg.transcript);
+    } else if (cleanTranscript) {
+      setLastHeardPhrase(cleanTranscript);
+    }
+  }, []);
+
+  const handleSyncAck = useCallback((msg) => {
+    if (commsBridgeRef.current?.handleSyncAck) {
+      commsBridgeRef.current.handleSyncAck(msg);
     }
   }, []);
 
@@ -251,6 +262,7 @@ function SadAppShell() {
     onUsersList: handleUsersListFromPc,
     onSensitivityUpdate: (val) => setSensitivity(val),
     onVoiceResult: handleVoiceResult,
+    onSyncAck: handleSyncAck,
   });
   bridgeRef.current = bridge;
 
@@ -261,6 +273,7 @@ function SadAppShell() {
     isAccessEnabled,
     accessChangeSeq,
   });
+  commsBridgeRef.current = commsBridge;
 
   const handleLogBreach = useCallback(
     (reason) => {
@@ -785,6 +798,16 @@ function SadAppShell() {
                 tapState={deskTap.tapState}
                 onTestDoubleTap={deskTap.simulateDoubleTap}
                 lastPayload={bridge.lastPayload}
+              />
+
+              <CallTranscriptCard
+                callSession={commsBridge.callSession}
+                lastCallSummaryRecord={commsBridge.lastCallSummaryRecord}
+                activeSpeaker={commsBridge.activeSpeaker}
+                onToggleSpeaker={commsBridge.toggleActiveSpeaker}
+                onAddNoteTurn={commsBridge.recordCallSpeechTurn}
+                onFinalizeCall={() => commsBridge.finalizeActiveCall()}
+                onDismissSummary={commsBridge.dismissCallSummary}
               />
             </ScrollView>
           </BlurTargetView>
