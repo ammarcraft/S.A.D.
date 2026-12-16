@@ -27,6 +27,7 @@ import {
 export const OFFLINE_EVENT_QUEUE_KEY = '@sad_offline_event_queue';
 export const CALL_CONTACTS_STORAGE_KEY = '@sad_call_contacts_v1';
 export const NOTI_GROUPS_STORAGE_KEY = '@sad_noti_groups_v1';
+export const RESET_V1_FLAG_KEY = '@sad_reset_v1';
 const MAX_OFFLINE_QUEUE = 500;
 const NOTI_DEDUP_WINDOW_MS = 5000;
 
@@ -327,27 +328,54 @@ export function useRealCommsBridge({
   const lastCaptionTextRef = useRef({ text: '', ts: 0 });
 
   useEffect(() => {
-    readOfflineQueue().then((list) => setOfflineQueueCount(list.length));
-    AsyncStorage.getItem(CALL_CONTACTS_STORAGE_KEY)
-      .then((raw) => {
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setCallContacts(parsed);
-      })
-      .catch(() => {});
-    AsyncStorage.getItem(NOTI_GROUPS_STORAGE_KEY)
-      .then((raw) => {
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          setNotiGroups({
-            whatsapp: parsed.whatsapp || {},
-            gmail: parsed.gmail || {},
-            messages: parsed.messages || {},
-          });
+    let mounted = true;
+    (async () => {
+      try {
+        const resetDone = await AsyncStorage.getItem(RESET_V1_FLAG_KEY);
+        if (resetDone !== 'true') {
+          await AsyncStorage.multiRemove([
+            OFFLINE_EVENT_QUEUE_KEY,
+            CALL_CONTACTS_STORAGE_KEY,
+            NOTI_GROUPS_STORAGE_KEY,
+          ]);
+          await AsyncStorage.setItem(RESET_V1_FLAG_KEY, 'true');
+          if (mounted) {
+            setOfflineQueueCount(0);
+            setCallContacts([]);
+            setNotiGroups({ whatsapp: {}, gmail: {}, messages: {} });
+            setLastCallSummaryRecord(null);
+          }
+          return;
         }
-      })
-      .catch(() => {});
+      } catch (_e) {}
+
+      readOfflineQueue().then((list) => {
+        if (mounted) setOfflineQueueCount(list.length);
+      });
+      AsyncStorage.getItem(CALL_CONTACTS_STORAGE_KEY)
+        .then((raw) => {
+          if (!raw || !mounted) return;
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) setCallContacts(parsed);
+        })
+        .catch(() => {});
+      AsyncStorage.getItem(NOTI_GROUPS_STORAGE_KEY)
+        .then((raw) => {
+          if (!raw || !mounted) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            setNotiGroups({
+              whatsapp: parsed.whatsapp || {},
+              gmail: parsed.gmail || {},
+              messages: parsed.messages || {},
+            });
+          }
+        })
+        .catch(() => {});
+    })();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const persistNotificationItem = useCallback((payload) => {
@@ -1083,6 +1111,39 @@ export function useRealCommsBridge({
     []
   );
 
+  const clearLocalCommsState = useCallback(async () => {
+    inFlightBatchIdsRef.current = [];
+    lastNotiDedupRef.current.clear();
+    setOfflineQueueCount(0);
+    setCallContacts([]);
+    setNotiGroups({ whatsapp: {}, gmail: {}, messages: {} });
+    setLastCallSummaryRecord(null);
+    setLatestCommsAlert(null);
+    setCallSession({
+      active: false,
+      callId: '',
+      callState: 'IDLE',
+      callType: 'INCOMING',
+      callSource: 'SIM_CALL',
+      callMedia: 'VOICE',
+      connectedAt: null,
+      phoneNumber: '',
+      number: '',
+      isUnsaved: false,
+      savedName: 'Unknown',
+      registeredName: '',
+      duration: '00m 00s',
+      callChat: [],
+    });
+    try {
+      await AsyncStorage.multiRemove([
+        OFFLINE_EVENT_QUEUE_KEY,
+        CALL_CONTACTS_STORAGE_KEY,
+        NOTI_GROUPS_STORAGE_KEY,
+      ]);
+    } catch (_e) {}
+  }, []);
+
   const clearCommsAlert = useCallback(() => setLatestCommsAlert(null), []);
   const dismissCallSummary = useCallback(() => setLastCallSummaryRecord(null), []);
 
@@ -1092,6 +1153,7 @@ export function useRealCommsBridge({
     openNotificationAccessSettings,
     latestCommsAlert,
     clearCommsAlert,
+    clearLocalCommsState,
     callSession,
     lastCallSummaryRecord,
     callContacts,

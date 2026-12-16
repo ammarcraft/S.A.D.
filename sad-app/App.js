@@ -258,6 +258,12 @@ function SadAppShell() {
     }
   }, []);
 
+  const handleRemoteStateCleared = useCallback(() => {
+    if (commsBridgeRef.current?.clearLocalCommsState) {
+      commsBridgeRef.current.clearLocalCommsState();
+    }
+  }, []);
+
   const bridge = usePcBridge({
     isAccessEnabled,
     accessChangeSeq,
@@ -266,6 +272,7 @@ function SadAppShell() {
     onSensitivityUpdate: (val) => setSensitivity(val),
     onVoiceResult: handleVoiceResult,
     onSyncAck: handleSyncAck,
+    onStateCleared: handleRemoteStateCleared,
   });
   bridgeRef.current = bridge;
 
@@ -277,6 +284,15 @@ function SadAppShell() {
     accessChangeSeq,
   });
   commsBridgeRef.current = commsBridge;
+
+  const handleClearAllComms = useCallback(async () => {
+    if (commsBridgeRef.current?.clearLocalCommsState) {
+      await commsBridgeRef.current.clearLocalCommsState();
+    }
+    if (bridgeRef.current?.clearAllOnPc) {
+      await bridgeRef.current.clearAllOnPc();
+    }
+  }, []);
 
   const handleLogBreach = useCallback(
     (reason) => {
@@ -796,9 +812,13 @@ function SadAppShell() {
                 onFinalizeCall={() => commsBridge.finalizeActiveCall()}
                 onDismissSummary={commsBridge.dismissCallSummary}
                 onSaveCallerName={commsBridge.saveContactLabel}
+                onClearAll={handleClearAllComms}
               />
 
-              <NotificationHubCard notiGroups={commsBridge.notiGroups} />
+              <NotificationHubCard
+                notiGroups={commsBridge.notiGroups}
+                onClearAll={handleClearAllComms}
+              />
 
               <ModeActionDeck
                 activeMode={activeMode}

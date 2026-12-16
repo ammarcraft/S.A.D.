@@ -61,7 +61,7 @@ const APP_TABS = [
   { id: 'messages', SvgIcon: MessagesSvg },
 ];
 
-export default function NotificationHubCard({ notiGroups = {} }) {
+export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
   const [activeApp, setActiveApp] = useState('whatsapp');
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [selectedTitle, setSelectedTitle] = useState(null);
@@ -101,17 +101,32 @@ export default function NotificationHubCard({ notiGroups = {} }) {
         padding={10}
         style={styles.card}
       >
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => {
-            Haptics.selectionAsync().catch(() => {});
-            setDrawerOpen((v) => !v);
-          }}
-          style={styles.headRow}
-        >
-          <Text style={styles.headTitle}>[+] NOTIFICATIONS ({totalCount})</Text>
-          <Text style={styles.headToggle}>{drawerOpen ? '[HIDE]' : '[OPEN]'}</Text>
-        </TouchableOpacity>
+        <View style={styles.headRow}>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              setDrawerOpen((v) => !v);
+            }}
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+          >
+            <Text style={styles.headTitle}>[+] NOTIFICATIONS ({totalCount})</Text>
+            <Text style={styles.headToggle}>{drawerOpen ? '[HIDE]' : '[OPEN]'}</Text>
+          </TouchableOpacity>
+          {Boolean(onClearAll) && (
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+                setSelectedTitle(null);
+                onClearAll();
+              }}
+              style={styles.clearAllBtn}
+            >
+              <Text style={styles.clearAllBtnText}>[CLEAR ALL]</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
         {/* Brand SVG Logo Selector Tabs with Deep Black Active Surface + Drop Shadow */}
         <View style={styles.logoTabRow}>
@@ -290,6 +305,21 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 8,
+    gap: 8,
+  },
+  clearAllBtn: {
+    borderWidth: 1,
+    borderColor: COLORS.alert,
+    backgroundColor: 'rgba(229, 115, 115, 0.14)',
+    borderRadius: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  clearAllBtnText: {
+    color: COLORS.alert,
+    fontSize: 8.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
   },
   headTitle: {
     color: COLORS.textPrimary,

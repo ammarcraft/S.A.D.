@@ -28,6 +28,7 @@ function CallTranscriptCard({
   onFinalizeCall,
   onDismissSummary,
   onSaveCallerName,
+  onClearAll,
 }) {
   const [noteInput, setNoteInput] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(true);
@@ -234,21 +235,36 @@ function CallTranscriptCard({
           padding={10}
           style={styles.cardWrap}
         >
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {});
-              setDrawerOpen((v) => !v);
-            }}
-            style={styles.drawerHead}
-          >
-            <Text style={styles.drawerTitle}>
-              [+] CALLS ({contacts.length})
-            </Text>
-            <Text style={styles.drawerToggle}>
-              {drawerOpen ? '[HIDE]' : '[OPEN]'}
-            </Text>
-          </TouchableOpacity>
+          <View style={styles.drawerHead}>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                setDrawerOpen((v) => !v);
+              }}
+              style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+            >
+              <Text style={styles.drawerTitle}>
+                [+] CALLS ({contacts.length})
+              </Text>
+              <Text style={styles.drawerToggle}>
+                {drawerOpen ? '[HIDE]' : '[OPEN]'}
+              </Text>
+            </TouchableOpacity>
+            {Boolean(onClearAll) && (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+                  setSelectedContactKey(null);
+                  onClearAll();
+                }}
+                style={styles.clearAllBtn}
+              >
+                <Text style={styles.clearAllBtnText}>[CLEAR ALL]</Text>
+              </TouchableOpacity>
+            )}
+          </View>
 
           {drawerOpen && (
             <ScrollView
@@ -533,6 +549,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
+  },
+  clearAllBtn: {
+    borderWidth: 1,
+    borderColor: COLORS.alert,
+    backgroundColor: 'rgba(229, 115, 115, 0.14)',
+    borderRadius: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  clearAllBtnText: {
+    color: COLORS.alert,
+    fontSize: 8.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
   },
   drawerTitle: {
     color: COLORS.textPrimary,
