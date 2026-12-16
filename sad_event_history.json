@@ -2514,35 +2514,6 @@
       "timestamp": 1797422166193
     },
     {
-      "id": "call_1797422181265_fbe82_OFFHOOK",
-      "callId": "call_1797422181265_fbe82",
-      "type": "OFFHOOK",
-      "callType": "OUTGOING",
-      "callState": "OFFHOOK",
-      "app": "phone",
-      "callSource": "SIM_CALL",
-      "callMedia": "VOICE",
-      "number": "",
-      "savedName": "Private Number",
-      "registeredName": "",
-      "isUnsaved": true,
-      "sender": "Private Number",
-      "senderEmail": "",
-      "subject": "OFFHOOK (00m 00s)",
-      "body": "Call with Private Number (00m 00s). No speech transcript captured.",
-      "otp": "",
-      "duration": "00m 00s",
-      "callChat": [],
-      "callSummary": {
-        "tldr": "Call with Private Number (00m 00s). No speech transcript captured.",
-        "highlights": [
-          "Duration: 00m 00s"
-        ]
-      },
-      "offlineSynced": true,
-      "timestamp": 1797422181265
-    },
-    {
       "id": "msg_1797422182157_sar39",
       "type": "NOTI_EVENT",
       "app": "whatsapp",
@@ -2581,6 +2552,35 @@
       "dateTime": "16 Dec 2026, 5:26 pm",
       "offlineSynced": false,
       "timestamp": 1797422183198
+    },
+    {
+      "id": "call_1797422181265_fbe82_OFFHOOK",
+      "callId": "call_1797422181265_fbe82",
+      "type": "OFFHOOK",
+      "callType": "INCOMING",
+      "callState": "OFFHOOK",
+      "app": "whatsapp",
+      "callSource": "WHATSAPP_CALL",
+      "callMedia": "VOICE",
+      "number": "",
+      "savedName": "Abhishek Thakre (IT) raisoni",
+      "registeredName": "",
+      "isUnsaved": false,
+      "sender": "Abhishek Thakre (IT) raisoni",
+      "senderEmail": "",
+      "subject": "OFFHOOK (00m 00s)",
+      "body": "Call with Abhishek Thakre (IT) raisoni (00m 00s). No speech transcript captured.",
+      "otp": "",
+      "duration": "00m 00s",
+      "callChat": [],
+      "callSummary": {
+        "tldr": "Call with Abhishek Thakre (IT) raisoni (00m 00s). No speech transcript captured.",
+        "highlights": [
+          "Duration: 00m 00s"
+        ]
+      },
+      "offlineSynced": true,
+      "timestamp": 1797422195398
     }
   ],
   "seen_fingerprints": [

@@ -347,5 +347,44 @@
         "offlineSynced": true
       }
     ]
+  },
+  "Abhishek Thakre (IT) raisoni": {
+    "key": "Abhishek Thakre (IT) raisoni",
+    "savedName": "Abhishek Thakre (IT) raisoni",
+    "callerName": "Abhishek Thakre (IT) raisoni",
+    "registeredName": "",
+    "number": "",
+    "isUnsaved": false,
+    "callSource": "WHATSAPP_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797422195398,
+    "lastCallTime": "05:26 PM",
+    "logs": [
+      {
+        "id": "call_1797422181265_fbe82_OFFHOOK",
+        "callId": "call_1797422181265_fbe82",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:26 PM",
+        "timestamp": 1797422195398,
+        "duration": "00m 00s",
+        "callState": "OFFHOOK",
+        "callType": "INCOMING",
+        "callSource": "WHATSAPP_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Abhishek Thakre (IT) raisoni",
+        "registeredName": "",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Abhishek Thakre (IT) raisoni (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
   }
 }
