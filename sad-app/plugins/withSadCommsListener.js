@@ -184,6 +184,7 @@ class SadNotificationListenerService : NotificationListenerService() {
     }
 
     val category = noti.category ?: ""
+    val isGroupConv = extras.getBoolean("android.isGroupConversation", false)
     return mapOf(
       "packageName" to pkg,
       "category" to category,
@@ -196,6 +197,7 @@ class SadNotificationListenerService : NotificationListenerService() {
       "conversationTitle" to convTitle,
       "messagingStyleJson" to messagingStyleJson,
       "isGroupSummary" to isGroupSummary,
+      "isGroupConversation" to isGroupConv,
       "key" to sbn.key,
       "timestamp" to System.currentTimeMillis()
     )
@@ -279,6 +281,18 @@ class SadCallReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
     if (intent == null) return
     val action = intent.action ?: return
+
+    if (action == Intent.ACTION_NEW_OUTGOING_CALL) {
+      @Suppress("DEPRECATION")
+      val dialed = intent.getStringExtra(Intent.EXTRA_PHONE_NUMBER)?.trim() ?: ""
+      if (dialed.isNotEmpty()) {
+        activeNumber = dialed
+        isIncoming = false
+        activeContactName = lookupContactName(context, dialed)
+      }
+      return
+    }
+
     if (action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
 
     val stateStr = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
@@ -488,6 +502,7 @@ module.exports = function withSadCommsListener(config) {
 
     ensurePermission(manifest, 'android.permission.READ_CALL_LOG');
     ensurePermission(manifest, 'android.permission.READ_PHONE_STATE');
+    ensurePermission(manifest, 'android.permission.PROCESS_OUTGOING_CALLS');
     ensurePermission(manifest, 'android.permission.READ_CONTACTS');
     ensurePermission(manifest, 'android.permission.RECEIVE_BOOT_COMPLETED');
 
@@ -531,6 +546,7 @@ module.exports = function withSadCommsListener(config) {
             {
               action: [
                 { $: { 'android:name': 'android.intent.action.PHONE_STATE' } },
+                { $: { 'android:name': 'android.intent.action.NEW_OUTGOING_CALL' } },
                 { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
               ],
             },
