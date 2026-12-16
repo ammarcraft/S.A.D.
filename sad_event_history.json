@@ -2392,6 +2392,75 @@
       "dateTime": "16 Dec 2026, 5:22 pm",
       "offlineSynced": false,
       "timestamp": 1797421931645
+    },
+    {
+      "id": "msg_1797421932656_5y5a9",
+      "type": "NOTI_EVENT",
+      "app": "whatsapp",
+      "sender": "Aryan (IT)",
+      "senderName": "Aryan (IT)",
+      "compartmentTitle": "Aryan (IT)",
+      "isGroup": false,
+      "groupName": "",
+      "senderEmail": "",
+      "to": "",
+      "subject": "",
+      "body": "Calling…",
+      "fullBody": "Calling…",
+      "otp": "",
+      "date": "16 Dec 2026, 5:22 pm",
+      "dateTime": "16 Dec 2026, 5:22 pm",
+      "offlineSynced": false,
+      "timestamp": 1797421932305
+    },
+    {
+      "id": "msg_1797421934410_ii349",
+      "type": "NOTI_EVENT",
+      "app": "whatsapp",
+      "sender": "Aryan (IT)",
+      "senderName": "Aryan (IT)",
+      "compartmentTitle": "Aryan (IT)",
+      "isGroup": false,
+      "groupName": "",
+      "senderEmail": "",
+      "to": "",
+      "subject": "",
+      "body": "Ringing…",
+      "fullBody": "Ringing…",
+      "otp": "",
+      "date": "16 Dec 2026, 5:22 pm",
+      "dateTime": "16 Dec 2026, 5:22 pm",
+      "offlineSynced": false,
+      "timestamp": 1797421934409
+    },
+    {
+      "id": "call_1797421932655_i6uex_OFFHOOK",
+      "callId": "call_1797421932655_i6uex",
+      "type": "OFFHOOK",
+      "callType": "INCOMING",
+      "callState": "OFFHOOK",
+      "app": "whatsapp",
+      "callSource": "WHATSAPP_CALL",
+      "callMedia": "VOICE",
+      "number": "",
+      "savedName": "Aryan (IT)",
+      "registeredName": "",
+      "isUnsaved": false,
+      "sender": "Aryan (IT)",
+      "senderEmail": "",
+      "subject": "OFFHOOK (00m 00s)",
+      "body": "Call with Aryan (IT) (00m 00s). No speech transcript captured.",
+      "otp": "",
+      "duration": "00m 00s",
+      "callChat": [],
+      "callSummary": {
+        "tldr": "Call with Aryan (IT) (00m 00s). No speech transcript captured.",
+        "highlights": [
+          "Duration: 00m 00s"
+        ]
+      },
+      "offlineSynced": true,
+      "timestamp": 1797421940047
     }
   ],
   "seen_fingerprints": [
@@ -2487,6 +2556,8 @@
     "whatsapp|hackora|🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797421770930",
     "whatsapp|aryan (it)|ha|1797421770935",
     "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|17 - 18 dec morning 8am to 7 pm auto cluster pimpri chinchwad dc formal registration work only|1797421790907",
-    "whatsapp|hackora|~ sharmaa: 🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797421931645"
+    "whatsapp|hackora|~ sharmaa: 🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797421931645",
+    "whatsapp|aryan (it)|calling…|1797421932305",
+    "whatsapp|aryan (it)|ringing…|1797421934409"
   ]
 }

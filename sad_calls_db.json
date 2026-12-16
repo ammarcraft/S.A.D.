@@ -8,9 +8,34 @@
     "isUnsaved": true,
     "callSource": "SIM_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797420337576,
-    "lastCallTime": "04:55 PM",
+    "lastCallAt": 1797421932655,
+    "lastCallTime": "05:22 PM",
     "logs": [
+      {
+        "id": "call_1797421932655_i6uex_OFFHOOK",
+        "callId": "call_1797421932655_i6uex",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:22 PM",
+        "timestamp": 1797421932655,
+        "duration": "00m 00s",
+        "callState": "OFFHOOK",
+        "callType": "OUTGOING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Private Number",
+        "registeredName": "",
+        "isUnsaved": true,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Private Number (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      },
       {
         "id": "call_1797420337576_jqxtx_RINGING",
         "callId": "call_1797420337576_jqxtx",
@@ -200,11 +225,36 @@
     "registeredName": "Aryan (IT)",
     "number": "+918806929459",
     "isUnsaved": false,
-    "callSource": "SIM_CALL",
+    "callSource": "WHATSAPP_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797421599449,
-    "lastCallTime": "05:16 PM",
+    "lastCallAt": 1797421940047,
+    "lastCallTime": "05:22 PM",
     "logs": [
+      {
+        "id": "call_1797421932655_i6uex_OFFHOOK",
+        "callId": "call_1797421932655_i6uex",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:22 PM",
+        "timestamp": 1797421940047,
+        "duration": "00m 00s",
+        "callState": "OFFHOOK",
+        "callType": "INCOMING",
+        "callSource": "WHATSAPP_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Aryan (IT)",
+        "registeredName": "",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Aryan (IT) (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      },
       {
         "id": "call_1797420337576_jqxtx_IDLE",
         "callId": "call_1797420337576_jqxtx",
