@@ -1852,6 +1852,7 @@ def extract_otp(text: str, allow_standalone: bool = False, is_group: bool = Fals
     if app_low == "whatsapp" and re.search(r"(?:^|\s)~\s*[^:\n]{1,50}:", raw, re.M):
         return None
     cleaned = re.sub(r"https?://\S+", " ", raw, flags=re.I)
+    cleaned = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", " ", cleaned)
     cleaned = re.sub(r"\+\d[\d\s-]{7,15}\d", " ", cleaned)
     cleaned = re.sub(r"(?:₹|\$|\b(?:rs\.?|inr|usd|eur))\s*\d[\d,.]*", " ", cleaned, flags=re.I)
     for m in re.finditer(r"\b(\d{4,8})\b", cleaned):
@@ -2197,6 +2198,44 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .call-drawer {
     border-top: 1px solid #243044; background: #0B0F17; padding: 11px 12px;
     display: flex; flex-direction: column; gap: 9px;
+  }
+  .gmail-count-pair { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .gmail-pill-unread {
+    border-radius: 999px; padding: 2px 8px; font-size: 9.5px; font-weight: 900; letter-spacing: 0.3px;
+    background: rgba(245, 158, 11, 0.16); border: 1px solid #F59E0B; color: #F59E0B;
+  }
+  .gmail-pill-unread.zero {
+    background: #141923; border-color: #2A3447; color: var(--muted);
+  }
+  .gmail-pill-read {
+    border-radius: 999px; padding: 2px 8px; font-size: 9.5px; font-weight: bold;
+    background: #141923; border: 1px solid #2A3447; color: var(--muted);
+  }
+  .gmail-subj-card {
+    flex: 1; background: #111622; border: 1px solid rgba(245, 158, 11, 0.34);
+    border-radius: 9px; overflow: hidden; transition: border-color 0.15s ease;
+  }
+  .gmail-subj-card:hover { border-color: #F59E0B; }
+  .gmail-subj-row {
+    width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 10px 12px; background: transparent; border: none; color: var(--text);
+    cursor: pointer; text-align: left; font-family: inherit;
+  }
+  .gmail-unread-dot {
+    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+    background: #00F0FF; box-shadow: 0 0 8px rgba(0, 240, 255, 0.85);
+  }
+  .gmail-status-tag {
+    font-size: 9px; font-weight: 900; padding: 1px 6px; border-radius: 4px; letter-spacing: 0.3px;
+  }
+  .gmail-status-tag.unread {
+    color: #00F0FF; border: 1px solid rgba(0,240,255,0.45); background: rgba(0,240,255,0.12);
+  }
+  .gmail-status-tag.read {
+    color: var(--muted); border: 1px solid #2A3447; background: #141923;
+  }
+  .gmail-reader-drawer {
+    border-top: 1px solid #243044; background: #0B0F17; padding: 11px 12px;
   }
   .session-head {
     display: flex; justify-content: space-between; align-items: center;
@@ -2943,6 +2982,55 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
 
   let activeModalNotiKey = null;
+  let expandedGmailId = "";
+
+  function formatEmailShortTime(it) {
+    const dtStr = String((it && (it.dateTime || it.time)) || "").trim();
+    const m = dtStr.match(/(\d{1,2}:\d{2}\s*(?:am|pm))/i);
+    if (m) return m[1].toLowerCase();
+    const ts = Number(it && (it.sourceTimestamp || it.timestamp)) || 0;
+    if (ts > 0) {
+      return new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).toLowerCase();
+    }
+    return "--:--";
+  }
+
+  function markEmailReadOnPc(emailId) {
+    if (!emailId) return;
+    fetch("/api/mark-email-read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ emailId })
+    }).catch(() => {});
+  }
+
+  function toggleGmailSubjectRow(encEmailId, encComp, encSender, encEmail, encSubj, shouldFetchImap) {
+    const emailId = decodeURIComponent(encEmailId || "");
+    if (!emailId) return;
+    if (expandedGmailId === emailId) {
+      expandedGmailId = "";
+      if (activeModalNotiKey) openNotiModal(encodeURIComponent(activeModalNotiKey), true);
+      return;
+    }
+    expandedGmailId = emailId;
+    const compTitle = decodeURIComponent(encComp || "");
+    const gmBucket = notisData.gmail || {};
+    const grp = gmBucket[compTitle];
+    if (grp && Array.isArray(grp.items)) {
+      const target = grp.items.find(x => x && (x.id === emailId || x.dedupKey === emailId));
+      if (target && !target.isRead) {
+        target.isRead = true;
+        renderNotiCompartments();
+        markEmailReadOnPc(emailId);
+      }
+    }
+    if (activeModalNotiKey) {
+      openNotiModal(encodeURIComponent(activeModalNotiKey), true);
+    }
+    if (shouldFetchImap) {
+      fetchFullEmailFromPc(encComp, encEmailId, encSender, encEmail, encSubj);
+    }
+  }
 
   function getAvatarInitials(name) {
     const words = String(name || "").replace(/[<>"'()]/g, " ").trim().split(/\s+/).filter(Boolean);
@@ -3070,27 +3158,25 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     const bucket = notisData[activeNotiApp] || {};
     const group = bucket[key];
     if (!group) return;
+    if (activeModalNotiKey !== key) {
+      expandedGmailId = "";
+    }
     activeModalNotiKey = key;
     const isGroup = Boolean(group.isGroup);
     const compName = group.compartmentTitle || key;
     const avBox = document.getElementById("notiModalAvatar");
     if (avBox) avBox.innerHTML = renderAvatarHtml(activeNotiApp, compName, group);
     document.getElementById("notiModalTitle").textContent = compName;
-    document.getElementById("notiModalSub").textContent = isGroup
-      ? `GROUP CHAT THREAD • ${(group.items || []).length} MESSAGES`
-      : (group.senderEmail ? `${group.senderEmail} • ` : "") + `${(group.items || []).length} MESSAGES`;
-
-    if (activeNotiApp === "gmail" && !skipAutoFetch) {
-      const latestItem = (group.items && group.items[0]) || null;
-      if (latestItem && !latestItem.imapSynced) {
-        fetchFullEmailFromPc(
-          encodeURIComponent(compName),
-          encodeURIComponent(latestItem.id || ""),
-          encodeURIComponent(latestItem.sender || compName),
-          encodeURIComponent(latestItem.senderEmail || group.senderEmail || ""),
-          encodeURIComponent(latestItem.subject || "")
-        );
-      }
+    if (activeNotiApp === "gmail") {
+      const gmItems = Array.isArray(group.items) ? group.items : [];
+      const uCnt = gmItems.filter(x => !x.isRead).length;
+      const rCnt = gmItems.length - uCnt;
+      document.getElementById("notiModalSub").textContent =
+        (group.senderEmail ? `${group.senderEmail} • ` : "") + `${uCnt} UNREAD • ${rCnt} READ`;
+    } else {
+      document.getElementById("notiModalSub").textContent = isGroup
+        ? `GROUP CHAT THREAD • ${(group.items || []).length} MESSAGES`
+        : (group.senderEmail ? `${group.senderEmail} • ` : "") + `${(group.items || []).length} MESSAGES`;
     }
 
     const dayGroups = groupNotiItemsByDayChronological(group.items || []);
@@ -3098,7 +3184,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       ? `<div id="notiModalGmailErr" style="display:none; padding:7px 10px; border-radius:6px; border:1px solid rgba(245,158,11,0.5); background:rgba(245,158,11,0.12); color:#F59E0B; font-size:11px; margin-bottom:4px;"></div>`
       : "";
     const html = errBannerHtml + dayGroups.map(dayGrp => {
-      const countLbl = `${dayGrp.items.length} ${dayGrp.items.length === 1 ? "Message" : "Messages"}`;
+      const countLbl = activeNotiApp === "gmail"
+        ? `${dayGrp.items.length} ${dayGrp.items.length === 1 ? "Email" : "Emails"}`
+        : `${dayGrp.items.length} ${dayGrp.items.length === 1 ? "Message" : "Messages"}`;
       const rowsHtml = dayGrp.items.map((it, idx) => {
         const isLast = idx === dayGrp.items.length - 1;
         const otpBtn = it.otp
@@ -3118,8 +3206,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             <circle cx="41" cy="24" r="2.8" fill="#F59E0B" />
           </svg>
         `;
-        let cardInner = "";
         if (activeNotiApp === "gmail") {
+          const emailId = String(it.id || it.dedupKey || `gm_${idx}`);
+          const encEmailId = encodeURIComponent(emailId);
           const emailSender = it.sender || compName;
           const emailAddr = it.senderEmail || group.senderEmail || "";
           const fromText = emailAddr && emailAddr !== emailSender ? `${emailSender} <${emailAddr}>` : emailSender;
@@ -3127,36 +3216,61 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           const subjLine = it.subject || compName;
           const bodyFull = it.fullBody || it.summary || it.body || "";
           const gmUrl = "https://mail.google.com/mail/u/0/#search/" + encodeURIComponent(subjLine || emailAddr || emailSender);
+          const isRead = Boolean(it.isRead);
+          const isExpanded = expandedGmailId === emailId;
           const isFetchingThis = gmailFetchingId && (gmailFetchingId === it.id || gmailFetchingId === compName);
-          const loadLabel = isFetchingThis ? "[LOADING FULL EMAIL...]" : (it.imapSynced ? "[REFRESH FULL EMAIL]" : "[LOAD FULL EMAIL]");
-          cardInner = `
-            <div class="inbox-reader-card">
-              <div class="inbox-subj">${escHtml(subjLine)}</div>
-              <div class="inbox-meta-box">
-                <div><strong style="color:#F59E0B;">From:</strong> ${escHtml(fromText)}</div>
-                <div><strong style="color:#F59E0B;">To:</strong> ${escHtml(toText)}</div>
-                <div style="color:var(--muted); margin-top:2px;">${escHtml(it.dateTime || it.time || "--:--")}</div>
-              </div>
-              <div class="inbox-body-pane">${linkifySafeText(bodyFull)}</div>
-              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
-                <button class="btn amber small" onclick="fetchFullEmailFromPc('${encodeURIComponent(compName)}','${encodeURIComponent(it.id || '')}','${encodeURIComponent(emailSender)}','${encodeURIComponent(emailAddr)}','${encodeURIComponent(subjLine)}')">${loadLabel}</button>
-                <a class="btn coral small" style="text-decoration:none;" href="${gmUrl}" target="_blank" rel="noopener noreferrer">[OPEN IN GMAIL]</a>
-                ${otpBtn}${antiDel}
+          const shortTime = formatEmailShortTime(it);
+          const dotHtml = !isRead ? `<span class="gmail-unread-dot" title="Unread"></span>` : "";
+          const statusTag = `<span class="gmail-status-tag ${isRead ? 'read' : 'unread'}">${isRead ? 'READ' : 'UNREAD'}</span>`;
+          const drawerHtml = isExpanded ? `
+            <div class="gmail-reader-drawer" id="gmailDrawer_${escHtml(emailId)}">
+              <div class="inbox-reader-card">
+                <div class="inbox-meta-box">
+                  <div><strong style="color:#F59E0B;">From:</strong> ${escHtml(fromText)}</div>
+                  <div><strong style="color:#F59E0B;">To:</strong> ${escHtml(toText)}</div>
+                  <div style="color:var(--muted); margin-top:2px;">${escHtml(it.dateTime || it.time || "--:--")}</div>
+                </div>
+                <div class="inbox-body-pane">${isFetchingThis && !it.imapSynced ? 'Loading full email via IMAP...\n\n' : ''}${linkifySafeText(bodyFull)}</div>
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                  <a class="btn coral small" style="text-decoration:none;" href="${gmUrl}" target="_blank" rel="noopener noreferrer">[OPEN IN GMAIL]</a>
+                  ${otpBtn}${antiDel}
+                </div>
               </div>
             </div>
-          `;
-        } else {
-          const textBody = isGroup
-            ? `<strong style="color:#F59E0B;">${escHtml(it.sender || "Member")}:</strong> ${escHtml(it.summary || it.body || "")}`
-            : escHtml(it.summary || it.body || "");
-          cardInner = `
-            <div class="noti-msg-split">
-              <div class="noti-msg-text">${textBody}</div>
-              <div class="noti-msg-time">${escHtml(it.dateTime || it.time || "--:--")}</div>
+          ` : "";
+          return `
+            <div class="noti-tree-row">
+              <div class="noti-tree-gutter">
+                ${trunkDiv}
+                ${curveSvg}
+              </div>
+              <div class="gmail-subj-card">
+                <button class="gmail-subj-row" onclick="toggleGmailSubjectRow('${encEmailId}','${encodeURIComponent(compName)}','${encodeURIComponent(emailSender)}','${encodeURIComponent(emailAddr)}','${encodeURIComponent(subjLine)}', ${!it.imapSynced})">
+                  <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+                    ${dotHtml}
+                    <span style="font-size:12.5px; font-weight:${isRead ? 'bold' : '900'}; color:${isRead ? '#C9D1DC' : '#FFFFFF'}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(subjLine)}</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:7px; flex-shrink:0;">
+                    <span style="font-size:11px; color:var(--muted);">${escHtml(shortTime)}</span>
+                    ${statusTag}
+                    <span style="color:var(--muted); font-size:12px;">${isExpanded ? '▾' : '▸'}</span>
+                  </div>
+                </button>
+                ${drawerHtml}
+              </div>
             </div>
-            ${(otpBtn || antiDel) ? `<div style="display:flex; align-items:center; gap:8px; margin-top:2px;">${otpBtn}${antiDel}</div>` : ""}
           `;
         }
+        const textBody = isGroup
+          ? `<strong style="color:#F59E0B;">${escHtml(it.sender || "Member")}:</strong> ${escHtml(it.summary || it.body || "")}`
+          : escHtml(it.summary || it.body || "");
+        const cardInner = `
+          <div class="noti-msg-split">
+            <div class="noti-msg-text">${textBody}</div>
+            <div class="noti-msg-time">${escHtml(it.dateTime || it.time || "--:--")}</div>
+          </div>
+          ${(otpBtn || antiDel) ? `<div style="display:flex; align-items:center; gap:8px; margin-top:2px;">${otpBtn}${antiDel}</div>` : ""}
+        `;
         return `
           <div class="noti-tree-row">
             <div class="noti-tree-gutter">
@@ -3225,6 +3339,17 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         : rawPreview;
       const encTitle = encodeURIComponent(g.compartmentTitle || "");
       const avHtml = renderAvatarHtml(activeNotiApp, g.compartmentTitle || "Contact", g);
+      let countBadgeHtml = `<span class="noti-count-pill">${items.length}</span>`;
+      if (isGmail) {
+        const unreadCnt = items.filter(it => !it.isRead).length;
+        const readCnt = items.length - unreadCnt;
+        countBadgeHtml = `
+          <div class="gmail-count-pair">
+            <span class="gmail-pill-unread ${unreadCnt === 0 ? 'zero' : ''}">${unreadCnt} UNREAD</span>
+            <span class="gmail-pill-read">${readCnt} READ</span>
+          </div>
+        `;
+      }
       return `
         <div class="noti-group" onclick="openNotiModal('${encTitle}')">
           <div class="noti-group-inner">
@@ -3235,7 +3360,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
                   <span class="noti-sender">${escHtml(g.compartmentTitle || "Contact")}</span>
                   ${groupTag}
                 </div>
-                <span class="noti-count-pill">${items.length}</span>
+                ${countBadgeHtml}
               </div>
               ${g.senderEmail ? `<div style="font-size:10px; color:var(--muted); margin-bottom:2px;">${escHtml(g.senderEmail)}</div>` : ""}
               ${isGmail ? "" : `<div class="noti-summary" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(snippet)}</div>`}
@@ -4026,11 +4151,27 @@ async def start_aiohttp_site():
         res = await perform_delete_call_contact(contact_key)
         return aiohttp_web.json_response(res)
 
+    async def handle_mark_email_read(request):
+        try:
+            data = await request.json()
+        except Exception:
+            try:
+                raw_txt = await request.text()
+                data = json.loads(raw_txt) if raw_txt.strip() else {}
+            except Exception:
+                data = {}
+        email_id = str(data.get("emailId") or data.get("id") or "").strip()
+        if not email_id:
+            return aiohttp_web.json_response({"ok": False, "error": "Missing emailId"}, status=400)
+        res = await mark_email_read_on_server(email_id)
+        return aiohttp_web.json_response(res)
+
     app.router.add_get("/ws", handle_aiohttp_ws)
     app.router.add_post("/api/cmd", handle_http_cmd)
     app.router.add_get("/api/state", handle_http_state)
     app.router.add_post("/api/clear", handle_clear)
     app.router.add_post("/api/delete-call-contact", handle_delete_call_contact)
+    app.router.add_post("/api/mark-email-read", handle_mark_email_read)
     app.router.add_post("/api/whisper-recap", handle_whisper_recap)
     app.router.add_get("/sad-discover", handle_discover)
     app.router.add_get("/api/self-test", handle_self_test)
@@ -4416,6 +4557,7 @@ async def ingest_notification(
     summary_text: str = "",
     to_addr: str = "",
     dedup_key: str = "",
+    is_read: bool = None,
     skip_seen_dedup_check: bool = False,
     silent: bool = False,
 ):
@@ -4568,6 +4710,7 @@ async def ingest_notification(
             "summary": summary,
             "fullBody": resolved_full_body,
             "imapSynced": False,
+            "isRead": bool(is_read) if is_read is not None else False,
             "otp": otp_code or "",
             "offlineSynced": offline_synced,
             "deletedOnPhone": False
@@ -4590,6 +4733,7 @@ async def ingest_notification(
         "body": summary,
         "fullBody": str(full_body or "").strip() or summary,
         "dedupKey": resolved_dedup_key,
+        "isRead": bool(is_read) if is_read is not None else False,
         "otp": otp_code or "",
         "date": full_dt,
         "dateTime": full_dt,
@@ -4708,6 +4852,47 @@ async def perform_clear_all():
         "history": [],
     })
     await emit_log("CLEAR_ALL", "Cleared all calls, notifications, OTPs, and history (caller_directory preserved)", "PASS")
+
+async def mark_email_read_on_server(email_id: str) -> dict:
+    eid = str(email_id or "").strip()
+    if not eid:
+        return {"ok": False, "updated": False}
+    notis = load_notis()
+    gm_bucket = notis.get("gmail") or {}
+    changed_notis = False
+    for grp in gm_bucket.values():
+        if not isinstance(grp, dict):
+            continue
+        for it in (grp.get("items") or []):
+            if isinstance(it, dict) and (it.get("id") == eid or it.get("dedupKey") == eid):
+                if not it.get("isRead"):
+                    it["isRead"] = True
+                    changed_notis = True
+    if changed_notis:
+        save_notis(notis)
+
+    env = _read_history_envelope()
+    events = env.get("events", [])
+    changed_hist = False
+    for ev in events:
+        if isinstance(ev, dict) and (ev.get("id") == eid or ev.get("dedupKey") == eid):
+            if not ev.get("isRead"):
+                ev["isRead"] = True
+                changed_hist = True
+    if changed_hist:
+        save_event_history(events, seen_fingerprints=env.get("seen_fingerprints"), seen_dedup_keys=env.get("seen_dedup_keys"))
+
+    await push_comms_state()
+    await broadcast({
+        "type": "STATE_UPDATED",
+        "calls": load_calls(),
+        "notis": notis,
+        "avatars": load_avatar_cache(),
+        "otps": get_clean_otps(),
+        "history": events,
+    })
+    return {"ok": True, "emailId": eid, "isRead": True, "updated": bool(changed_notis or changed_hist)}
+
 
 async def perform_delete_call_contact(contact_key: str) -> dict:
     target = str(contact_key or "").strip()
@@ -5469,6 +5654,7 @@ async def hydrate_vaults_from_history():
                 event_id=eid,
                 timestamp_ms=ev.get("timestamp"),
                 dedup_key=ev_dk,
+                is_read=bool(ev.get("isRead", False)),
                 skip_seen_dedup_check=True,
                 silent=True,
             )

@@ -51,6 +51,7 @@ export function extractOtpCode(text, _strictKeyword = true, { isGroup = false, a
 
   const sanitized = raw
     .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ' ')
     .replace(/\+\d[\d\s-]{7,15}\d/g, ' ')
     .replace(CURRENCY_AMT_RE, ' ');
 
