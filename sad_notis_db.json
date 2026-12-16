@@ -322,7 +322,7 @@
           "isRead": false,
           "otp": "",
           "offlineSynced": false,
-          "deletedOnPhone": false
+          "deletedOnPhone": true
         },
         {
           "id": "msg_1797433256775_sciq2",
