@@ -5,7 +5,7 @@ import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 const PERMANENT_TAILSCALE_WSS = 'wss://ammar.tail8d2fbb.ts.net/ws';
 const PERMANENT_TAILSCALE_HTTPS = 'https://ammar.tail8d2fbb.ts.net';
 
-const HIGH_FREQ_ACTIONS = new Set(['CURSOR', 'AIR_MOUSE_MOVE', 'SCROLL']);
+const HIGH_FREQ_ACTIONS = new Set(['CURSOR', 'AIR_MOUSE_MOVE', 'MOUSE', 'MOUSE_MOVE', 'SCROLL']);
 const TAILSCALE_WS_URL_KEY = '@sad_tailscale_ws_url';
 const LAST_WS_URL_KEY = '@sad_last_ws_url';
 const NTFY_POLL_URL = 'https://ntfy.sh/sad_ammar_bridge_8765/json?poll=1';
@@ -781,7 +781,7 @@ export function usePcBridge({
       if (transportModeRef.current === 'HTTPS' && httpsBaseUrlRef.current) {
         if (HIGH_FREQ_ACTIONS.has(payload.action)) {
           const now = Date.now();
-          if (httpsCursorInFlightRef.current || now - lastHttpsCursorAtRef.current < 65) {
+          if (httpsCursorInFlightRef.current || now - lastHttpsCursorAtRef.current < 25) {
             return true;
           }
           lastHttpsCursorAtRef.current = now;
@@ -819,7 +819,7 @@ export function usePcBridge({
       if (sendRaw(payload)) {
         return true;
       }
-      if (options.queueIfDisconnected) {
+      if (options.queueIfDisconnected && !HIGH_FREQ_ACTIONS.has(payload.action)) {
         pendingQueueRef.current = [...pendingQueueRef.current.slice(-6), payload];
       }
       return false;
