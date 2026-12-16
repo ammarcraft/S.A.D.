@@ -313,5 +313,227 @@
         "offlineSynced": false
       }
     ]
+  },
+  "+918177924523": {
+    "key": "+918177924523",
+    "savedName": "Darshan Jalgaon",
+    "callerName": "Darshan Jalgaon",
+    "registeredName": "Darshan Jalgaon",
+    "number": "+918177924523",
+    "isUnsaved": true,
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797427277840,
+    "lastCallTime": "06:51 PM",
+    "logs": [
+      {
+        "id": "call_1797427238719_ko6h0",
+        "callId": "call_1797427238719_ko6h0",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "06:51 PM",
+        "timestamp": 1797427277840,
+        "duration": "00m 39s",
+        "callState": "IDLE",
+        "callType": "OUTGOING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "+918177924523",
+        "savedName": "Darshan Jalgaon",
+        "registeredName": "Darshan Jalgaon",
+        "isUnsaved": true,
+        "turns": [
+          {
+            "id": "sapi_1797427245881",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "PC_DESK_MIC",
+            "text": "It has to",
+            "timestamp": 1797427245881,
+            "time": "06:50 PM"
+          },
+          {
+            "id": "sapi_1797427251264",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "PC_DESK_MIC",
+            "text": "It has",
+            "timestamp": 1797427251264,
+            "time": "06:50 PM"
+          },
+          {
+            "id": "wsp_1797427254259_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Thank you.",
+            "timestamp": 1797427254259,
+            "time": "06:50 PM"
+          },
+          {
+            "id": "wsp_1797427254259_1",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I love you.",
+            "timestamp": 1797427254269,
+            "time": "06:50 PM"
+          },
+          {
+            "id": "wsp_1797427266259_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I'm not sure if you know what I'm doing.",
+            "timestamp": 1797427266259,
+            "time": "06:51 PM"
+          },
+          {
+            "id": "wsp_1797427270193_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I'm going to say that I'm not a good person, but I'm not a good person.",
+            "timestamp": 1797427270193,
+            "time": "06:51 PM"
+          },
+          {
+            "id": "wsp_1797427270193_1",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I'm not a good person.",
+            "timestamp": 1797427270203,
+            "time": "06:51 PM"
+          },
+          {
+            "id": "wsp_1797427276588_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "You know, I'm not gonna get into a good world",
+            "timestamp": 1797427276588,
+            "time": "06:51 PM"
+          },
+          {
+            "id": "wsp_1797427276588_1",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "You got to be the 3rd and the top 3rd and the top 3rd.",
+            "timestamp": 1797427276598,
+            "time": "06:51 PM"
+          },
+          {
+            "id": "wsp_1797427276588_2",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "That's it.",
+            "timestamp": 1797427276608,
+            "time": "06:51 PM"
+          }
+        ],
+        "callChat": [
+          {
+            "id": "sapi_1797427245881",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "PC_DESK_MIC",
+            "text": "It has to",
+            "timestamp": 1797427245881,
+            "time": "06:50 PM"
+          },
+          {
+            "id": "sapi_1797427251264",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "PC_DESK_MIC",
+            "text": "It has",
+            "timestamp": 1797427251264,
+            "time": "06:50 PM"
+          },
+          {
+            "id": "wsp_1797427254259_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Thank you.",
+            "timestamp": 1797427254259,
+            "time": "06:50 PM"
+          },
+          {
+            "id": "wsp_1797427254259_1",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I love you.",
+            "timestamp": 1797427254269,
+            "time": "06:50 PM"
+          },
+          {
+            "id": "wsp_1797427266259_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I'm not sure if you know what I'm doing.",
+            "timestamp": 1797427266259,
+            "time": "06:51 PM"
+          },
+          {
+            "id": "wsp_1797427270193_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I'm going to say that I'm not a good person, but I'm not a good person.",
+            "timestamp": 1797427270193,
+            "time": "06:51 PM"
+          },
+          {
+            "id": "wsp_1797427270193_1",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I'm not a good person.",
+            "timestamp": 1797427270203,
+            "time": "06:51 PM"
+          },
+          {
+            "id": "wsp_1797427276588_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "You know, I'm not gonna get into a good world",
+            "timestamp": 1797427276588,
+            "time": "06:51 PM"
+          },
+          {
+            "id": "wsp_1797427276588_1",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "You got to be the 3rd and the top 3rd and the top 3rd.",
+            "timestamp": 1797427276598,
+            "time": "06:51 PM"
+          },
+          {
+            "id": "wsp_1797427276588_2",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "That's it.",
+            "timestamp": 1797427276608,
+            "time": "06:51 PM"
+          }
+        ],
+        "callSummary": {
+          "tldr": "Call with Darshan Jalgaon (00m 39s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 39s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
+          ]
+        },
+        "offlineSynced": false
+      }
+    ]
   }
 }
