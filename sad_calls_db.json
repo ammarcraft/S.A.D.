@@ -8,17 +8,17 @@
     "isUnsaved": true,
     "callSource": "SIM_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797422906112,
-    "lastCallTime": "05:38 PM",
+    "lastCallAt": 1797423044911,
+    "lastCallTime": "05:40 PM",
     "logs": [
       {
-        "id": "call_1797422906112_bk4by_OFFHOOK",
+        "id": "call_1797422906112_bk4by_IDLE",
         "callId": "call_1797422906112_bk4by",
         "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "05:38 PM",
-        "timestamp": 1797422906112,
-        "duration": "00m 00s",
-        "callState": "OFFHOOK",
+        "time": "05:40 PM",
+        "timestamp": 1797423044911,
+        "duration": "02m 18s",
+        "callState": "IDLE",
         "callType": "OUTGOING",
         "callSource": "SIM_CALL",
         "callMedia": "VOICE",
@@ -29,9 +29,10 @@
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Private Number (00m 00s). No speech transcript captured.",
+          "tldr": "Call with Private Number (02m 18s). No speech transcript captured.",
           "highlights": [
-            "Duration: 00m 00s"
+            "Duration: 02m 18s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
         "offlineSynced": true
