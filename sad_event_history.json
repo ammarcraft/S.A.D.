@@ -216,5 +216,53 @@
     "dateTime": "16 Dec 2026, 3:49 pm",
     "offlineSynced": false,
     "timestamp": 1797416362034
+  },
+  {
+    "id": "msg_1797416421474_hlsmo",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "Muskan",
+    "compartmentTitle": "Muskan",
+    "isGroup": false,
+    "groupName": "",
+    "senderEmail": "",
+    "subject": "",
+    "body": "ha hogaya khana",
+    "otp": "",
+    "dateTime": "16 Dec 2026, 3:50 pm",
+    "offlineSynced": false,
+    "timestamp": 1797416421472
+  },
+  {
+    "id": "msg_1797416421595_v4vhk",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "~ ain sharma abhinav",
+    "compartmentTitle": "Dhanvee Internship Cohort",
+    "isGroup": true,
+    "groupName": "Dhanvee Internship Cohort",
+    "senderEmail": "",
+    "subject": "Dhanvee Internship Cohort",
+    "body": "All those who have completed application on dhanvee.info/apply and If your application still show...",
+    "otp": "",
+    "dateTime": "16 Dec 2026, 3:50 pm",
+    "offlineSynced": false,
+    "timestamp": 1797416421525
+  },
+  {
+    "id": "msg_1797416421597_ocgy1",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "~ Jessica",
+    "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+    "isGroup": true,
+    "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+    "senderEmail": "",
+    "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+    "body": "🚨🔥 URGENT HIRING – FIRE & SAFETY OFFICER 🔥🚨 📍 Location: Royapettah, Chennai 👨‍🚒 Position: Fire &...",
+    "otp": "",
+    "dateTime": "16 Dec 2026, 3:50 pm",
+    "offlineSynced": false,
+    "timestamp": 1797416421576
   }
 ]
