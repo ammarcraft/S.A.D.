@@ -2067,7 +2067,88 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     return byDay;
   }
 
-  function openNotiModal(encodedCompTitle) {
+  function linkifySafeText(raw) {
+    const escaped = escHtml(raw || "");
+    return escaped.replace(/(https?:\/\/[^\s<>"')]+)/gi, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+  }
+
+  function saveGmailImapSetup() {
+    const em = (document.getElementById("gmailImapEmailInp")?.value || "ammarkhan6211@gmail.com").trim();
+    const pw = (document.getElementById("gmailImapPwdInp")?.value || "").replace(/\s+/g, "");
+    if (!pw) {
+      const h = document.getElementById("gmailImapSetupHint");
+      if (h) h.textContent = "Enter your 16-char Google App Password first.";
+      return;
+    }
+    fetch("/api/gmail-config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: em, app_password: pw })
+    }).then(r => r.json()).then(res => {
+      if (res && res.ok) {
+        gmailImapConfigured = true;
+        gmailImapEmail = res.email || em;
+        const inp = document.getElementById("gmailImapPwdInp");
+        if (inp) inp.value = "";
+        renderNotiCompartments();
+      }
+    }).catch(() => {});
+  }
+
+  function fetchFullEmailFromPc(encComp, encItemId, encSender, encEmail, encSubj) {
+    const compTitle = decodeURIComponent(encComp || "");
+    const itemId = decodeURIComponent(encItemId || "");
+    const senderName = decodeURIComponent(encSender || "");
+    const senderEmail = decodeURIComponent(encEmail || "");
+    const subj = decodeURIComponent(encSubj || "");
+    gmailFetchingId = itemId || compTitle;
+    if (activeModalNotiKey && document.getElementById("notiModal")?.style.display === "flex") {
+      openNotiModal(encodeURIComponent(activeModalNotiKey), true);
+    }
+    fetch("/api/gmail-fetch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        compartmentTitle: compTitle,
+        itemId: itemId,
+        sender: senderName,
+        senderEmail: senderEmail,
+        subject: subj
+      })
+    }).then(r => r.json()).then(res => {
+      gmailFetchingId = "";
+      if (res && res.needsConfig) {
+        gmailImapConfigured = false;
+        renderNotiCompartments();
+        const errBox = document.getElementById("notiModalGmailErr");
+        if (errBox) {
+          errBox.textContent = res.error || "Configure Gmail App Password inside [GMAIL FULL-SYNC SETUP].";
+          errBox.style.display = "block";
+        }
+        return;
+      }
+      if (res && !res.ok) {
+        const errBox = document.getElementById("notiModalGmailErr");
+        if (errBox) {
+          errBox.textContent = res.error || "Unable to fetch full email.";
+          errBox.style.display = "block";
+        }
+        return;
+      }
+      fetch("/api/comms").then(r => r.json()).then(state => {
+        notisData = state.notis || notisData;
+        if (state.avatars) avatarsData = state.avatars;
+        renderNotiCompartments();
+        if (activeModalNotiKey && document.getElementById("notiModal")?.style.display === "flex") {
+          openNotiModal(encodeURIComponent(activeModalNotiKey), true);
+        }
+      }).catch(() => {});
+    }).catch(() => {
+      gmailFetchingId = "";
+    });
+  }
+
+  function openNotiModal(encodedCompTitle, skipAutoFetch) {
     const key = decodeURIComponent(encodedCompTitle);
     const bucket = notisData[activeNotiApp] || {};
     const group = bucket[key];
@@ -2082,11 +2163,26 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       ? `GROUP CHAT THREAD • ${(group.items || []).length} MESSAGES`
       : (group.senderEmail ? `${group.senderEmail} • ` : "") + `${(group.items || []).length} MESSAGES`;
 
+    if (activeNotiApp === "gmail" && !skipAutoFetch && gmailImapConfigured) {
+      const latestItem = (group.items && group.items[0]) || null;
+      if (latestItem && !latestItem.imapSynced) {
+        fetchFullEmailFromPc(
+          encodeURIComponent(compName),
+          encodeURIComponent(latestItem.id || ""),
+          encodeURIComponent(latestItem.sender || compName),
+          encodeURIComponent(latestItem.senderEmail || group.senderEmail || ""),
+          encodeURIComponent(latestItem.subject || "")
+        );
+      }
+    }
+
     const dayGroups = groupNotiItemsByDayChronological(group.items || []);
-    const html = dayGroups.map(dayGrp => {
+    const errBannerHtml = activeNotiApp === "gmail"
+      ? `<div id="notiModalGmailErr" style="display:none; padding:7px 10px; border-radius:6px; border:1px solid rgba(245,158,11,0.5); background:rgba(245,158,11,0.12); color:#F59E0B; font-size:11px; margin-bottom:4px;"></div>`
+      : "";
+    const html = errBannerHtml + dayGroups.map(dayGrp => {
       const countLbl = `${dayGrp.items.length} ${dayGrp.items.length === 1 ? "Message" : "Messages"}`;
       const rowsHtml = dayGrp.items.map((it, idx) => {
-        const isFirst = idx === 0;
         const isLast = idx === dayGrp.items.length - 1;
         const otpBtn = it.otp
           ? `<button class="btn small" style="padding:2px 7px; font-size:9px;" onclick="copyOtpCode('${escHtml(it.otp)}', this)">[COPY OTP: ${escHtml(it.otp)}]</button>`
@@ -2094,12 +2190,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         const antiDel = it.deletedOnPhone
           ? `<span class="anti-del-badge">DELETED ON PHONE • SAVED</span>`
           : "";
-        const subj = (it.subject && activeNotiApp === "gmail")
-          ? `<div style="font-size:11px; color:#E6E8EC; font-weight:bold;">${escHtml(it.subject)}</div>`
-          : "";
-        const textBody = isGroup
-          ? `<strong style="color:#F59E0B;">${escHtml(it.sender || "Member")}:</strong> ${escHtml(it.summary || it.body || "")}`
-          : escHtml(it.summary || it.body || "");
         const trunkDiv = !isLast
           ? `<div class="noti-tree-trunk"></div>`
           : "";
@@ -2111,6 +2201,45 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             <circle cx="41" cy="24" r="2.8" fill="#F59E0B" />
           </svg>
         `;
+        let cardInner = "";
+        if (activeNotiApp === "gmail") {
+          const emailSender = it.sender || compName;
+          const emailAddr = it.senderEmail || group.senderEmail || "";
+          const fromText = emailAddr && emailAddr !== emailSender ? `${emailSender} <${emailAddr}>` : emailSender;
+          const toText = it.to || "ammarkhan6211@gmail.com";
+          const subjLine = it.subject || compName;
+          const bodyFull = it.fullBody || it.summary || it.body || "";
+          const gmUrl = "https://mail.google.com/mail/u/0/#search/" + encodeURIComponent(subjLine || emailAddr || emailSender);
+          const isFetchingThis = gmailFetchingId && (gmailFetchingId === it.id || gmailFetchingId === compName);
+          const loadLabel = isFetchingThis ? "[LOADING FULL EMAIL...]" : (it.imapSynced ? "[REFRESH FULL EMAIL]" : "[LOAD FULL EMAIL]");
+          cardInner = `
+            <div class="inbox-reader-card">
+              <div class="inbox-subj">${escHtml(subjLine)}</div>
+              <div class="inbox-meta-box">
+                <div><strong style="color:#F59E0B;">From:</strong> ${escHtml(fromText)}</div>
+                <div><strong style="color:#F59E0B;">To:</strong> ${escHtml(toText)}</div>
+                <div style="color:var(--muted); margin-top:2px;">${escHtml(it.dateTime || it.time || "--:--")}</div>
+              </div>
+              <div class="inbox-body-pane">${linkifySafeText(bodyFull)}</div>
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                <button class="btn amber small" onclick="fetchFullEmailFromPc('${encodeURIComponent(compName)}','${encodeURIComponent(it.id || '')}','${encodeURIComponent(emailSender)}','${encodeURIComponent(emailAddr)}','${encodeURIComponent(subjLine)}')">${loadLabel}</button>
+                <a class="btn coral small" style="text-decoration:none;" href="${gmUrl}" target="_blank" rel="noopener noreferrer">[OPEN IN GMAIL]</a>
+                ${otpBtn}${antiDel}
+              </div>
+            </div>
+          `;
+        } else {
+          const textBody = isGroup
+            ? `<strong style="color:#F59E0B;">${escHtml(it.sender || "Member")}:</strong> ${escHtml(it.summary || it.body || "")}`
+            : escHtml(it.summary || it.body || "");
+          cardInner = `
+            <div class="noti-msg-split">
+              <div class="noti-msg-text">${textBody}</div>
+              <div class="noti-msg-time">${escHtml(it.dateTime || it.time || "--:--")}</div>
+            </div>
+            ${(otpBtn || antiDel) ? `<div style="display:flex; align-items:center; gap:8px; margin-top:2px;">${otpBtn}${antiDel}</div>` : ""}
+          `;
+        }
         return `
           <div class="noti-tree-row">
             <div class="noti-tree-gutter">
@@ -2118,12 +2247,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
               ${curveSvg}
             </div>
             <div class="noti-msg-box">
-              ${subj}
-              <div class="noti-msg-split">
-                <div class="noti-msg-text">${textBody}</div>
-                <div class="noti-msg-time">${escHtml(it.dateTime || it.time || "--:--")}</div>
-              </div>
-              ${(otpBtn || antiDel) ? `<div style="display:flex; align-items:center; gap:8px; margin-top:2px;">${otpBtn}${antiDel}</div>` : ""}
+              ${cardInner}
             </div>
           </div>
         `;
@@ -2161,6 +2285,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       if (badgeEl) badgeEl.textContent = String(cnt);
     });
 
+    const setupBanner = document.getElementById("gmailImapSetupBanner");
+    if (setupBanner) {
+      setupBanner.style.display = (activeNotiApp === "gmail" && !gmailImapConfigured) ? "flex" : "none";
+      const emInp = document.getElementById("gmailImapEmailInp");
+      if (emInp && gmailImapEmail) emInp.value = gmailImapEmail;
+    }
+
     const box = document.getElementById("notiCompartments");
     const bucket = notisData[activeNotiApp] || {};
     const groups = Object.values(bucket).sort((a, b) => {
@@ -2177,9 +2308,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       const latest = items[0] || {};
       const isGroup = Boolean(g.isGroup);
       const groupTag = isGroup ? `<span class="noti-group-badge">GROUP</span>` : "";
+      const rawPreview = activeNotiApp === "gmail"
+        ? (latest.fullBody || latest.summary || latest.body || "")
+        : (latest.summary || latest.body || "");
       const snippet = isGroup && latest.sender
-        ? `${latest.sender}: ${latest.summary || latest.body || ""}`
-        : (latest.subject && activeNotiApp === "gmail" ? `${latest.subject} — ${latest.summary || ""}` : (latest.summary || latest.body || ""));
+        ? `${latest.sender}: ${rawPreview}`
+        : (latest.subject && activeNotiApp === "gmail" ? `${latest.subject}\n${rawPreview}` : rawPreview);
+      const summaryStyle = activeNotiApp === "gmail"
+        ? "white-space:pre-wrap; line-height:1.45;"
+        : "white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
       const encTitle = encodeURIComponent(g.compartmentTitle || "");
       const avHtml = renderAvatarHtml(activeNotiApp, g.compartmentTitle || "Contact", g);
       return `
@@ -2195,7 +2332,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
                 <span class="noti-count-pill">${items.length}</span>
               </div>
               ${g.senderEmail ? `<div style="font-size:10px; color:var(--muted); margin-bottom:2px;">${escHtml(g.senderEmail)}</div>` : ""}
-              <div class="noti-summary" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(snippet)}</div>
+              <div class="noti-summary" style="${summaryStyle}">${escHtml(snippet)}</div>
               <div style="font-size:10px; color:var(--amber); margin-top:3px; font-weight:bold;">${escHtml(latest.dateTime || latest.time || "NOW")}</div>
             </div>
           </div>
@@ -2276,6 +2413,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         callsData = msg.calls || {};
         notisData = msg.notis || { whatsapp: {}, gmail: {}, messages: {} };
         if (msg.avatars) avatarsData = msg.avatars;
+        if (typeof msg.gmailImapConfigured === "boolean") gmailImapConfigured = msg.gmailImapConfigured;
+        if (msg.gmailImapEmail) gmailImapEmail = msg.gmailImapEmail;
         activeOtps = msg.otps || [];
         renderCallsGrid();
         renderNotiCompartments();
@@ -2594,6 +2733,7 @@ async def start_aiohttp_site():
         )
 
     async def handle_comms(_request):
+        cfg = load_gmail_imap_config()
         return aiohttp_web.json_response({
             "calls": load_calls(),
             "notis": load_notis(),
@@ -2601,7 +2741,44 @@ async def start_aiohttp_site():
             "otps": get_clean_otps(),
             "history": load_event_history(),
             "callerDirectory": load_caller_directory(),
+            "gmailImapConfigured": bool(cfg.get("app_password")),
+            "gmailImapEmail": cfg.get("email", USER_OWN_EMAIL),
         })
+
+    async def handle_get_gmail_config(_request):
+        cfg = load_gmail_imap_config()
+        return aiohttp_web.json_response({
+            "ok": True,
+            "configured": bool(cfg.get("app_password")),
+            "email": cfg.get("email", USER_OWN_EMAIL),
+        })
+
+    async def handle_post_gmail_config(request):
+        try:
+            data = await request.json()
+        except Exception:
+            data = {}
+        saved = save_gmail_imap_config(
+            data.get("email") or USER_OWN_EMAIL,
+            data.get("app_password") or data.get("appPassword") or "",
+        )
+        await push_comms_state()
+        await emit_log("GMAIL_IMAP", f"Saved Gmail App Password config for {saved['email']}", "PASS")
+        return aiohttp_web.json_response({"ok": True, **saved})
+
+    async def handle_gmail_fetch(request):
+        try:
+            data = await request.json()
+        except Exception:
+            data = {}
+        res = await fetch_and_store_full_email(
+            compartment_title=data.get("compartmentTitle", ""),
+            sender_name=data.get("sender", ""),
+            sender_email=data.get("senderEmail", ""),
+            subject=data.get("subject", ""),
+            item_id=data.get("itemId", ""),
+        )
+        return aiohttp_web.json_response(res)
 
     async def handle_caller_name(request):
         try:
@@ -2802,6 +2979,9 @@ async def start_aiohttp_site():
     app.router.add_get("/sad-discover", handle_discover)
     app.router.add_get("/api/self-test", handle_self_test)
     app.router.add_get("/api/comms", handle_comms)
+    app.router.add_get("/api/gmail-config", handle_get_gmail_config)
+    app.router.add_post("/api/gmail-config", handle_post_gmail_config)
+    app.router.add_post("/api/gmail-fetch", handle_gmail_fetch)
     app.router.add_post("/api/caller-name", handle_caller_name)
     app.router.add_get("/api/history", handle_history)
     app.router.add_get("/api/tunnel", handle_get_tunnel)
@@ -2834,6 +3014,7 @@ async def emit_log(action: str, detail: str, status: str = "PASS", alert: bool =
     await broadcast({"type": "LOG", "ts": ts, "action": action, "detail": detail, "status": status, "alert": alert})
 
 async def push_comms_state(popup=None):
+    cfg = load_gmail_imap_config()
     await broadcast({
         "type": "COMMS_STATE",
         "calls": load_calls(),
@@ -2841,8 +3022,115 @@ async def push_comms_state(popup=None):
         "avatars": load_avatar_cache(),
         "otps": get_clean_otps(),
         "history": load_event_history(),
+        "gmailImapConfigured": bool(cfg.get("app_password")),
+        "gmailImapEmail": cfg.get("email", USER_OWN_EMAIL),
         "popup": popup
     })
+
+def apply_fetched_email_to_store(res: dict, compartment_title: str = "", item_id: str = "") -> dict:
+    if not res or not res.get("ok"):
+        return res
+    notis = load_notis()
+    gmail_bucket = notis.setdefault("gmail", {})
+    s_name = res.get("senderName") or compartment_title or "Gmail Sender"
+    s_email = res.get("senderEmail") or ""
+    target_key = compartment_title if compartment_title in gmail_bucket else s_name
+    if target_key not in gmail_bucket and s_email:
+        for k, g in gmail_bucket.items():
+            if str(g.get("senderEmail") or "").lower() == s_email.lower():
+                target_key = k
+                break
+    group = gmail_bucket.setdefault(
+        target_key,
+        {
+            "compartmentTitle": target_key,
+            "isGroup": False,
+            "groupName": "",
+            "senderEmail": s_email,
+            "avatarUri": load_avatar_cache().get(f"gmail|{target_key.lower()}", ""),
+            "items": [],
+        },
+    )
+    if s_email:
+        group["senderEmail"] = s_email
+    items = group.setdefault("items", [])
+    matched_idx = None
+    if item_id:
+        matched_idx = next((i for i, it in enumerate(items) if it.get("id") == item_id), None)
+    if matched_idx is None and res.get("subject"):
+        subj_low = res["subject"].lower()
+        matched_idx = next((i for i, it in enumerate(items) if str(it.get("subject") or "").lower() == subj_low), None)
+    if matched_idx is None and items:
+        matched_idx = 0
+
+    ts_ms = int(res.get("timestamp") or time.time() * 1000)
+    fmt_dt = format_noti_datetime_py(ts_ms / 1000.0)
+    if matched_idx is not None:
+        it = items[matched_idx]
+        it["sender"] = s_name
+        it["senderEmail"] = s_email
+        it["to"] = res.get("to") or USER_OWN_EMAIL
+        it["subject"] = res.get("subject") or it.get("subject") or ""
+        it["fullBody"] = res.get("fullBody") or it.get("fullBody") or it.get("summary") or ""
+        if not it.get("summary"):
+            it["summary"] = res.get("preview") or it["fullBody"]
+        it["imapSynced"] = True
+        eid = it.get("id") or f"mail_{ts_ms}"
+    else:
+        eid = item_id or f"mail_{ts_ms}"
+        items.insert(0, {
+            "id": eid,
+            "sender": s_name,
+            "senderEmail": s_email,
+            "to": res.get("to") or USER_OWN_EMAIL,
+            "time": datetime.fromtimestamp(ts_ms / 1000.0).strftime("%I:%M %p"),
+            "dateTime": fmt_dt,
+            "timestamp": ts_ms,
+            "sourceTimestamp": ts_ms,
+            "subject": res.get("subject") or "",
+            "summary": res.get("preview") or res.get("fullBody") or "",
+            "fullBody": res.get("fullBody") or "",
+            "imapSynced": True,
+            "otp": extract_otp(f"{res.get('subject', '')} {res.get('fullBody', '')}", allow_standalone=False) or "",
+            "offlineSynced": False,
+            "deletedOnPhone": False,
+        })
+    save_notis(notis)
+
+    append_event_history({
+        "id": eid,
+        "type": "GMAIL_FULL_EMAIL",
+        "app": "gmail",
+        "senderName": s_name,
+        "sender": s_name,
+        "senderEmail": s_email,
+        "to": res.get("to") or USER_OWN_EMAIL,
+        "compartmentTitle": target_key,
+        "subject": res.get("subject") or "",
+        "fullBody": res.get("fullBody") or "",
+        "body": res.get("fullBody") or "",
+        "date": res.get("date") or fmt_dt,
+        "dateTime": fmt_dt,
+        "timestamp": ts_ms,
+        "imapSynced": True,
+    })
+    return {**res, "compartmentTitle": target_key, "itemId": eid}
+
+async def fetch_and_store_full_email(compartment_title: str = "", sender_name: str = "", sender_email: str = "", subject: str = "", item_id: str = "") -> dict:
+    res = await asyncio.to_thread(fetch_full_email_imap, sender_name or compartment_title, sender_email, subject)
+    if res.get("ok"):
+        enriched = apply_fetched_email_to_store(res, compartment_title=compartment_title, item_id=item_id)
+        await push_comms_state()
+        await broadcast({"type": "FULL_EMAIL_RESULT", **enriched})
+        await emit_log("GMAIL_IMAP", f"Fetched full email: {enriched.get('subject', '')[:42]}", "PASS")
+        return enriched
+    return res
+
+async def _auto_enrich_gmail_item(compartment_title: str, item_id: str, sender_name: str, sender_email: str, subject: str):
+    try:
+        await fetch_and_store_full_email(compartment_title, sender_name, sender_email, subject, item_id)
+    except Exception:
+        pass
 
 async def ingest_call_record(
     saved_name: str,
@@ -3061,6 +3349,11 @@ async def ingest_notification(
     source_timestamp_ms: int = None,
     fingerprint: str = "",
     avatar_base64: str = "",
+    full_body: str = "",
+    big_text: str = "",
+    text_lines: str = "",
+    summary_text: str = "",
+    to_addr: str = "",
     silent: bool = False,
 ):
     app_key = (app or "messages").lower()
@@ -3088,7 +3381,14 @@ async def ingest_notification(
     elif "gmail" in app_key or "mail" in app_key:
         bucket_name = "gmail"
         comp_title, resolved_email, resolved_subject = parse_gmail_fields_py(
-            sender, sender_email or email_or_id, title, body, subject
+            sender,
+            sender_email or email_or_id,
+            title,
+            full_body or body,
+            subject,
+            big_text=big_text,
+            text_lines=text_lines,
+            summary_text=summary_text,
         )
         item_sender = comp_title
         resolved_is_group = False
@@ -3171,9 +3471,12 @@ async def ingest_notification(
         for it in group["items"]
     )
     if not already_exists:
+        resolved_full_body = str(full_body or "").strip() or (summary if bucket_name == "gmail" else "")
         group["items"].insert(0, {
             "id": item_id,
             "sender": item_sender,
+            "senderEmail": resolved_email,
+            "to": to_addr or (USER_OWN_EMAIL if bucket_name == "gmail" else ""),
             "time": ts_str,
             "dateTime": full_dt,
             "timestamp": ts_ms_val,
@@ -3181,6 +3484,8 @@ async def ingest_notification(
             "fingerprint": comp_fp,
             "subject": resolved_subject,
             "summary": summary,
+            "fullBody": resolved_full_body,
+            "imapSynced": False,
             "otp": otp_code or "",
             "offlineSynced": offline_synced,
             "deletedOnPhone": False
@@ -3193,17 +3498,27 @@ async def ingest_notification(
         "type": "NOTI_EVENT",
         "app": bucket_name,
         "sender": item_sender,
+        "senderName": item_sender,
         "compartmentTitle": comp_title,
         "isGroup": resolved_is_group,
         "groupName": raw_group or (comp_title if resolved_is_group else ""),
         "senderEmail": resolved_email,
+        "to": to_addr or (USER_OWN_EMAIL if bucket_name == "gmail" else ""),
         "subject": resolved_subject,
         "body": summary,
+        "fullBody": str(full_body or "").strip() or summary,
         "otp": otp_code or "",
+        "date": full_dt,
         "dateTime": full_dt,
         "offlineSynced": offline_synced,
         "timestamp": ts_ms_val,
     })
+
+    if bucket_name == "gmail" and not silent and load_gmail_imap_config().get("app_password"):
+        try:
+            asyncio.create_task(_auto_enrich_gmail_item(comp_title, item_id, item_sender, resolved_email, resolved_subject))
+        except Exception:
+            pass
 
     if otp_code:
         otps = get_clean_otps()
@@ -3421,6 +3736,16 @@ async def process_command(data: dict, reply_fn):
         )
         await reply_fn({"type": "ACK", "action": "CALL_EVENT", "status": "OK"})
 
+    elif action == "FETCH_FULL_EMAIL":
+        res = await fetch_and_store_full_email(
+            compartment_title=data.get("compartmentTitle", ""),
+            sender_name=data.get("sender", ""),
+            sender_email=data.get("senderEmail", ""),
+            subject=data.get("subject", ""),
+            item_id=data.get("itemId", ""),
+        )
+        await reply_fn({"type": "FULL_EMAIL_RESULT", **res})
+
     elif action in ("NOTI_EVENT", "NOTIF_SYNC"):
         await ingest_notification(
             app=data.get("app", "whatsapp"),
@@ -3448,6 +3773,11 @@ async def process_command(data: dict, reply_fn):
                 or data.get("bigPicture")
                 or ""
             ),
+            full_body=data.get("fullBody", ""),
+            big_text=data.get("bigText", ""),
+            text_lines=data.get("textLines", ""),
+            summary_text=data.get("summaryText", ""),
+            to_addr=data.get("to", ""),
         )
         await reply_fn({"type": "ACK", "action": action, "status": "OK"})
 
@@ -3512,6 +3842,11 @@ async def process_command(data: dict, reply_fn):
                         or ev.get("bigPicture")
                         or ""
                     ),
+                    full_body=ev.get("fullBody", ""),
+                    big_text=ev.get("bigText", ""),
+                    text_lines=ev.get("textLines", ""),
+                    summary_text=ev.get("summaryText", ""),
+                    to_addr=ev.get("to", ""),
                     silent=True,
                 )
             if eid:
