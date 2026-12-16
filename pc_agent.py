@@ -1013,6 +1013,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <div style="display:flex; gap:8px; align-items:center;">
       <span id="wsStatus" class="pill warn">BRIDGE: CONNECTING...</span>
       <button class="btn amber" onclick="runTests()">RUN SELF-TESTS</button>
+      <button id="clearAllBtn" class="btn coral" onclick="clearAllComms()">[CLEAR ALL]</button>
     </div>
   </div>
 
@@ -1231,6 +1232,38 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     activeModalNotiKey = null;
     closeNotiModal();
     renderNotiCompartments();
+  }
+
+  function clearAllComms() {
+    const btn = document.getElementById("clearAllBtn");
+    const prev = btn ? btn.textContent : "[CLEAR ALL]";
+    if (btn) btn.textContent = "CLEARING...";
+    fetch("/api/clear", { method: "POST" })
+      .then(r => r.json())
+      .then(() => {
+        applyClearedUiState();
+        if (btn) btn.textContent = "CLEARED";
+        setTimeout(() => { if (btn) btn.textContent = prev; }, 1200);
+      })
+      .catch(() => {
+        if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "CLEAR_ALL" }));
+        applyClearedUiState();
+        if (btn) btn.textContent = prev;
+      });
+  }
+
+  function applyClearedUiState() {
+    callsData = {};
+    notisData = { whatsapp: {}, gmail: {}, messages: {} };
+    activeOtps = [];
+    historyData = [];
+    activeModalContactKey = null;
+    activeModalNotiKey = null;
+    closeCallModal();
+    closeNotiModal();
+    renderCallsGrid();
+    renderNotiCompartments();
+    renderOtps();
   }
 
   function toggleCallSort() {
@@ -1652,6 +1685,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         item.innerHTML = `<strong>[${msg.ts}] ${msg.title}</strong><br/>${msg.body}`;
         feed.prepend(item);
         showNotiPopup("SOUND RADAR", msg.title, msg.body);
+      }
+      if (msg.type === "STATE_CLEARED") {
+        applyClearedUiState();
       }
       if (msg.type === "COMMS_STATE") {
         callsData = msg.calls || {};
@@ -2170,9 +2206,14 @@ async def start_aiohttp_site():
             headers=cors_headers,
         )
 
+    async def handle_clear(_request):
+        await perform_clear_all()
+        return aiohttp_web.json_response({"ok": True, "cleared": True})
+
     app.router.add_get("/ws", handle_aiohttp_ws)
     app.router.add_post("/api/cmd", handle_http_cmd)
     app.router.add_get("/api/state", handle_http_state)
+    app.router.add_post("/api/clear", handle_clear)
     app.router.add_get("/sad-discover", handle_discover)
     app.router.add_get("/api/self-test", handle_self_test)
     app.router.add_get("/api/comms", handle_comms)
@@ -2613,9 +2654,32 @@ async def run_backend_self_tests():
         "summary": report["summary"],
     })
 
+def clear_all_comms_data():
+    save_calls({})
+    save_notis({"whatsapp": {}, "gmail": {}, "messages": {}})
+    save_otps([])
+    save_event_history([])
+    PHONE_OUTBOX.clear()
+
+async def perform_clear_all():
+    clear_all_comms_data()
+    await broadcast({
+        "type": "STATE_CLEARED",
+        "calls": {},
+        "notis": {"whatsapp": {}, "gmail": {}, "messages": {}},
+        "otps": [],
+        "history": [],
+    })
+    await emit_log("CLEAR_ALL", "Cleared all calls, notifications, OTPs, and history (caller_directory preserved)", "PASS")
+
 async def process_command(data: dict, reply_fn):
     global smooth_x, smooth_y, last_raw_x, last_raw_y, last_cursor_ts, is_dragging, cursor_sensitivity
     action = data.get("action") or data.get("type")
+
+    if action == "CLEAR_ALL":
+        await perform_clear_all()
+        await reply_fn({"type": "STATE_CLEARED", "ok": True})
+        return
 
     if action == "PING":
         ts_val = data.get("ts") if data.get("ts") is not None else data.get("t")
@@ -3132,6 +3196,14 @@ async def main():
     SHUTTING_DOWN = False
     MAIN_EVENT_LOOP = asyncio.get_running_loop()
     release_stale_ports((8765, 8080))
+    reset_marker = os.path.join(BASE_DIR, ".sad_reset_v1")
+    if not os.path.exists(reset_marker):
+        clear_all_comms_data()
+        try:
+            with open(reset_marker, "w", encoding="utf-8") as mf:
+                mf.write("reset_v1=" + datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        except Exception:
+            pass
     await hydrate_vaults_from_history()
     runner = None
     if aiohttp_web is not None:
