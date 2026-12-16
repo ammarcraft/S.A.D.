@@ -3640,6 +3640,7 @@ async def ingest_notification(
     summary_text: str = "",
     to_addr: str = "",
     dedup_key: str = "",
+    skip_seen_dedup_check: bool = False,
     silent: bool = False,
 ):
     app_key = (app or "messages").lower()
@@ -3716,7 +3717,7 @@ async def ingest_notification(
         fp_text,
         is_group=resolved_is_group,
     )
-    if not check_and_record_noti_dedup(resolved_dedup_key, ts_ms_val):
+    if not skip_seen_dedup_check and not check_and_record_noti_dedup(resolved_dedup_key, ts_ms_val):
         return False
 
     comp_fp, comp_base_key, comp_ts = compute_noti_fingerprint(bucket_name, comp_title, fp_text, ts_ms_val)
@@ -3729,7 +3730,7 @@ async def ingest_notification(
         except Exception:
             pass
 
-    if not check_and_record_noti_fingerprint(comp_fp, comp_base_key, comp_ts):
+    if not skip_seen_dedup_check and not check_and_record_noti_fingerprint(comp_fp, comp_base_key, comp_ts):
         return False
 
     clean_avatar = normalize_avatar_data_uri(avatar_base64)
@@ -4547,6 +4548,15 @@ async def hydrate_vaults_from_history():
         for it in (grp.get("items") or [])
         if isinstance(it, dict) and it.get("id")
     }
+    existing_noti_dedup_keys = {
+        it.get("dedupKey")
+        for bucket in notis.values()
+        if isinstance(bucket, dict)
+        for grp in bucket.values()
+        if isinstance(grp, dict)
+        for it in (grp.get("items") or [])
+        if isinstance(it, dict) and it.get("dedupKey")
+    }
     for ev in sorted(history, key=lambda x: _parse_ts_ms(x.get("timestamp"), default_now=False)):
         if not isinstance(ev, dict):
             continue
@@ -4575,8 +4585,10 @@ async def hydrate_vaults_from_history():
                 silent=True,
             )
         elif ev_type == "NOTI_EVENT":
-            if eid and eid in existing_noti_ids:
+            ev_dk = _event_noti_dedup_key(ev)
+            if (eid and eid in existing_noti_ids) or (ev_dk and ev_dk in existing_noti_dedup_keys):
                 continue
+            existing_noti_dedup_keys.add(ev_dk)
             await ingest_notification(
                 app=ev.get("app") or "messages",
                 sender=ev.get("sender") or "",
@@ -4593,6 +4605,8 @@ async def hydrate_vaults_from_history():
                 offline_synced=bool(ev.get("offlineSynced", False)),
                 event_id=eid,
                 timestamp_ms=ev.get("timestamp"),
+                dedup_key=ev_dk,
+                skip_seen_dedup_check=True,
                 silent=True,
             )
 
