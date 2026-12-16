@@ -70,7 +70,7 @@
     "registeredName": "Muskan",
     "number": "+918329996844",
     "isUnsaved": false,
-    "callSource": "SIM_CALL",
+    "callSource": "WHATSAPP_CALL",
     "callMedia": "VOICE",
     "lastCallAt": 1797421069805,
     "lastCallTime": "05:07 PM",
@@ -101,14 +101,14 @@
         "offlineSynced": true
       },
       {
-        "id": "call_1797420307152_yxh6d_IDLE",
-        "callId": "call_1797420307152_yxh6d",
+        "id": "call_1797419614227_usvsj_IDLE",
+        "callId": "call_1797419614227_usvsj",
         "dateLabel": "TODAY • 16 DEC 2026",
         "time": "04:55 PM",
-        "timestamp": 1797420307152,
-        "duration": "00m 00s",
+        "timestamp": 1797420306900,
+        "duration": "11m 32s",
         "callState": "IDLE",
-        "callType": "INCOMING",
+        "callType": "OUTGOING",
         "callSource": "WHATSAPP_CALL",
         "callMedia": "VOICE",
         "number": "",
@@ -118,9 +118,9 @@
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Muskan (00m 00s). No speech transcript captured.",
+          "tldr": "Call with Muskan (11m 32s). No speech transcript captured.",
           "highlights": [
-            "Duration: 00m 00s",
+            "Duration: 11m 32s",
             "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
