@@ -271,6 +271,7 @@ class SadNotificationListenerService : NotificationListenerService() {
     val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim() ?: ""
     val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
     val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
+    val summaryText = extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString()?.trim() ?: ""
     val convTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim() ?: ""
 
     val linesArr = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
@@ -307,6 +308,7 @@ class SadNotificationListenerService : NotificationListenerService() {
       "subText" to subText,
       "title" to title,
       "text" to text,
+      "summaryText" to summaryText,
       "body" to body,
       "bigText" to bigText,
       "textLines" to textLinesStr,
