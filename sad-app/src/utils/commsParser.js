@@ -456,7 +456,10 @@ function buildSingleMessagingResult(raw, appKey, actualSenderRaw, actualTextRaw,
     ? ''
     : extractOtpCode(`${title} ${actualText}`, true, { isGroup, app: appKey });
   const sourceTs = Number(msgTsRaw) || Number(raw.sourceTimestamp) || Number(raw.when) || Number(raw.postTime) || Number(raw.timestamp) || Date.now();
-  const fpInfo = computeNotiFingerprint(appKey, compartmentTitle, actualText, sourceTs);
+  const fpInfo = computeNotiFingerprint(appKey, compartmentTitle, actualText, sourceTs, {
+    isGroup,
+    sender: actualSender,
+  });
 
   return {
     sender: actualSender,
@@ -470,6 +473,7 @@ function buildSingleMessagingResult(raw, appKey, actualSenderRaw, actualTextRaw,
     sourceTimestamp: sourceTs,
     fingerprint: fpInfo.fp,
     baseKey: fpInfo.baseKey,
+    dedupKey: fpInfo.dedupKey,
   };
 }
 

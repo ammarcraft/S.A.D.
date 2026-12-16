@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
+import {
+  computeNotiDedupKey,
+  createNotiDedupCache,
+  NOTI_CONTENT_CACHE_KEY,
+} from '../utils/commsParser';
 
 const PERMANENT_TAILSCALE_WSS = 'wss://ammar.tail8d2fbb.ts.net/ws';
 const PERMANENT_TAILSCALE_HTTPS = 'https://ammar.tail8d2fbb.ts.net';
@@ -255,6 +260,23 @@ export function usePcBridge({
   statusRef.current = status;
   const lastPongAtRef = useRef(0);
   const wakeProbeTimerRef = useRef(null);
+  const notiDedupCacheRef = useRef(null);
+  if (!notiDedupCacheRef.current) {
+    notiDedupCacheRef.current = createNotiDedupCache({
+      storage: AsyncStorage,
+      storageKey: NOTI_CONTENT_CACHE_KEY,
+    });
+  }
+
+  const checkNotiDedup = useCallback(
+    (payload) => notiDedupCacheRef.current.checkAndRecord(payload),
+    []
+  );
+
+  const clearNotiDedupCache = useCallback(
+    () => notiDedupCacheRef.current.clear(),
+    []
+  );
 
   const onConnectedRef = useRef(onConnected);
   onConnectedRef.current = onConnected;
@@ -822,10 +844,32 @@ export function usePcBridge({
       if (!isAccessEnabledRef.current || !payload) {
         return false;
       }
-      const stamped = { ...payload, ts: Date.now() };
+
+      let wirePayload = payload;
+      const actUpper = String(payload.action || payload.type || '').toUpperCase();
+      if (actUpper === 'NOTI_EVENT' || actUpper === 'NOTIF_SYNC') {
+        if (payload._dedupChecked) {
+          const { _dedupChecked, ...rest } = payload;
+          wirePayload = rest.dedupKey ? rest : { ...rest, dedupKey: computeNotiDedupKey(rest) };
+        } else {
+          const res = notiDedupCacheRef.current.checkAndRecordSync(payload);
+          if (!res.accepted) {
+            return false;
+          }
+          wirePayload = { ...payload, dedupKey: res.dedupKey };
+        }
+      } else if (actUpper === 'BATCH_SYNC' && Array.isArray(payload.events)) {
+        const filteredEvents = notiDedupCacheRef.current.filterBatchEventsSync(payload.events);
+        if (filteredEvents.length === 0) {
+          return false;
+        }
+        wirePayload = { ...payload, events: filteredEvents };
+      }
+
+      const stamped = { ...wirePayload, ts: Date.now() };
       lastPayloadRef.current = stamped;
 
-      if (!HIGH_FREQ_ACTIONS.has(payload.action)) {
+      if (!HIGH_FREQ_ACTIONS.has(wirePayload.action)) {
         const now = Date.now();
         if (now - lastPayloadUiAtRef.current >= 220) {
           lastPayloadUiAtRef.current = now;
@@ -833,11 +877,11 @@ export function usePcBridge({
         }
       }
 
-      if (sendRaw(payload)) {
+      if (sendRaw(wirePayload)) {
         return true;
       }
-      if (options.queueIfDisconnected && !HIGH_FREQ_ACTIONS.has(payload.action)) {
-        pendingQueueRef.current = [...pendingQueueRef.current.slice(-6), payload];
+      if (options.queueIfDisconnected && !HIGH_FREQ_ACTIONS.has(wirePayload.action)) {
+        pendingQueueRef.current = [...pendingQueueRef.current.slice(-6), wirePayload];
       }
       return false;
     },
@@ -919,9 +963,10 @@ export function usePcBridge({
     [sendAction]
   );
 
-  // Strictly empty [] lifecycle: overwrite cleartext AsyncStorage entries, auto-connect on mount, and clean up ONLY on unmount
+  // Strictly empty [] lifecycle: hydrate @sad_noti_content_cache, overwrite cleartext AsyncStorage entries, auto-connect on mount
   useEffect(() => {
     let mounted = true;
+    notiDedupCacheRef.current?.hydrate().catch(() => {});
     (async () => {
       try {
         const [savedTs, savedLast] = await Promise.all([
@@ -1021,6 +1066,7 @@ export function usePcBridge({
 
   const clearAllOnPc = useCallback(async () => {
     pendingQueueRef.current = [];
+    notiDedupCacheRef.current?.clear().catch(() => {});
     const payload = { type: 'CLEAR_ALL', action: 'CLEAR_ALL', ts: Date.now() };
     let sentWs = false;
     if (transportModeRef.current === 'WS' && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -1059,5 +1105,7 @@ export function usePcBridge({
     sendAction,
     clearAllOnPc,
     syncUserToPc,
+    checkNotiDedup,
+    clearNotiDedupCache,
   };
 }
