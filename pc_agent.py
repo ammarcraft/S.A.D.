@@ -2340,7 +2340,7 @@ async def ingest_call_record(
         if not clean_reg or _is_generic_caller_label(clean_reg):
             clean_reg = known["name"]
 
-    if (!resolved_saved:
+    if not resolved_saved:
         resolved_saved = phone_num or clean_reg or "Private Number"
     src_norm = "WHATSAPP_CALL" if str(call_source or "").upper() == "WHATSAPP_CALL" else "SIM_CALL"
     media_norm = "VIDEO" if str(call_media or "").upper() == "VIDEO" else "VOICE"
