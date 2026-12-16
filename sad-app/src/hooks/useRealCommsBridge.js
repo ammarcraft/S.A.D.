@@ -13,11 +13,15 @@ import * as ContactsLegacy from 'expo-contacts/legacy';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import {
+  computeNotiDedupKey,
   computeNotiFingerprint,
+  createNotiDedupCache,
   extractPhoneNumber,
   formatFullNotiDateTime,
   normalizeAvatarDataUri,
   normalizePhone10,
+  NOTI_CONTENT_CACHE_KEY,
+  NOTI_DEDUP_TTL_MS,
   parseCallerIdNotification,
   parseGmailNotification,
   parseMessagingNotificationLines,
@@ -38,7 +42,7 @@ export const RESET_V1_FLAG_KEY = '@sad_reset_v1';
 const MAX_OFFLINE_QUEUE = 500;
 const MAX_SEEN_FINGERPRINTS = 1500;
 const MAX_AVATAR_CACHE = 200;
-const NOTI_DEDUP_WINDOW_MS = 15000;
+const NOTI_DEDUP_WINDOW_MS = NOTI_DEDUP_TTL_MS; // 24-hour content deduplication window
 
 const TARGET_PACKAGES = {
   'com.whatsapp': 'whatsapp',
@@ -149,6 +153,7 @@ function buildStructuredOfflineEvent(payload) {
     dateTime: payload.dateTime || formatFullNotiDateTime(now),
     sourceTimestamp: payload.sourceTimestamp || now,
     fingerprint: payload.fingerprint || '',
+    dedupKey: payload.dedupKey || computeNotiDedupKey(payload),
     avatarBase64: payload.avatarBase64 || '',
     callChat: null,
     callSummary: null,
@@ -339,11 +344,13 @@ function mapExpoNotificationToPayload(notification) {
  * - Tracks live RINGING/OFFHOOK/IDLE/MISSED call chat + Android Live Caption + Call Summary
  */
 export function useRealCommsBridge({
-  isConnected,
-  sendAction,
+  isConnected = false,
+  sendAction = null,
+  checkNotiDedup = null,
+  clearNotiDedupCache = null,
   isAccessEnabled = false,
   accessChangeSeq = 0,
-}) {
+} = {}) {
   const nativeModule = NativeModules.SadCommsModule || null;
   const hasNativeCommsModule = Boolean(nativeModule);
 
@@ -373,6 +380,20 @@ export function useRealCommsBridge({
 
   const sendActionRef = useRef(sendAction);
   sendActionRef.current = sendAction;
+
+  const checkNotiDedupRef = useRef(checkNotiDedup);
+  checkNotiDedupRef.current = checkNotiDedup;
+
+  const clearNotiDedupCacheRef = useRef(clearNotiDedupCache);
+  clearNotiDedupCacheRef.current = clearNotiDedupCache;
+
+  const localDedupCacheRef = useRef(null);
+  if (!localDedupCacheRef.current) {
+    localDedupCacheRef.current = createNotiDedupCache({
+      storage: AsyncStorage,
+      storageKey: NOTI_CONTENT_CACHE_KEY,
+    });
+  }
 
   const isConnectedRef = useRef(isConnected);
   isConnectedRef.current = isConnected;
@@ -776,29 +797,27 @@ export function useRealCommsBridge({
       let outboundPayload = payload;
 
       if (payload.action === 'NOTI_EVENT') {
-        const dedupRes = checkAndRecordNotiFingerprint(payload);
-        if (!dedupRes.accepted) {
+        const contentDedup = checkNotiDedupRef.current
+          ? await checkNotiDedupRef.current(payload)
+          : await localDedupCacheRef.current.checkAndRecord(payload, now);
+        if (!contentDedup.accepted) {
           return true;
         }
-        const dedupKey = `${payload.app}|${String(payload.sender || '').toLowerCase()}|${String(payload.body || '').trim()}`;
-        lastNotiDedupRef.current.set(dedupKey, now);
-        if (lastNotiDedupRef.current.size > 60) {
-          for (const [k, ts] of lastNotiDedupRef.current.entries()) {
-            if (now - ts > NOTI_DEDUP_WINDOW_MS * 2) lastNotiDedupRef.current.delete(k);
-          }
-        }
-
+        const dedupRes = checkAndRecordNotiFingerprint({ ...payload, dedupKey: contentDedup.dedupKey });
         const { avatarUri, outboundAvatar } = await prepareAvatarForPayload(payload);
         const enrichedForUi = {
           ...payload,
           fingerprint: dedupRes.fp,
           baseKey: dedupRes.baseKey,
+          dedupKey: contentDedup.dedupKey,
           sourceTimestamp: dedupRes.sourceTs,
           avatarUri,
         };
         outboundPayload = {
           ...payload,
           fingerprint: dedupRes.fp,
+          dedupKey: contentDedup.dedupKey,
+          _dedupChecked: true,
           sourceTimestamp: dedupRes.sourceTs,
           avatarBase64: outboundAvatar,
         };
@@ -1681,6 +1700,11 @@ export function useRealCommsBridge({
     lastNotiDedupRef.current.clear();
     seenFingerprintsRef.current.clear();
     seenBaseTsRef.current.clear();
+    if (clearNotiDedupCacheRef.current) {
+      clearNotiDedupCacheRef.current().catch(() => {});
+    } else if (localDedupCacheRef.current) {
+      localDedupCacheRef.current.clear().catch(() => {});
+    }
     setOfflineQueueCount(0);
     setCallContacts([]);
     setNotiGroups({ whatsapp: {}, gmail: {}, messages: {} });
@@ -1710,6 +1734,7 @@ export function useRealCommsBridge({
         CALL_CONTACTS_STORAGE_KEY,
         NOTI_GROUPS_STORAGE_KEY,
         SEEN_NOTI_FINGERPRINTS_KEY,
+        NOTI_CONTENT_CACHE_KEY,
       ]);
     } catch (_e) {}
   }, []);
