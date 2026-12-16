@@ -1980,15 +1980,24 @@
       "sender": "Abhishek Thakre (IT) raisoni",
       "senderEmail": "",
       "subject": "IDLE (02m 02s)",
-      "body": "Call with Abhishek Thakre (IT) raisoni (00m 00s). No speech transcript captured.",
+      "body": "Call with Abhishek Thakre (IT) raisoni (02m 02s) — You: But has",
       "otp": "",
       "duration": "02m 02s",
-      "callChat": [],
+      "callChat": [
+        {
+          "id": "recap_1797427122142",
+          "sender": "ME",
+          "speaker": "YOU",
+          "source": "WHISPER_RECAP",
+          "text": "But has",
+          "timestamp": 1797427122142,
+          "time": "06:48 PM"
+        }
+      ],
       "callSummary": {
-        "tldr": "Call with Abhishek Thakre (IT) raisoni (00m 00s). No speech transcript captured.",
+        "tldr": "Call with Abhishek Thakre (IT) raisoni (02m 02s) — You: But has",
         "highlights": [
-          "Duration: 00m 00s",
-          "Enable Speakerphone or Live Caption for automatic transcript capture."
+          "You: But has"
         ]
       },
       "offlineSynced": true,
