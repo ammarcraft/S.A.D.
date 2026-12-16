@@ -12,6 +12,7 @@ import * as Contacts from 'expo-contacts';
 import * as Notifications from 'expo-notifications';
 import {
   extractPhoneNumber,
+  formatFullNotiDateTime,
   normalizePhone10,
   parseCallerIdNotification,
   parseGmailNotification,
@@ -20,10 +21,12 @@ import {
   renameCallContactGroup,
   summarizeCallTranscript,
   upsertCallContactGroup,
+  upsertNotificationGroup,
 } from '../utils/commsParser';
 
 export const OFFLINE_EVENT_QUEUE_KEY = '@sad_offline_event_queue';
 export const CALL_CONTACTS_STORAGE_KEY = '@sad_call_contacts_v1';
+export const NOTI_GROUPS_STORAGE_KEY = '@sad_noti_groups_v1';
 const MAX_OFFLINE_QUEUE = 500;
 const NOTI_DEDUP_WINDOW_MS = 5000;
 
@@ -117,9 +120,13 @@ function buildStructuredOfflineEvent(payload) {
     app: payload.app || 'messages',
     sender: payload.sender || 'Unknown',
     senderEmail: payload.senderEmail || payload.emailOrId || '',
+    compartmentTitle: payload.compartmentTitle || payload.groupName || payload.sender || 'Unknown',
+    isGroup: Boolean(payload.isGroup),
+    groupName: payload.groupName || '',
     subject: payload.subject || payload.title || '',
     body: payload.body || '',
     otp: payload.otp || '',
+    dateTime: payload.dateTime || formatFullNotiDateTime(now),
     callChat: null,
     callSummary: null,
     timestamp: now,
@@ -142,12 +149,15 @@ function mapRawNotificationToPayload(ev, isRemoved = false) {
   if (appKey === 'dialer') {
     if (isRemoved) return null;
     const parsedCallerId = parseCallerIdNotification(ev);
-    if (!parsedCallerId) return null;
+    const dialerBlob = `${ev.title || ''} ${ev.body || ''} ${ev.bigText || ''}`;
+    const isOutgoingHint = /\b(?:dialing|calling|outgoing\s+call)\b/i.test(dialerBlob);
+    if (!parsedCallerId && !isOutgoingHint) return null;
     return {
       action: 'CALLER_ID_HINT',
       packageName: pkg,
-      number: parsedCallerId.number,
-      registeredName: parsedCallerId.registeredName,
+      number: parsedCallerId?.number || '',
+      registeredName: parsedCallerId?.registeredName || '',
+      callTypeHint: isOutgoingHint ? 'OUTGOING' : '',
       timestamp: Number(ev.timestamp) || Date.now(),
     };
   }
@@ -167,9 +177,13 @@ function mapRawNotificationToPayload(ev, isRemoved = false) {
       action: 'NOTI_DELETED_ON_PHONE',
       app: appKey,
       sender: fallbackSender,
+      compartmentTitle: ev.conversationTitle || fallbackSender,
       timestamp: Date.now(),
     };
   }
+
+  const notiTs = Number(ev.timestamp) || Date.now();
+  const notiDateTime = formatFullNotiDateTime(notiTs);
 
   if (appKey === 'gmail') {
     const parsed = parseGmailNotification(ev);
@@ -180,11 +194,15 @@ function mapRawNotificationToPayload(ev, isRemoved = false) {
       sender: parsed.sender,
       senderEmail: parsed.senderEmail,
       emailOrId: parsed.senderEmail || parsed.sender,
+      compartmentTitle: parsed.sender,
+      isGroup: false,
+      groupName: '',
       subject: parsed.subject,
       title: parsed.subject || parsed.sender,
       body: parsed.body,
       otp: parsed.otp || '',
-      timestamp: Number(ev.timestamp) || Date.now(),
+      dateTime: notiDateTime,
+      timestamp: notiTs,
     };
   }
 
@@ -198,11 +216,15 @@ function mapRawNotificationToPayload(ev, isRemoved = false) {
     sender: parsedMsg.sender,
     senderEmail: '',
     emailOrId: parsedMsg.sender,
+    compartmentTitle: parsedMsg.compartmentTitle || parsedMsg.groupName || parsedMsg.sender,
+    isGroup: Boolean(parsedMsg.isGroup),
+    groupName: parsedMsg.groupName || '',
     subject: parsedMsg.subject,
     title: parsedMsg.subject || parsedMsg.sender,
     body: parsedMsg.body,
     otp: parsedMsg.otp || '',
-    timestamp: Number(ev.timestamp) || Date.now(),
+    dateTime: notiDateTime,
+    timestamp: notiTs,
   };
 }
 
@@ -277,6 +299,7 @@ export function useRealCommsBridge({
   });
   const [lastCallSummaryRecord, setLastCallSummaryRecord] = useState(null);
   const [callContacts, setCallContacts] = useState([]);
+  const [notiGroups, setNotiGroups] = useState({ whatsapp: {}, gmail: {}, messages: {} });
 
   const sendActionRef = useRef(sendAction);
   sendActionRef.current = sendAction;
@@ -312,6 +335,28 @@ export function useRealCommsBridge({
         if (Array.isArray(parsed)) setCallContacts(parsed);
       })
       .catch(() => {});
+    AsyncStorage.getItem(NOTI_GROUPS_STORAGE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          setNotiGroups({
+            whatsapp: parsed.whatsapp || {},
+            gmail: parsed.gmail || {},
+            messages: parsed.messages || {},
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const persistNotificationItem = useCallback((payload) => {
+    if (!payload) return;
+    setNotiGroups((prev) => {
+      const next = upsertNotificationGroup(prev, payload);
+      AsyncStorage.setItem(NOTI_GROUPS_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
   }, []);
 
   const persistContactCall = useCallback((record) => {
@@ -417,9 +462,10 @@ export function useRealCommsBridge({
           }
         }
 
+        persistNotificationItem(payload);
         const senderBadge = payload.senderEmail
           ? `${payload.sender} <${payload.senderEmail}>`
-          : payload.sender || 'Alert';
+          : payload.compartmentTitle || payload.sender || 'Alert';
         setLatestCommsAlert({
           id: payload.id || `noti_${now}`,
           kind: 'NOTI',
@@ -427,6 +473,24 @@ export function useRealCommsBridge({
           body: payload.subject && payload.app === 'gmail'
             ? `${payload.subject}: ${payload.body || ''}`
             : payload.body || payload.title || 'New incoming message',
+        });
+      } else if (payload.action === 'NOTI_DELETED_ON_PHONE') {
+        setNotiGroups((prev) => {
+          const appB = prev[payload.app] || {};
+          const key = payload.compartmentTitle || payload.sender;
+          if (!appB[key] || !Array.isArray(appB[key].items) || !appB[key].items[0]) return prev;
+          const next = {
+            ...prev,
+            [payload.app]: {
+              ...appB,
+              [key]: {
+                ...appB[key],
+                items: [{ ...appB[key].items[0], deletedOnPhone: true }, ...appB[key].items.slice(1)],
+              },
+            },
+          };
+          AsyncStorage.setItem(NOTI_GROUPS_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+          return next;
         });
       } else if (payload.action === 'CALL_EVENT') {
         persistContactCall(payload);
@@ -447,14 +511,18 @@ export function useRealCommsBridge({
       await enqueueOfflineStructuredEvent(payload);
       return false;
     },
-    [enqueueOfflineStructuredEvent, persistContactCall]
+    [enqueueOfflineStructuredEvent, persistContactCall, persistNotificationItem]
   );
 
   useEffect(() => {
-    if (isConnected && isAccessEnabled) {
+    if (!isConnected || !isAccessEnabled) return;
+    flushOfflineQueue();
+    if (offlineQueueCount <= 0) return;
+    const retryTimer = setInterval(() => {
       flushOfflineQueue();
-    }
-  }, [isConnected, isAccessEnabled, flushOfflineQueue]);
+    }, 3000);
+    return () => clearInterval(retryTimer);
+  }, [isConnected, isAccessEnabled, offlineQueueCount, flushOfflineQueue]);
 
   // Live 1s duration ticker during OFFHOOK active call
   useEffect(() => {
@@ -736,11 +804,13 @@ export function useRealCommsBridge({
       if (!mounted || !hint || !isAccessEnabledRef.current) return;
       const hintNumber = String(hint.number || '').trim();
       const hintName = String(hint.registeredName || '').trim();
-      if (!hintNumber && !hintName) return;
+      const hintCallType = String(hint.callTypeHint || '').trim();
+      if (!hintNumber && !hintName && !hintCallType) return;
 
       const entry = {
         number: hintNumber,
         registeredName: hintName,
+        callTypeHint: hintCallType,
         ts: Date.now(),
       };
       const norm = normalizePhone10(hintNumber);
@@ -754,10 +824,12 @@ export function useRealCommsBridge({
         const nextSaved = cur.isUnsaved && hintName ? hintName : cur.savedName;
         const nextNumber = cur.number || hintNumber;
         const nextReg = hintName || cur.registeredName || nextNumber;
+        const nextType = hintCallType || cur.callType || 'INCOMING';
         setCallSession((prev) =>
           prev.active
             ? {
                 ...prev,
+                callType: nextType,
                 number: nextNumber,
                 phoneNumber: nextNumber || prev.phoneNumber,
                 registeredName: nextReg,
@@ -770,7 +842,7 @@ export function useRealCommsBridge({
           callId: cur.callId || makeEventId('call'),
           action: 'CALL_EVENT',
           callState: cur.callState || 'RINGING',
-          callType: cur.callType || 'INCOMING',
+          callType: nextType,
           callSource: cur.callSource || 'SIM_CALL',
           callMedia: cur.callMedia || 'VOICE',
           savedName: nextSaved,
@@ -1023,6 +1095,7 @@ export function useRealCommsBridge({
     callSession,
     lastCallSummaryRecord,
     callContacts,
+    notiGroups,
     saveContactLabel,
     activeSpeaker,
     toggleActiveSpeaker,
