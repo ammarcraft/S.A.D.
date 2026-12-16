@@ -10,11 +10,13 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Contacts from 'expo-contacts';
 import * as ContactsLegacy from 'expo-contacts/legacy';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import {
   computeNotiFingerprint,
   extractPhoneNumber,
   formatFullNotiDateTime,
+  normalizeAvatarDataUri,
   normalizePhone10,
   parseCallerIdNotification,
   parseGmailNotification,
@@ -30,12 +32,12 @@ export const OFFLINE_EVENT_QUEUE_KEY = '@sad_offline_event_queue';
 export const CALL_CONTACTS_STORAGE_KEY = '@sad_call_contacts_v1';
 export const NOTI_GROUPS_STORAGE_KEY = '@sad_noti_groups_v1';
 export const SEEN_NOTI_FINGERPRINTS_KEY = '@sad_seen_noti_fingerprints';
-export const AVATAR_CACHE_STORAGE_KEY = '@sad_avatar_cache_v1';
+export const AVATAR_CACHE_STORAGE_KEY = '@sad_contact_avatars';
 export const RESET_V1_FLAG_KEY = '@sad_reset_v1';
 const MAX_OFFLINE_QUEUE = 500;
 const MAX_SEEN_FINGERPRINTS = 1500;
 const MAX_AVATAR_CACHE = 200;
-const NOTI_DEDUP_WINDOW_MS = 5000;
+const NOTI_DEDUP_WINDOW_MS = 15000;
 
 const TARGET_PACKAGES = {
   'com.whatsapp': 'whatsapp',
@@ -207,7 +209,15 @@ function mapRawNotificationToPayloads(ev, isRemoved = false) {
     Number(ev.timestamp) ||
     Date.now();
   const notiDateTime = formatFullNotiDateTime(notiTs);
-  const avatarBase64 = String(ev.avatarBase64 || '').trim();
+  const avatarBase64 =
+    normalizeAvatarDataUri(ev.avatarBase64) ||
+    normalizeAvatarDataUri(ev.largeIcon) ||
+    normalizeAvatarDataUri(ev.iconLarge) ||
+    normalizeAvatarDataUri(ev.icon) ||
+    normalizeAvatarDataUri(ev.senderPersonIcon) ||
+    normalizeAvatarDataUri(ev.senderIcon) ||
+    normalizeAvatarDataUri(ev.bigPicture) ||
+    '';
 
   if (appKey === 'gmail') {
     const parsed = parseGmailNotification(ev);
@@ -369,6 +379,7 @@ export function useRealCommsBridge({
   const lastToggleSeqRef = useRef(0);
   const discardUntilRef = useRef(0);
   const contactsMapRef = useRef(new Map());
+  const contactsPhotoMapRef = useRef(new Map());
   const callerIdCacheRef = useRef(new Map());
   const latestDialerHintRef = useRef(null);
   const flushingRef = useRef(false);
@@ -610,7 +621,7 @@ export function useRealCommsBridge({
     }
     if (seenBaseTsRef.current.has(baseKey)) {
       const prevTs = seenBaseTsRef.current.get(baseKey) || 0;
-      if (sourceTs <= prevTs) {
+      if (sourceTs <= prevTs || Math.abs(sourceTs - prevTs) <= NOTI_DEDUP_WINDOW_MS) {
         return { accepted: false, fp, baseKey, sourceTs };
       }
     }
@@ -629,7 +640,52 @@ export function useRealCommsBridge({
     return { accepted: true, fp, baseKey, sourceTs };
   }, []);
 
-  const prepareAvatarForPayload = useCallback((payload) => {
+  const resolveContactPhotoFromAddressBook = useCallback(async (displayName, rawPhone) => {
+    const cleanName = String(displayName || '').trim();
+    const normPhone = normalizePhone10(rawPhone || cleanName);
+    let uriCandidate =
+      (normPhone && contactsPhotoMapRef.current.get(normPhone)) ||
+      (cleanName && contactsPhotoMapRef.current.get(cleanName.toLowerCase())) ||
+      '';
+
+    if (!uriCandidate && cleanName && typeof ContactsLegacy?.getContactsAsync === 'function') {
+      try {
+        const perm = await Contacts.getPermissionsAsync();
+        if (perm?.granted) {
+          const searchRes = await ContactsLegacy.getContactsAsync({
+            name: cleanName,
+            fields: [ContactsLegacy.Fields.Image, ContactsLegacy.Fields.PhoneNumbers, ContactsLegacy.Fields.Name],
+            pageSize: 10,
+          });
+          for (const c of searchRes?.data || []) {
+            const imgVal = c?.image?.base64 || c?.image?.uri || '';
+            if (imgVal) {
+              uriCandidate = imgVal;
+              if (normPhone) contactsPhotoMapRef.current.set(normPhone, imgVal);
+              contactsPhotoMapRef.current.set(cleanName.toLowerCase(), imgVal);
+              break;
+            }
+          }
+        }
+      } catch (_e) {}
+    }
+
+    if (!uriCandidate) return '';
+    const normReady = normalizeAvatarDataUri(uriCandidate);
+    if (normReady.startsWith('data:image/')) return normReady;
+
+    try {
+      const b64 = await FileSystem.readAsStringAsync(uriCandidate, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      if (!b64 || b64.length > 600000) return '';
+      return `data:image/jpeg;base64,${b64}`;
+    } catch (_e) {
+      return '';
+    }
+  }, []);
+
+  const prepareAvatarForPayload = useCallback(async (payload) => {
     const appKey = String(payload.app || 'messages').toLowerCase();
     const comp = String(
       payload.compartmentTitle || payload.groupName || payload.sender || payload.senderEmail || ''
@@ -639,7 +695,22 @@ export function useRealCommsBridge({
     if (!comp) return { avatarUri: '', outboundAvatar: '' };
     const cacheKey = `${appKey}|${comp}`;
     const prev = avatarCacheRef.current.get(cacheKey);
-    const incoming = String(payload.avatarBase64 || payload.avatarUri || '').trim();
+    let incoming = normalizeAvatarDataUri(
+      payload.avatarBase64 ||
+        payload.avatarUri ||
+        payload.largeIcon ||
+        payload.iconLarge ||
+        payload.icon ||
+        payload.bigPicture ||
+        ''
+    );
+
+    if (!incoming && !prev?.uri) {
+      incoming = await resolveContactPhotoFromAddressBook(
+        payload.compartmentTitle || payload.sender || '',
+        payload.number || payload.sender || ''
+      );
+    }
 
     if (incoming && (!prev || prev.uri !== incoming)) {
       avatarCacheRef.current.set(cacheKey, { uri: incoming, sentToPc: true });
@@ -664,7 +735,7 @@ export function useRealCommsBridge({
       return { avatarUri: prev.uri, outboundAvatar: '' };
     }
     return { avatarUri: '', outboundAvatar: '' };
-  }, []);
+  }, [resolveContactPhotoFromAddressBook]);
 
   const dispatchPayload = useCallback(
     async (payload) => {
@@ -685,7 +756,7 @@ export function useRealCommsBridge({
           }
         }
 
-        const { avatarUri, outboundAvatar } = prepareAvatarForPayload(payload);
+        const { avatarUri, outboundAvatar } = await prepareAvatarForPayload(payload);
         const enrichedForUi = {
           ...payload,
           fingerprint: dedupRes.fp,
@@ -791,22 +862,30 @@ export function useRealCommsBridge({
       const perm = await Contacts.requestPermissionsAsync();
       if (!perm?.granted) return;
       const map = new Map();
+      const photoMap = new Map();
 
-      // Primary Expo Contacts lookup via getContactsAsync (last-10-digit normalized phone match)
+      // Primary Expo Contacts lookup via getContactsAsync (last-10-digit normalized phone match + Image fallback)
       if (typeof ContactsLegacy?.getContactsAsync === 'function') {
         try {
           const legacyRes = await ContactsLegacy.getContactsAsync({
-            fields: [ContactsLegacy.Fields.PhoneNumbers, ContactsLegacy.Fields.Name],
+            fields: [ContactsLegacy.Fields.Image, ContactsLegacy.Fields.PhoneNumbers, ContactsLegacy.Fields.Name],
             pageSize: 1000,
           });
           for (const c of legacyRes?.data || []) {
             const displayName = String(
               c.name || [c.firstName, c.lastName].filter(Boolean).join(' ')
             ).trim();
+            const photoVal = c?.image?.base64 || c?.image?.uri || '';
+            if (photoVal && displayName) {
+              photoMap.set(displayName.toLowerCase(), photoVal);
+            }
             if (!displayName || !Array.isArray(c.phoneNumbers)) continue;
             for (const p of c.phoneNumbers) {
               const norm = normalizePhone10(p.number);
-              if (norm.length >= 7) map.set(norm, displayName);
+              if (norm.length >= 7) {
+                map.set(norm, displayName);
+                if (photoVal) photoMap.set(norm, photoVal);
+              }
             }
           }
         } catch (_legacyErr) {}
@@ -819,21 +898,32 @@ export function useRealCommsBridge({
           Contacts.ContactField.GIVEN_NAME,
           Contacts.ContactField.FAMILY_NAME,
           Contacts.ContactField.PHONES,
+          Contacts.ContactField.IMAGE,
         ];
         const details = await Contacts.Contact.getAllDetails(fields, { limit: 1000 });
         for (const c of details || []) {
           const displayName =
             c.fullName || [c.givenName, c.familyName].filter(Boolean).join(' ').trim();
+          const photoVal = typeof c.image === 'string' ? c.image : '';
+          if (photoVal && displayName) {
+            photoMap.set(displayName.toLowerCase(), photoVal);
+          }
           if (!displayName || !Array.isArray(c.phones)) continue;
           for (const p of c.phones) {
             const norm = normalizePhone10(p.number);
-            if (norm.length >= 7) map.set(norm, displayName);
+            if (norm.length >= 7) {
+              map.set(norm, displayName);
+              if (photoVal) photoMap.set(norm, photoVal);
+            }
           }
         }
       }
 
       if (map.size > 0) {
         contactsMapRef.current = map;
+      }
+      if (photoMap.size > 0) {
+        contactsPhotoMapRef.current = photoMap;
       }
     } catch (_e) {}
   }, []);
