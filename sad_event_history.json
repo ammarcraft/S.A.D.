@@ -106,5 +106,17 @@
     "otp": "",
     "offlineSynced": false,
     "timestamp": 1797359345050
+  },
+  {
+    "id": "msg_1797413406780_1ucjo",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "Error 101 (68 messages): ~ visa",
+    "senderEmail": "",
+    "subject": "",
+    "body": "Ohh nice bro",
+    "otp": "",
+    "offlineSynced": false,
+    "timestamp": 1797413406778
   }
 ]
