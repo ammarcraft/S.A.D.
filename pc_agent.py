@@ -580,11 +580,24 @@ def check_and_record_noti_fingerprint(fp: str, base_key: str, source_ts: int) ->
                     prev_max_ts = old_ts
             except Exception:
                 pass
-    if prev_max_ts >= 0 and int(source_ts or 0) <= prev_max_ts:
+    if prev_max_ts >= 0 and (int(source_ts or 0) <= prev_max_ts or abs(int(source_ts or 0) - prev_max_ts) <= 15000):
         return False
     seen_list.append(fp)
     _write_history_envelope(env["events"], seen_list[-MAX_SEEN_FINGERPRINTS:])
     return True
+
+def normalize_avatar_data_uri(raw: str) -> str:
+    clean = str(raw or "").strip()
+    if not clean:
+        return ""
+    if clean.startswith("data:image/"):
+        return clean
+    if clean.startswith(("http://", "https://", "file://", "content://")):
+        return clean
+    stripped = re.sub(r"\s+", "", clean)
+    if len(stripped) >= 24 and re.match(r"^[A-Za-z0-9+/=]+$", stripped):
+        return f"data:image/png;base64,{stripped}"
+    return ""
 
 def load_avatar_cache() -> dict:
     data = load_json(AVATAR_CACHE_FILE, {})
@@ -1006,7 +1019,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     border-radius: 50%; background: #05070B; border: 1px solid #243044;
     display: flex; align-items: center; justify-content: center;
   }
-  .noti-tree-list { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
+  .noti-tree-list { display: flex; flex-direction: column; gap: 14px; padding-top: 2px; }
+  .noti-day-comp { display: flex; flex-direction: column; gap: 8px; }
+  .noti-day-head {
+    display: flex; justify-content: space-between; align-items: center;
+    background: #121826; border: 1px solid rgba(245, 158, 11, 0.36);
+    border-radius: 8px; padding: 7px 11px;
+  }
+  .noti-day-title { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 900; color: #E6E8EC; }
+  .noti-day-dot { width: 7px; height: 7px; border-radius: 50%; background: #F59E0B; box-shadow: 0 0 6px rgba(245,158,11,0.5); }
+  .noti-day-pill {
+    background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.48);
+    color: #F59E0B; font-size: 10px; font-weight: 900; padding: 2px 9px; border-radius: 999px;
+  }
+  .noti-day-msgs { display: flex; flex-direction: column; gap: 8px; }
   .noti-tree-row { display: flex; align-items: stretch; position: relative; }
   .noti-tree-gutter { width: 42px; flex-shrink: 0; position: relative; }
   .noti-tree-trunk {
@@ -1704,6 +1730,41 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     `;
   }
 
+  const NOTI_MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+  function formatNotiDayLabel(tsMs) {
+    const d = new Date(Number(tsMs) || Date.now());
+    const now = new Date();
+    const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const itemMid = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const diffDays = Math.round((todayMid - itemMid) / 86400000);
+    const base = `${d.getDate()} ${NOTI_MONTHS[d.getMonth()] || "Jan"} ${d.getFullYear()}`;
+    if (diffDays === 0) return `Today • ${base}`;
+    if (diffDays === 1) return `Yesterday • ${base}`;
+    return base;
+  }
+
+  function groupNotiItemsByDayChronological(rawItems) {
+    const sorted = [...(Array.isArray(rawItems) ? rawItems : [])].sort((a, b) => {
+      const tA = Number(a && (a.sourceTimestamp || a.timestamp)) || 0;
+      const tB = Number(b && (b.sourceTimestamp || b.timestamp)) || 0;
+      return tA - tB;
+    });
+    const byDay = [];
+    const lookup = {};
+    sorted.forEach(it => {
+      const ts = Number(it && (it.sourceTimestamp || it.timestamp)) || Date.now();
+      const d = new Date(ts);
+      const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      if (!lookup[dayKey]) {
+        lookup[dayKey] = { dayKey, dayLabel: formatNotiDayLabel(ts), items: [] };
+        byDay.push(lookup[dayKey]);
+      }
+      lookup[dayKey].items.push(it);
+    });
+    return byDay;
+  }
+
   function openNotiModal(encodedCompTitle) {
     const key = decodeURIComponent(encodedCompTitle);
     const bucket = notisData[activeNotiApp] || {};
@@ -1719,53 +1780,70 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       ? `GROUP CHAT THREAD • ${(group.items || []).length} MESSAGES`
       : (group.senderEmail ? `${group.senderEmail} • ` : "") + `${(group.items || []).length} MESSAGES`;
 
-    const items = Array.isArray(group.items) ? group.items : [];
-    const html = items.map((it, idx) => {
-      const isFirst = idx === 0;
-      const isLast = idx === items.length - 1;
-      const otpBtn = it.otp
-        ? `<button class="btn small" style="padding:2px 7px; font-size:9px;" onclick="copyOtpCode('${escHtml(it.otp)}', this)">[COPY OTP: ${escHtml(it.otp)}]</button>`
-        : "";
-      const antiDel = it.deletedOnPhone
-        ? `<span class="anti-del-badge">DELETED ON PHONE • SAVED</span>`
-        : "";
-      const subj = (it.subject && activeNotiApp === "gmail")
-        ? `<div style="font-size:11px; color:#E6E8EC; font-weight:bold;">${escHtml(it.subject)}</div>`
-        : "";
-      const textBody = isGroup
-        ? `<strong style="color:#F59E0B;">${escHtml(it.sender || "Member")}:</strong> ${escHtml(it.summary || it.body || "")}`
-        : escHtml(it.summary || it.body || "");
-      const trunkDiv = !isLast
-        ? `<div class="noti-tree-trunk" style="${isFirst ? 'top:-12px;' : ''}"></div>`
-        : (isFirst ? `<div class="noti-tree-trunk" style="top:-12px; bottom:auto; height:24px;"></div>` : "");
-      const curveSvg = `
-        <svg width="42" height="36" viewBox="0 0 42 36" style="position:absolute; left:0; top:0; overflow:visible;">
-          <path d="M 21 ${isFirst && isLast ? 0 : 0} L 21 12 Q 21 24 33 24 L 41 24" stroke="rgba(245,158,11,0.35)" stroke-width="5" stroke-linecap="round" fill="none" />
-          <path d="M 21 0 L 21 12 Q 21 24 33 24 L 41 24" stroke="#F59E0B" stroke-width="1.8" stroke-linecap="round" fill="none" />
-          <circle cx="41" cy="24" r="5" fill="rgba(245,158,11,0.35)" />
-          <circle cx="41" cy="24" r="2.8" fill="#F59E0B" />
-        </svg>
-      `;
-      return `
-        <div class="noti-tree-row">
-          <div class="noti-tree-gutter">
-            ${trunkDiv}
-            ${curveSvg}
-          </div>
-          <div class="noti-msg-box">
-            ${subj}
-            <div class="noti-msg-split">
-              <div class="noti-msg-text">${textBody}</div>
-              <div class="noti-msg-time">${escHtml(it.dateTime || it.time || "--:--")}</div>
+    const dayGroups = groupNotiItemsByDayChronological(group.items || []);
+    const html = dayGroups.map(dayGrp => {
+      const countLbl = `${dayGrp.items.length} ${dayGrp.items.length === 1 ? "Message" : "Messages"}`;
+      const rowsHtml = dayGrp.items.map((it, idx) => {
+        const isFirst = idx === 0;
+        const isLast = idx === dayGrp.items.length - 1;
+        const otpBtn = it.otp
+          ? `<button class="btn small" style="padding:2px 7px; font-size:9px;" onclick="copyOtpCode('${escHtml(it.otp)}', this)">[COPY OTP: ${escHtml(it.otp)}]</button>`
+          : "";
+        const antiDel = it.deletedOnPhone
+          ? `<span class="anti-del-badge">DELETED ON PHONE • SAVED</span>`
+          : "";
+        const subj = (it.subject && activeNotiApp === "gmail")
+          ? `<div style="font-size:11px; color:#E6E8EC; font-weight:bold;">${escHtml(it.subject)}</div>`
+          : "";
+        const textBody = isGroup
+          ? `<strong style="color:#F59E0B;">${escHtml(it.sender || "Member")}:</strong> ${escHtml(it.summary || it.body || "")}`
+          : escHtml(it.summary || it.body || "");
+        const trunkDiv = !isLast
+          ? `<div class="noti-tree-trunk"></div>`
+          : "";
+        const curveSvg = `
+          <svg width="42" height="36" viewBox="0 0 42 36" style="position:absolute; left:0; top:0; overflow:visible;">
+            <path d="M 21 0 L 21 12 Q 21 24 33 24 L 41 24" stroke="rgba(245,158,11,0.35)" stroke-width="5" stroke-linecap="round" fill="none" />
+            <path d="M 21 0 L 21 12 Q 21 24 33 24 L 41 24" stroke="#F59E0B" stroke-width="1.8" stroke-linecap="round" fill="none" />
+            <circle cx="41" cy="24" r="5" fill="rgba(245,158,11,0.35)" />
+            <circle cx="41" cy="24" r="2.8" fill="#F59E0B" />
+          </svg>
+        `;
+        return `
+          <div class="noti-tree-row">
+            <div class="noti-tree-gutter">
+              ${trunkDiv}
+              ${curveSvg}
             </div>
-            ${(otpBtn || antiDel) ? `<div style="display:flex; align-items:center; gap:8px; margin-top:2px;">${otpBtn}${antiDel}</div>` : ""}
+            <div class="noti-msg-box">
+              ${subj}
+              <div class="noti-msg-split">
+                <div class="noti-msg-text">${textBody}</div>
+                <div class="noti-msg-time">${escHtml(it.dateTime || it.time || "--:--")}</div>
+              </div>
+              ${(otpBtn || antiDel) ? `<div style="display:flex; align-items:center; gap:8px; margin-top:2px;">${otpBtn}${antiDel}</div>` : ""}
+            </div>
           </div>
+        `;
+      }).join("");
+      return `
+        <div class="noti-day-comp">
+          <div class="noti-day-head">
+            <div class="noti-day-title"><span class="noti-day-dot"></span><span>${escHtml(dayGrp.dayLabel)}</span></div>
+            <span class="noti-day-pill">${escHtml(countLbl)}</span>
+          </div>
+          <div class="noti-day-msgs">${rowsHtml}</div>
         </div>
       `;
     }).join("");
 
     document.getElementById("notiModalBody").innerHTML = html || `<div class="kpi-sub">No notifications inside this thread.</div>`;
-    document.getElementById("notiModal").style.display = "flex";
+    const modalEl = document.getElementById("notiModal");
+    modalEl.style.display = "flex";
+    const modalBox = modalEl.querySelector(".modal-box");
+    if (modalBox) {
+      requestAnimationFrame(() => { modalBox.scrollTop = modalBox.scrollHeight; });
+    }
   }
 
   function closeNotiModal() {
@@ -2749,7 +2827,7 @@ async def ingest_notification(
     if not check_and_record_noti_fingerprint(comp_fp, comp_base_key, comp_ts):
         return
 
-    clean_avatar = str(avatar_base64 or "").strip()
+    clean_avatar = normalize_avatar_data_uri(avatar_base64)
     if clean_avatar:
         av_cache = load_avatar_cache()
         av_key = f"{bucket_name}|{comp_title.lower()}"
@@ -2784,9 +2862,9 @@ async def ingest_notification(
         (item_id and it.get("id") == item_id)
         or (it.get("fingerprint") and it.get("fingerprint") == comp_fp)
         or (
-            abs((it.get("timestamp") or 0) - ts_ms_val) <= 5000
-            and str(it.get("summary") or "").strip() == summary
-            and str(it.get("sender") or comp_title).lower() == item_sender.lower()
+            abs((it.get("timestamp") or 0) - ts_ms_val) <= 15000
+            and _norm_fp_segment(it.get("summary") or "") == _norm_fp_segment(summary)
+            and _norm_fp_segment(it.get("sender") or comp_title) == _norm_fp_segment(item_sender)
         )
         for it in group["items"]
     )
@@ -3060,7 +3138,14 @@ async def process_command(data: dict, reply_fn):
             timestamp_ms=data.get("timestamp"),
             source_timestamp_ms=data.get("sourceTimestamp"),
             fingerprint=data.get("fingerprint", ""),
-            avatar_base64=data.get("avatarBase64", ""),
+            avatar_base64=(
+                data.get("avatarBase64")
+                or data.get("largeIcon")
+                or data.get("iconLarge")
+                or data.get("icon")
+                or data.get("bigPicture")
+                or ""
+            ),
         )
         await reply_fn({"type": "ACK", "action": action, "status": "OK"})
 
@@ -3117,7 +3202,14 @@ async def process_command(data: dict, reply_fn):
                     timestamp_ms=ev.get("timestamp"),
                     source_timestamp_ms=ev.get("sourceTimestamp"),
                     fingerprint=ev.get("fingerprint", ""),
-                    avatar_base64=ev.get("avatarBase64", ""),
+                    avatar_base64=(
+                        ev.get("avatarBase64")
+                        or ev.get("largeIcon")
+                        or ev.get("iconLarge")
+                        or ev.get("icon")
+                        or ev.get("bigPicture")
+                        or ""
+                    ),
                     silent=True,
                 )
             if eid:
