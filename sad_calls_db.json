@@ -292,17 +292,17 @@
     "isUnsaved": false,
     "callSource": "WHATSAPP_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797422140482,
-    "lastCallTime": "05:25 PM",
+    "lastCallAt": 1797422166193,
+    "lastCallTime": "05:26 PM",
     "logs": [
       {
-        "id": "call_1797421932655_i6uex_OFFHOOK",
-        "callId": "call_1797421932655_i6uex",
+        "id": "call_1797422166193_341sz_IDLE",
+        "callId": "call_1797422166193_341sz",
         "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "05:25 PM",
-        "timestamp": 1797422140482,
+        "time": "05:26 PM",
+        "timestamp": 1797422166193,
         "duration": "00m 00s",
-        "callState": "OFFHOOK",
+        "callState": "IDLE",
         "callType": "INCOMING",
         "callSource": "WHATSAPP_CALL",
         "callMedia": "VOICE",
@@ -315,7 +315,8 @@
         "callSummary": {
           "tldr": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
           "highlights": [
-            "Duration: 00m 00s"
+            "Duration: 00m 00s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
         "offlineSynced": true

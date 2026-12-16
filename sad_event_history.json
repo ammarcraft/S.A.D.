@@ -2454,11 +2454,11 @@
       "timestamp": 1797422040589
     },
     {
-      "id": "call_1797421932655_i6uex_OFFHOOK",
+      "id": "call_1797421932655_i6uex_IDLE",
       "callId": "call_1797421932655_i6uex",
-      "type": "OFFHOOK",
-      "callType": "INCOMING",
-      "callState": "OFFHOOK",
+      "type": "IDLE",
+      "callType": "OUTGOING",
+      "callState": "IDLE",
       "app": "whatsapp",
       "callSource": "WHATSAPP_CALL",
       "callMedia": "VOICE",
@@ -2468,7 +2468,37 @@
       "isUnsaved": false,
       "sender": "Aryan & Aniket(IT)",
       "senderEmail": "",
-      "subject": "OFFHOOK (00m 00s)",
+      "subject": "IDLE (03m 53s)",
+      "body": "Call with Aryan & Aniket(IT) (03m 53s). No speech transcript captured.",
+      "otp": "",
+      "duration": "03m 53s",
+      "callChat": [],
+      "callSummary": {
+        "tldr": "Call with Aryan & Aniket(IT) (03m 53s). No speech transcript captured.",
+        "highlights": [
+          "Duration: 03m 53s",
+          "Enable Speakerphone or Live Caption for automatic transcript capture."
+        ]
+      },
+      "offlineSynced": true,
+      "timestamp": 1797422165818
+    },
+    {
+      "id": "call_1797422166193_341sz_IDLE",
+      "callId": "call_1797422166193_341sz",
+      "type": "IDLE",
+      "callType": "INCOMING",
+      "callState": "IDLE",
+      "app": "whatsapp",
+      "callSource": "WHATSAPP_CALL",
+      "callMedia": "VOICE",
+      "number": "",
+      "savedName": "Aryan & Aniket(IT)",
+      "registeredName": "",
+      "isUnsaved": false,
+      "sender": "Aryan & Aniket(IT)",
+      "senderEmail": "",
+      "subject": "IDLE (00m 00s)",
       "body": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
       "otp": "",
       "duration": "00m 00s",
@@ -2476,11 +2506,12 @@
       "callSummary": {
         "tldr": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
         "highlights": [
-          "Duration: 00m 00s"
+          "Duration: 00m 00s",
+          "Enable Speakerphone or Live Caption for automatic transcript capture."
         ]
       },
       "offlineSynced": true,
-      "timestamp": 1797422140482
+      "timestamp": 1797422166193
     }
   ],
   "seen_fingerprints": [
