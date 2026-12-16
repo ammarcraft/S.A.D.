@@ -614,6 +614,14 @@ def append_event_history(entry: dict):
         return
     events = load_event_history()
     eid = entry.get("id")
+    cid = entry.get("callId")
+    if cid:
+        existing_idx = next((i for i, e in enumerate(events) if e.get("callId") == cid), None)
+        if existing_idx is not None:
+            events[existing_idx] = {**events[existing_idx], **entry}
+            events.sort(key=lambda x: _parse_ts_ms(x.get("timestamp"), default_now=False))
+            save_event_history(events[-500:])
+            return
     if eid and any(e.get("id") == eid for e in events):
         return
     events.append(entry)
@@ -693,18 +701,23 @@ def summarize_call_session(turns: list, saved_name: str, duration: str) -> dict:
         if action_re.search(txt) and len(highlights) < 4:
             highlights.append(f"{who}: {txt}")
 
-    if not highlights:
-        for t in clean_turns[:3]:
-            is_me = t.get("sender") == "ME" or str(t.get("speaker", "")).lower() in ("ammar", "you")
-            highlights.append(f"{'You' if is_me else saved_name}: {t.get('text')}")
+    for t in clean_turns:
+        if len(highlights) >= 4:
+            break
+        is_me = t.get("sender") == "ME" or str(t.get("speaker", "")).lower() in ("ammar", "you")
+        bullet = f"{'You' if is_me else saved_name}: {str(t.get('text', '')).strip()}"
+        if bullet not in highlights:
+            highlights.append(bullet)
 
     first_caller = caller_lines[0] if caller_lines else ""
     tldr = (
         f"{saved_name} ({duration}): {first_caller}" + (f" — You: {me_lines[-1]}" if me_lines else "")
         if first_caller
+        else f"Call with {saved_name} ({duration}) — You: {me_lines[-1]}"
+        if me_lines
         else f"Call with {saved_name} ({duration}): {clean_turns[-1].get('text', '')}"
     )
-    return {"tldr": tldr[:160], "highlights": highlights}
+    return {"tldr": tldr[:160], "highlights": highlights[:4]}
 
 def save_base64_image(user_id: str, label: str, data_url: str) -> str:
     if not data_url or not isinstance(data_url, str) or "base64," not in data_url:

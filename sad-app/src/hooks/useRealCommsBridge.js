@@ -281,7 +281,7 @@ export function useRealCommsBridge({
   const [latestCommsAlert, setLatestCommsAlert] = useState(null);
   const [notificationAccessEnabled, setNotificationAccessEnabled] = useState(!hasNativeCommsModule);
   const [offlineQueueCount, setOfflineQueueCount] = useState(0);
-  const [activeSpeaker, setActiveSpeaker] = useState('CALLER'); // 'ME' | 'CALLER'
+  const [activeSpeaker, setActiveSpeaker] = useState('ME'); // 'ME' (YOU right) | 'CALLER' (left)
   const [callSession, setCallSession] = useState({
     active: false,
     callId: '',
@@ -743,6 +743,7 @@ export function useRealCommsBridge({
       };
 
       setLastCallSummaryRecord(finalRecord);
+      setActiveSpeaker('ME');
       setCallSession({
         active: false,
         callId: '',
@@ -835,13 +836,17 @@ export function useRealCommsBridge({
       const hintCallType = String(hint.callTypeHint || '').trim();
       if (!hintNumber && !hintName && !hintCallType) return;
 
+      const norm = normalizePhone10(hintNumber);
+      const savedFromContacts = norm && contactsMapRef.current.has(norm)
+        ? contactsMapRef.current.get(norm)
+        : '';
+
       const entry = {
         number: hintNumber,
-        registeredName: hintName,
+        registeredName: hintName || savedFromContacts,
         callTypeHint: hintCallType,
         ts: Date.now(),
       };
-      const norm = normalizePhone10(hintNumber);
       if (norm) {
         callerIdCacheRef.current.set(norm, entry);
       }
@@ -849,9 +854,13 @@ export function useRealCommsBridge({
 
       const cur = callSessionRef.current;
       if (cur.active) {
-        const nextSaved = cur.isUnsaved && hintName ? hintName : cur.savedName;
+        const resolvedName = savedFromContacts || hintName;
+        const resolvedUnsaved = savedFromContacts ? false : cur.isUnsaved;
+        const nextSaved = resolvedName && (cur.isUnsaved || savedFromContacts || !cur.savedName || cur.savedName === 'Unsaved Caller')
+          ? resolvedName
+          : cur.savedName;
         const nextNumber = cur.number || hintNumber;
-        const nextReg = hintName || cur.registeredName || nextNumber;
+        const nextReg = hintName || savedFromContacts || cur.registeredName || nextNumber;
         const nextType = hintCallType || cur.callType || 'INCOMING';
         setCallSession((prev) =>
           prev.active
@@ -860,8 +869,9 @@ export function useRealCommsBridge({
                 callType: nextType,
                 number: nextNumber,
                 phoneNumber: nextNumber || prev.phoneNumber,
+                isUnsaved: savedFromContacts ? false : prev.isUnsaved,
                 registeredName: nextReg,
-                savedName: prev.isUnsaved && hintName ? hintName : prev.savedName,
+                savedName: nextSaved || prev.savedName,
               }
             : prev
         );
@@ -876,10 +886,20 @@ export function useRealCommsBridge({
           savedName: nextSaved,
           registeredName: nextReg,
           number: nextNumber,
-          isUnsaved: cur.isUnsaved,
+          isUnsaved: resolvedUnsaved,
           duration: cur.duration || '00m 00s',
           callChat: cur.callChat || [],
           timestamp: Date.now(),
+        });
+      } else if (hintCallType === 'OUTGOING') {
+        handleCallNativeOrSynthetic({
+          status: 'OFFHOOK',
+          callType: 'OUTGOING',
+          callSource: 'SIM_CALL',
+          savedName: savedFromContacts || hintName || hintNumber || 'Unsaved Caller',
+          number: hintNumber,
+          registeredName: hintName || hintNumber || '',
+          isUnsaved: !savedFromContacts,
         });
       }
     };
@@ -959,7 +979,7 @@ export function useRealCommsBridge({
           now - lastCaptionTextRef.current.ts > 2500
         ) {
           lastCaptionTextRef.current = { text: payload.text, ts: now };
-          recordCallSpeechTurn(null, payload.text, 'LIVE_CAPTION');
+          recordCallSpeechTurn('CALLER', payload.text, 'LIVE_CAPTION');
         }
         return;
       }
@@ -1018,7 +1038,12 @@ export function useRealCommsBridge({
 
     const notiReceivedSub = Notifications.addNotificationReceivedListener((notification) => {
       if (!mounted) return;
-      routeMappedPayload(mapExpoNotificationToPayload(notification));
+      const mapped = mapExpoNotificationToPayload(notification);
+      if (mapped?.action === 'LIVE_CAPTION_TEXT') {
+        recordCallSpeechTurn('CALLER', mapped.text, 'LIVE_CAPTION');
+        return;
+      }
+      routeMappedPayload(mapped);
     });
 
     const notiResponseSub = Notifications.addNotificationResponseReceivedListener((response) => {
@@ -1119,6 +1144,7 @@ export function useRealCommsBridge({
     setNotiGroups({ whatsapp: {}, gmail: {}, messages: {} });
     setLastCallSummaryRecord(null);
     setLatestCommsAlert(null);
+    setActiveSpeaker('ME');
     setCallSession({
       active: false,
       callId: '',
