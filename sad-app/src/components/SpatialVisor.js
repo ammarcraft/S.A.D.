@@ -274,17 +274,35 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           isAccessEnabled && mode === 'PC_MOUSE' && !authActive && !authorityLocked,
         onPanResponderGrant: (evt) => {
           const { locationX, locationY } = evt.nativeEvent;
-          touchStartRef.current = { time: Date.now(), x: locationX, y: locationY };
+          touchStartRef.current = {
+            time: Date.now(),
+            x: locationX,
+            y: locationY,
+            emaX: locationX,
+            emaY: locationY,
+            lastEmitX: locationX,
+            lastEmitY: locationY,
+          };
         },
         onPanResponderMove: (evt) => {
           const { locationX, locationY } = evt.nativeEvent;
           const { w, h } = padRectRef.current;
-          const nx = Number(Math.max(0, Math.min(1, locationX / Math.max(1, w))).toFixed(3));
-          const ny = Number(Math.max(0, Math.min(1, locationY / Math.max(1, h))).toFixed(3));
+          const alpha = 0.65;
+          const emaX = touchStartRef.current.emaX != null
+            ? touchStartRef.current.emaX * (1 - alpha) + locationX * alpha
+            : locationX;
+          const emaY = touchStartRef.current.emaY != null
+            ? touchStartRef.current.emaY * (1 - alpha) + locationY * alpha
+            : locationY;
+          touchStartRef.current.emaX = emaX;
+          touchStartRef.current.emaY = emaY;
+
+          const nx = Number(Math.max(0, Math.min(1, emaX / Math.max(1, w))).toFixed(4));
+          const ny = Number(Math.max(0, Math.min(1, emaY / Math.max(1, h))).toFixed(4));
           setTouchCoords({ x: nx, y: ny });
 
-          const offsetX = locationX - w / 2;
-          const offsetY = locationY - h / 2;
+          const offsetX = emaX - w / 2;
+          const offsetY = emaY - h / 2;
           Animated.spring(puckPos, {
             toValue: { x: offsetX, y: offsetY },
             tension: 220,
@@ -293,9 +311,19 @@ const SpatialVisor = forwardRef(function SpatialVisor(
           }).start();
 
           const now = Date.now();
-          if (now - lastTouchSentRef.current >= 40 && onSendActionRef.current) {
+          const lastEx = touchStartRef.current.lastEmitX ?? emaX;
+          const lastEy = touchStartRef.current.lastEmitY ?? emaY;
+          const deltaScreenPx = Math.hypot(
+            ((emaX - lastEx) / Math.max(1, w)) * 1920,
+            ((emaY - lastEy) / Math.max(1, h)) * 1080
+          );
+          if (now - lastTouchSentRef.current >= 25 && deltaScreenPx >= 1.2 && onSendActionRef.current) {
+            const dxPx = Math.round(((emaX - lastEx) / Math.max(1, w)) * 1920);
+            const dyPx = Math.round(((emaY - lastEy) / Math.max(1, h)) * 1080);
+            touchStartRef.current.lastEmitX = emaX;
+            touchStartRef.current.lastEmitY = emaY;
             lastTouchSentRef.current = now;
-            onSendActionRef.current({ action: 'CURSOR', x: nx, y: ny });
+            onSendActionRef.current({ action: 'CURSOR', x: nx, y: ny, dx: dxPx, dy: dyPx });
           }
         },
         onPanResponderRelease: (evt) => {

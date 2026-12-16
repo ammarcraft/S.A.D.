@@ -1019,18 +1019,26 @@ export const VISOR_HTML = `<!DOCTYPE html>
         state.threeFingerLastY = null;
       }
 
-      // 6. 1 Finger Extended -> CURSOR (~25Hz + 0.006 deadzone)
+      // 6. 1 Finger Extended -> CURSOR (40Hz / 25ms, alpha = 0.65 EMA, < 1.2px micro-jitter deadzone)
       if (isOneFinger) {
         state.gestureBadge = 'CURSOR (' + state.sensitivity.toFixed(2) + 'x)';
-        if (nowMs - state.lastCursorPostTs >= 40) {
-          if (Math.hypot(nx - state.lastNx, ny - state.lastNy) >= 0.006) {
-            state.lastNx = nx;
-            state.lastNy = ny;
+        const emaAlpha = 0.65;
+        state.cursorEmaX = state.cursorEmaX == null ? nx : state.cursorEmaX * (1 - emaAlpha) + nx * emaAlpha;
+        state.cursorEmaY = state.cursorEmaY == null ? ny : state.cursorEmaY * (1 - emaAlpha) + ny * emaAlpha;
+        const sx = Number(state.cursorEmaX.toFixed(4));
+        const sy = Number(state.cursorEmaY.toFixed(4));
+        if (nowMs - state.lastCursorPostTs >= 25) {
+          const dPx = Math.hypot((sx - state.lastNx) * 1920, (sy - state.lastNy) * 1080);
+          if (dPx >= 1.2) {
+            state.lastNx = sx;
+            state.lastNy = sy;
             state.lastCursorPostTs = nowMs;
-            postToRN({ type: 'CURSOR', x: nx, y: ny });
+            postToRN({ type: 'CURSOR', x: sx, y: sy });
           }
         }
       } else if (!isFist) {
+        state.cursorEmaX = null;
+        state.cursorEmaY = null;
         state.gestureBadge = 'CURSOR READY';
       }
     }

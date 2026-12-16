@@ -55,6 +55,7 @@ import EclipseFloatingOrb from './src/components/EclipseFloatingOrb';
 import PrivacyControlCard from './src/components/PrivacyControlCard';
 import PrivacySettingsModal from './src/components/PrivacySettingsModal';
 import CallTranscriptCard from './src/components/CallTranscriptCard';
+import NotificationHubCard from './src/components/NotificationHubCard';
 
 function SadAppShell() {
   const { isAccessEnabled, accessChangeSeq } = usePrivacy();
@@ -73,6 +74,8 @@ function SadAppShell() {
   const [handDetected, setHandDetected] = useState(false);
   const airCursorRef = useRef(null);
   const lastCursorUiAtRef = useRef(0);
+  const lastCursorEmitAtRef = useRef(0);
+  const lastEmittedCursorRef = useRef(null);
   const [lastGestureLabel, setLastGestureLabel] = useState(null);
   const handStreakRef = useRef(0);
   const handLostTimerRef = useRef(null);
@@ -620,20 +623,35 @@ function SadAppShell() {
       if (activeUserRef.current?.permissions?.airMouse === false) return;
 
       if (msg.type === 'CURSOR') {
+        const cursorAlpha = 0.65;
         const prev = airCursorRef.current;
         const smoothX = prev
-          ? prev.x * (1 - INDEX_TIP_EMA_ALPHA) + msg.x * INDEX_TIP_EMA_ALPHA
+          ? prev.x * (1 - cursorAlpha) + msg.x * cursorAlpha
           : msg.x;
         const smoothY = prev
-          ? prev.y * (1 - INDEX_TIP_EMA_ALPHA) + msg.y * INDEX_TIP_EMA_ALPHA
+          ? prev.y * (1 - cursorAlpha) + msg.y * cursorAlpha
           : msg.y;
         const coords = {
-          x: Number(smoothX.toFixed(3)),
-          y: Number(smoothY.toFixed(3)),
+          x: Number(smoothX.toFixed(4)),
+          y: Number(smoothY.toFixed(4)),
         };
         airCursorRef.current = coords;
-        bridge.sendAction({ action: 'CURSOR', x: coords.x, y: coords.y });
+
         const now = Date.now();
+        const prevSent = lastEmittedCursorRef.current || coords;
+        const dxPx = (coords.x - prevSent.x) * 1920;
+        const dyPx = (coords.y - prevSent.y) * 1080;
+        if (now - lastCursorEmitAtRef.current >= 25 && (Math.hypot(dxPx, dyPx) >= 1.2 || !lastEmittedCursorRef.current)) {
+          lastCursorEmitAtRef.current = now;
+          lastEmittedCursorRef.current = coords;
+          bridge.sendAction({
+            action: 'CURSOR',
+            x: coords.x,
+            y: coords.y,
+            dx: Math.round(dxPx),
+            dy: Math.round(dyPx),
+          });
+        }
         if (now - lastCursorUiAtRef.current >= 250) {
           lastCursorUiAtRef.current = now;
           setAirCursor(coords);
@@ -779,6 +797,8 @@ function SadAppShell() {
                 onDismissSummary={commsBridge.dismissCallSummary}
                 onSaveCallerName={commsBridge.saveContactLabel}
               />
+
+              <NotificationHubCard notiGroups={commsBridge.notiGroups} />
 
               <ModeActionDeck
                 activeMode={activeMode}
