@@ -118,5 +118,29 @@
     "otp": "",
     "offlineSynced": false,
     "timestamp": 1797413406778
+  },
+  {
+    "id": "msg_1797413471282_atrku",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "BIS 11th 2026-27🎓: ~ Yogita Shirode",
+    "senderEmail": "",
+    "subject": "",
+    "body": "📷 Sent a photo",
+    "otp": "",
+    "offlineSynced": false,
+    "timestamp": 1797413471178
+  },
+  {
+    "id": "msg_1797413473284_ykiaj",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "BIS 11th 2026-27🎓 (2 messages): ~ Yogita Shirode",
+    "senderEmail": "",
+    "subject": "",
+    "body": "🔗 Join our Cloud HD Video Meeting | 🌟 Stress ko bolo Bye Bye!",
+    "otp": "2026",
+    "offlineSynced": false,
+    "timestamp": 1797413473144
   }
 ]

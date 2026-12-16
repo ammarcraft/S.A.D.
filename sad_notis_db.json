@@ -1343,6 +1343,36 @@
           "deletedOnPhone": false
         }
       ]
+    },
+    "BIS 11th 2026-27🎓: ~ Yogita Shirode": {
+      "compartmentTitle": "BIS 11th 2026-27🎓: ~ Yogita Shirode",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797413471282_atrku",
+          "time": "03:01 PM",
+          "subject": "",
+          "summary": "📷 Sent a photo",
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
+    },
+    "BIS 11th 2026-27🎓 (2 messages): ~ Yogita Shirode": {
+      "compartmentTitle": "BIS 11th 2026-27🎓 (2 messages): ~ Yogita Shirode",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797413473284_ykiaj",
+          "time": "03:01 PM",
+          "subject": "",
+          "summary": "🔗 Join our Cloud HD Video Meeting | 🌟 Stress ko bolo Bye Bye!",
+          "otp": "2026",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
     }
   },
   "gmail": {
