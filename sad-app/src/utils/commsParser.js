@@ -22,6 +22,7 @@ const OTP_PHRASE_RE =
   /\b(?:otp|one[- ]?time\s+password|verification\s+code|security\s+code|login\s+code|sign[- ]?in\s+code|2fa|passcode|secret\s+code|is\s+your\s+code|code\s+is)\b|code\s*:/i;
 const OTP_BLOCK_CONTEXT_RE =
   /\b(?:rs\.?|inr|usd|eur|prize|pool|seats?|members?|event|fest)\b|₹|\$/i;
+const CURRENCY_AMT_RE = /(?:₹|\$|\b(?:rs\.?|inr|usd|eur))\s*\d[\d,.]*/gi;
 
 export function isValidStrictOtpCandidate(codeStr, contextWindow = '') {
   const clean = String(codeStr || '').trim();
@@ -29,13 +30,14 @@ export function isValidStrictOtpCandidate(codeStr, contextWindow = '') {
   const num = Number(clean);
   if (num >= 1990 && num <= 2039) return false;
   if (clean.endsWith('000')) return false;
-  if (contextWindow && OTP_BLOCK_CONTEXT_RE.test(contextWindow)) return false;
+  const cleanedWindow = String(contextWindow || '').replace(CURRENCY_AMT_RE, ' ');
+  if (cleanedWindow && OTP_BLOCK_CONTEXT_RE.test(cleanedWindow)) return false;
   return true;
 }
 
 /**
  * Strict OTP classifier:
- * - Masks URLs & phone numbers
+ * - Masks URLs, phone numbers, and currency sums (so e.g. Rs. 1500 doesn't poison adjacent OTP 994120)
  * - Requires an explicit OTP phrase within 40 characters of the 4-8 digit code
  * - Rejects WhatsApp groups, years (1990-2039), round thousands (000), and prize/currency/event numbers
  */
@@ -49,7 +51,8 @@ export function extractOtpCode(text, _strictKeyword = true, { isGroup = false, a
 
   const sanitized = raw
     .replace(/https?:\/\/\S+/gi, ' ')
-    .replace(/\+\d[\d\s-]{7,15}\d/g, ' ');
+    .replace(/\+\d[\d\s-]{7,15}\d/g, ' ')
+    .replace(CURRENCY_AMT_RE, ' ');
 
   const digitRe = /\b(\d{4,8})\b/g;
   let m;
