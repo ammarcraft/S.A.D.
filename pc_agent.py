@@ -1355,6 +1355,24 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     }
   }
 
+  function formatCallerDisplay(c) {
+    if (!c) return { title: "Private Number", subtitle: "" };
+    const num = String(c.number || "").trim();
+    const saved = String(c.savedName || c.callerName || "").trim();
+    const reg = String(c.registeredName || "").trim();
+    if (!c.isUnsaved && saved) {
+      return {
+        title: saved,
+        subtitle: num && num !== saved ? num : (reg && reg !== saved ? "Registered: " + reg : "")
+      };
+    }
+    const primary = num || saved || "Private Number";
+    return {
+      title: primary,
+      subtitle: reg && reg !== primary ? "Registered: " + reg : ""
+    };
+  }
+
   function renderCallsGrid() {
     const grid = document.getElementById("callsGrid");
     const allKeys = Object.keys(callsData);
@@ -1362,11 +1380,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     const q = (document.getElementById("callSearch").value || "").toLowerCase();
     let list = Object.values(callsData).filter(c =>
       (c.savedName || "").toLowerCase().includes(q) ||
+      (c.callerName || "").toLowerCase().includes(q) ||
       (c.registeredName || "").toLowerCase().includes(q) ||
       (c.number || "").toLowerCase().includes(q)
     );
     list.sort((a, b) => {
-      const cmp = (a.savedName || "").localeCompare(b.savedName || "");
+      const cmp = (a.savedName || a.number || "").localeCompare(b.savedName || b.number || "");
       return callSortAsc ? cmp : -cmp;
     });
     if (!list.length) {
@@ -1377,12 +1396,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       const logs = Array.isArray(c.logs) ? c.logs : [];
       const last = logs[0] || {};
       const isUnsaved = Boolean(c.isUnsaved);
-      const displayLabel = c.savedName || c.number || "Unsaved Caller";
+      const disp = formatCallerDisplay(c);
       const lastTs = c.lastCallTime || last.time || "--:--";
       const totalCount = logs.length;
       const encKey = encodeURIComponent(c.key || c.savedName || "");
       const encNum = encodeURIComponent(c.number || c.key || "");
       const inputId = "saveCallerInp_" + idx;
+      const subHtml = disp.subtitle ? `<div style="font-size:10px; color:var(--muted); font-family:monospace; margin-top:2px;">${escHtml(disp.subtitle)}</div>` : "";
       const saveRow = isUnsaved ? `
         <div style="display:flex; gap:4px; margin:7px 0;" onclick="event.stopPropagation()">
           <input id="${inputId}" placeholder="Name this number..." style="flex:1; min-width:85px; background:#0F1218; border:1px solid var(--border); color:var(--text); border-radius:4px; padding:4px 6px; font-size:10px; font-family:monospace;" onclick="event.stopPropagation()" />
@@ -1391,7 +1411,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       ` : "";
       return `
         <div class="contact-card" style="background:rgba(11,15,23,0.92); border-color:#243044;" onclick="openCallModal('${encKey}')">
-          <div class="contact-saved">${escHtml(displayLabel)}</div>
+          <div class="contact-saved">${escHtml(disp.title)}</div>
+          ${subHtml}
           ${saveRow}
           <div class="contact-meta" style="margin-top:6px;">
             <span>${escHtml(lastTs)}</span>
@@ -1503,11 +1524,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       activeCallChannelTab = preserveTab === "WHATSAPP" ? "WHATSAPP" : "SIM";
     }
 
-    document.getElementById("modalSavedName").textContent = contact.savedName || contact.number || "Unsaved Caller";
-    const regDisplay = contact.number && contact.number !== contact.registeredName
-      ? `${contact.number} • ${contact.registeredName || "Registered Caller ID"}`
-      : `${contact.registeredName || contact.number || "Registered Caller ID"}`;
-    document.getElementById("modalRegName").textContent = regDisplay;
+    const disp = formatCallerDisplay(contact);
+    document.getElementById("modalSavedName").textContent = disp.title;
+    const regEl = document.getElementById("modalRegName");
+    if (regEl) {
+      regEl.textContent = disp.subtitle;
+      regEl.style.display = disp.subtitle ? "block" : "none";
+    }
 
     const saveBar = document.getElementById("modalSaveBar");
     const saveInp = document.getElementById("modalSaveInput");
@@ -2317,8 +2340,8 @@ async def ingest_call_record(
         if not clean_reg or _is_generic_caller_label(clean_reg):
             clean_reg = known["name"]
 
-    if not resolved_saved:
-        resolved_saved = phone_num or clean_reg or "Unsaved Caller"
+    if (!resolved_saved:
+        resolved_saved = phone_num or clean_reg or "Private Number"
     src_norm = "WHATSAPP_CALL" if str(call_source or "").upper() == "WHATSAPP_CALL" else "SIM_CALL"
     media_norm = "VIDEO" if str(call_media or "").upper() == "VIDEO" else "VOICE"
 
@@ -2338,19 +2361,19 @@ async def ingest_call_record(
                     matched_key = ek
                     break
 
-    key = matched_key or ((phone_num or norm10) if (resolved_unsaved and norm10) else resolved_saved) or phone_num or clean_reg or f"Unsaved_{int(time.time())}"
+    key = matched_key or ((phone_num or norm10) if (resolved_unsaved and norm10) else resolved_saved) or phone_num or clean_reg or f"Caller_{int(time.time())}"
 
     ts_sec = (_parse_ts_ms(timestamp_ms) / 1000.0) if timestamp_ms else time.time()
     now = datetime.fromtimestamp(ts_sec)
     d_label = date_label or f"TODAY • {now.strftime('%d %b %Y').upper()}"
     t_label = call_time or now.strftime("%I:%M %p")
     chat_turns = turns if isinstance(turns, list) else []
-    summary_obj = call_summary if isinstance(call_summary, dict) and call_summary.get("tldr") else summarize_call_session(chat_turns, resolved_saved or key, duration)
 
     entry = calls.setdefault(key, {
         "key": key,
         "savedName": resolved_saved,
-        "registeredName": clean_reg or phone_num or "Carrier Registered ID",
+        "callerName": resolved_saved,
+        "registeredName": clean_reg,
         "number": phone_num,
         "isUnsaved": resolved_unsaved,
         "callSource": src_norm,
@@ -2361,6 +2384,7 @@ async def ingest_call_record(
     })
     if not _is_generic_caller_label(resolved_saved) and (entry.get("isUnsaved") or _is_generic_caller_label(entry.get("savedName", ""))):
         entry["savedName"] = resolved_saved
+        entry["callerName"] = resolved_saved
     if clean_reg and not _is_generic_caller_label(clean_reg):
         entry["registeredName"] = clean_reg
     if phone_num and not entry.get("number"):
@@ -2377,24 +2401,6 @@ async def ingest_call_record(
     sess_id = event_id or call_id or f"call_{int(ts_sec * 1000)}"
     ts_ms_val = int(ts_sec * 1000)
     dir_norm = str(call_type or "INCOMING").upper()
-    sess_payload = {
-        "id": sess_id,
-        "callId": call_id or sess_id,
-        "dateLabel": d_label,
-        "time": t_label,
-        "timestamp": ts_ms_val,
-        "duration": duration,
-        "callState": call_state,
-        "callType": dir_norm,
-        "callSource": src_norm,
-        "callMedia": media_norm,
-        "number": phone_num,
-        "isUnsaved": resolved_unsaved,
-        "turns": chat_turns,
-        "callChat": chat_turns,
-        "callSummary": summary_obj,
-        "offlineSynced": offline_synced,
-    }
     existing_idx = next(
         (
             i for i, item in enumerate(entry["logs"])
@@ -2408,6 +2414,42 @@ async def ingest_call_record(
         ),
         None,
     )
+    if existing_idx is not None and not chat_turns:
+        prev_turns = entry["logs"][existing_idx].get("callChat") or entry["logs"][existing_idx].get("turns") or []
+        if prev_turns:
+            chat_turns = prev_turns
+    summary_obj = (
+        call_summary
+        if isinstance(call_summary, dict) and call_summary.get("tldr")
+        else (
+            entry["logs"][existing_idx].get("callSummary")
+            if existing_idx is not None
+            and isinstance(entry["logs"][existing_idx].get("callSummary"), dict)
+            and entry["logs"][existing_idx]["callSummary"].get("tldr")
+            and not chat_turns
+            else summarize_call_session(chat_turns, resolved_saved or key, duration)
+        )
+    )
+    sess_payload = {
+        "id": sess_id,
+        "callId": call_id or sess_id,
+        "dateLabel": d_label,
+        "time": t_label,
+        "timestamp": ts_ms_val,
+        "duration": duration,
+        "callState": call_state,
+        "callType": dir_norm,
+        "callSource": src_norm,
+        "callMedia": media_norm,
+        "number": phone_num,
+        "savedName": resolved_saved,
+        "registeredName": clean_reg,
+        "isUnsaved": resolved_unsaved,
+        "turns": chat_turns,
+        "callChat": chat_turns,
+        "callSummary": summary_obj,
+        "offlineSynced": offline_synced,
+    }
     if existing_idx is not None:
         entry["logs"][existing_idx] = sess_payload
     else:
@@ -2777,15 +2819,15 @@ async def process_command(data: dict, reply_fn):
 
     elif action == "CALL_EVENT":
         await ingest_call_record(
-            saved_name=data.get("savedName", ""),
+            saved_name=data.get("callerName") or data.get("savedName", ""),
             registered_name=data.get("registeredName", ""),
             duration=data.get("duration", "00m 00s"),
-            turns=data.get("callChat") or data.get("turns", []),
+            turns=data.get("chatTranscript") or data.get("callChat") or data.get("turns", []),
             date_label=data.get("dateLabel"),
             call_time=data.get("time"),
             call_summary=data.get("callSummary"),
             call_state=data.get("callState", "IDLE"),
-            call_type=data.get("callType", "INCOMING"),
+            call_type=data.get("direction") or data.get("callType", "INCOMING"),
             call_source=data.get("callSource", "SIM_CALL"),
             call_media=data.get("callMedia", "VOICE"),
             number=data.get("number", "") or data.get("phoneNumber", ""),
@@ -2832,13 +2874,13 @@ async def process_command(data: dict, reply_fn):
             ev_app = str(ev.get("app") or "").lower()
             if ev_app == "phone" or ev.get("callSource") or ev_type in ("RINGING", "OFFHOOK", "IDLE", "MISSED", "INCOMING", "OUTGOING", "ENDED", "CALL_EVENT"):
                 await ingest_call_record(
-                    saved_name=ev.get("savedName") or ev.get("sender") or "",
+                    saved_name=ev.get("callerName") or ev.get("savedName") or ev.get("sender") or "",
                     registered_name=ev.get("registeredName") or ev.get("senderEmail") or "",
                     duration=ev.get("duration") or "00m 00s",
-                    turns=ev.get("callChat") or [],
+                    turns=ev.get("chatTranscript") or ev.get("callChat") or ev.get("turns") or [],
                     call_summary=ev.get("callSummary"),
                     call_state=ev.get("callState") or ev_type or "IDLE",
-                    call_type=ev.get("callType") or (ev_type if ev_type in ("INCOMING", "OUTGOING", "MISSED") else "INCOMING"),
+                    call_type=ev.get("direction") or ev.get("callType") or (ev_type if ev_type in ("INCOMING", "OUTGOING", "MISSED") else "INCOMING"),
                     call_source=ev.get("callSource") or ("WHATSAPP_CALL" if ev_app == "whatsapp" else "SIM_CALL"),
                     call_media=ev.get("callMedia") or "VOICE",
                     number=ev.get("number") or ev.get("phoneNumber") or "",
