@@ -80,17 +80,17 @@
     "isUnsaved": false,
     "callSource": "SIM_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797416203468,
-    "lastCallTime": "03:46 PM",
+    "lastCallAt": 1797416242649,
+    "lastCallTime": "03:47 PM",
     "logs": [
       {
-        "id": "call_1797416190846_kajed_OFFHOOK",
+        "id": "call_1797416190846_kajed_IDLE",
         "callId": "call_1797416190846_kajed",
         "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "03:46 PM",
-        "timestamp": 1797416203468,
-        "duration": "00m 00s",
-        "callState": "OFFHOOK",
+        "time": "03:47 PM",
+        "timestamp": 1797416242649,
+        "duration": "00m 39s",
+        "callState": "IDLE",
         "callType": "INCOMING",
         "callSource": "SIM_CALL",
         "callMedia": "VOICE",
@@ -99,9 +99,10 @@
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Rohan Bhaiya Councelling (00m 00s). No speech transcript captured.",
+          "tldr": "Call with Rohan Bhaiya Councelling (00m 39s). No speech transcript captured.",
           "highlights": [
-            "Duration: 00m 00s"
+            "Duration: 00m 39s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
         "offlineSynced": true

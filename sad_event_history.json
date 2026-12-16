@@ -124,35 +124,6 @@
     "timestamp": 1797415929995
   },
   {
-    "id": "call_1797416190846_kajed_OFFHOOK",
-    "callId": "call_1797416190846_kajed",
-    "type": "OFFHOOK",
-    "callType": "INCOMING",
-    "callState": "OFFHOOK",
-    "app": "phone",
-    "callSource": "SIM_CALL",
-    "callMedia": "VOICE",
-    "number": "+919356993758",
-    "savedName": "Rohan Bhaiya Councelling",
-    "registeredName": "Rohan Bhaiya Councelling",
-    "isUnsaved": false,
-    "sender": "Rohan Bhaiya Councelling",
-    "senderEmail": "Rohan Bhaiya Councelling",
-    "subject": "OFFHOOK (00m 00s)",
-    "body": "Call with Rohan Bhaiya Councelling (00m 00s). No speech transcript captured.",
-    "otp": "",
-    "duration": "00m 00s",
-    "callChat": [],
-    "callSummary": {
-      "tldr": "Call with Rohan Bhaiya Councelling (00m 00s). No speech transcript captured.",
-      "highlights": [
-        "Duration: 00m 00s"
-      ]
-    },
-    "offlineSynced": true,
-    "timestamp": 1797416203468
-  },
-  {
     "id": "msg_1797416212565_fcvmc",
     "type": "NOTI_EVENT",
     "app": "whatsapp",
@@ -167,5 +138,35 @@
     "dateTime": "16 Dec 2026, 3:46 pm",
     "offlineSynced": false,
     "timestamp": 1797416212562
+  },
+  {
+    "id": "call_1797416190846_kajed_IDLE",
+    "callId": "call_1797416190846_kajed",
+    "type": "IDLE",
+    "callType": "INCOMING",
+    "callState": "IDLE",
+    "app": "phone",
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "number": "+919356993758",
+    "savedName": "Rohan Bhaiya Councelling",
+    "registeredName": "Rohan Bhaiya Councelling",
+    "isUnsaved": false,
+    "sender": "Rohan Bhaiya Councelling",
+    "senderEmail": "Rohan Bhaiya Councelling",
+    "subject": "IDLE (00m 39s)",
+    "body": "Call with Rohan Bhaiya Councelling (00m 39s). No speech transcript captured.",
+    "otp": "",
+    "duration": "00m 39s",
+    "callChat": [],
+    "callSummary": {
+      "tldr": "Call with Rohan Bhaiya Councelling (00m 39s). No speech transcript captured.",
+      "highlights": [
+        "Duration: 00m 39s",
+        "Enable Speakerphone or Live Caption for automatic transcript capture."
+      ]
+    },
+    "offlineSynced": true,
+    "timestamp": 1797416242649
   }
 ]
