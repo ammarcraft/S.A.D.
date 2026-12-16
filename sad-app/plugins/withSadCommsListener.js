@@ -206,6 +206,7 @@ class SadNotificationListenerService : NotificationListenerService() {
       if (candidateBmp == null) {
         @Suppress("DEPRECATION")
         val legacyObj = extras.getParcelable<android.os.Parcelable>(Notification.EXTRA_LARGE_ICON)
+          ?: extras.getParcelable<android.os.Parcelable>(Notification.EXTRA_LARGE_ICON_BIG)
         if (legacyObj is Bitmap) {
           candidateBmp = legacyObj
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && legacyObj is Icon) {

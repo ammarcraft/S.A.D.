@@ -659,6 +659,66 @@ export function formatFullNotiDateTime(tsMs) {
   return `${day} ${mon} ${yr}, ${h12}:${mins} ${ap}`;
 }
 
+const BASE64_RAW_RE = /^[A-Za-z0-9+/=\r\n]{24,}$/;
+
+export function normalizeAvatarDataUri(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('data:image/')) return clean;
+  if (
+    clean.startsWith('http://') ||
+    clean.startsWith('https://') ||
+    clean.startsWith('file://') ||
+    clean.startsWith('content://')
+  ) {
+    return clean;
+  }
+  const stripped = clean.replace(/\s+/g, '');
+  if (BASE64_RAW_RE.test(stripped)) {
+    return `data:image/png;base64,${stripped}`;
+  }
+  return '';
+}
+
+export function formatDayHeaderLabel(tsMs, nowMs = Date.now()) {
+  const d = new Date(Number(tsMs) || nowMs);
+  const now = new Date(nowMs);
+  const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const itemMid = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((todayMid - itemMid) / 86400000);
+  const baseDate = `${d.getDate()} ${SHORT_MONTHS[d.getMonth()] || 'Jan'} ${d.getFullYear()}`;
+  if (diffDays === 0) return `Today • ${baseDate}`;
+  if (diffDays === 1) return `Yesterday • ${baseDate}`;
+  return baseDate;
+}
+
+/**
+ * Groups notifications chronologically (oldest day on top -> newest day at bottom;
+ * oldest message on top -> newest message at bottom inside each day).
+ */
+export function groupNotificationsByDay(items = [], nowMs = Date.now()) {
+  const sorted = [...(Array.isArray(items) ? items : [])].sort((a, b) => {
+    const tA = Number(a?.sourceTimestamp) || Number(a?.timestamp) || 0;
+    const tB = Number(b?.sourceTimestamp) || Number(b?.timestamp) || 0;
+    return tA - tB;
+  });
+  const byDay = new Map();
+  for (const it of sorted) {
+    const ts = Number(it?.sourceTimestamp) || Number(it?.timestamp) || nowMs;
+    const d = new Date(ts);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (!byDay.has(key)) {
+      byDay.set(key, {
+        dayKey: key,
+        dayLabel: formatDayHeaderLabel(ts, nowMs),
+        items: [],
+      });
+    }
+    byDay.get(key).items.push(it);
+  }
+  return Array.from(byDay.values());
+}
+
 /**
  * Groups incoming/offline-synced notifications under Individual Contact OR Group Chat compartments.
  */
@@ -685,7 +745,7 @@ export function upsertNotificationGroup(existingByApp = {}, payload = {}) {
   const fpInfo = computeNotiFingerprint(appKey, compTitle, body, ts);
   const fp = payload.fingerprint || fpInfo.fp;
   const itemId = payload.id || `n_${ts}`;
-  const incomingAvatar = String(payload.avatarUri || payload.avatarBase64 || '').trim();
+  const incomingAvatar = normalizeAvatarDataUri(payload.avatarUri || payload.avatarBase64 || '');
 
   const prevGroup = bucket[compTitle] || {
     compartmentTitle: compTitle,
@@ -703,11 +763,13 @@ export function upsertNotificationGroup(existingByApp = {}, payload = {}) {
     const prevBase =
       it.baseKey ||
       computeNotiFingerprint(appKey, compTitle, it.summary || it.body || '', prevTs).baseKey;
-    if (prevBase === fpInfo.baseKey && ts <= prevTs) return true;
+    if (prevBase === fpInfo.baseKey && (ts <= prevTs || Math.abs(prevTs - ts) <= 15000)) {
+      return true;
+    }
     return (
-      Math.abs(prevTs - ts) <= 5000 &&
-      String(it.summary || it.body || '').trim() === body &&
-      String(it.sender || '').toLowerCase() === itemSender.toLowerCase()
+      Math.abs(prevTs - ts) <= 15000 &&
+      normalizeNotiSegment(it.summary || it.body || '') === fpInfo.normText &&
+      normalizeNotiSegment(it.sender || '') === normalizeNotiSegment(itemSender)
     );
   });
   if (!dup) {
