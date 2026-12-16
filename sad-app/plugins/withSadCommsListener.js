@@ -93,12 +93,19 @@ object SadCommsBus {
 
 import android.app.Notification
 import android.app.Person
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 
 class SadNotificationListenerService : NotificationListenerService() {
@@ -118,7 +125,100 @@ class SadNotificationListenerService : NotificationListenerService() {
     private val postedTimestamps = ConcurrentHashMap<String, Long>()
   }
 
-  private fun extractMessagingStyleJson(extras: Bundle): String {
+  private fun drawableToBitmap(drawable: Drawable?): Bitmap? {
+    if (drawable == null) return null
+    if (drawable is BitmapDrawable && drawable.bitmap != null) {
+      return drawable.bitmap
+    }
+    val w = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 64
+    val h = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 64
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    drawable.setBounds(0, 0, canvas.width, canvas.height)
+    drawable.draw(canvas)
+    return bmp
+  }
+
+  private fun bitmapTo64Base64(src: Bitmap?): String {
+    if (src == null || src.isRecycled) return ""
+    return try {
+      val size = minOf(src.width, src.height)
+      val xOff = maxOf(0, (src.width - size) / 2)
+      val yOff = maxOf(0, (src.height - size) / 2)
+      val cropped = if (src.width != src.height) Bitmap.createBitmap(src, xOff, yOff, size, size) else src
+      val scaled = Bitmap.createScaledBitmap(cropped, 64, 64, true)
+      val out = ByteArrayOutputStream()
+      scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+      if (scaled !== cropped && !scaled.isRecycled) scaled.recycle()
+      if (cropped !== src && !cropped.isRecycled) cropped.recycle()
+      val bytes = out.toByteArray()
+      if (bytes.isEmpty()) "" else "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+    } catch (_e: Exception) {
+      ""
+    }
+  }
+
+  private fun extractAvatarBase64(extras: Bundle, noti: Notification): String {
+    try {
+      var candidateBmp: Bitmap? = null
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val rawMsgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          extras.getParcelableArray(Notification.EXTRA_MESSAGES, Bundle::class.java)
+        } else {
+          @Suppress("DEPRECATION")
+          extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        }
+        if (rawMsgs != null) {
+          for (i in rawMsgs.indices.reversed()) {
+            val b = rawMsgs[i] as? Bundle ?: continue
+            val person = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+              b.getParcelable("sender_person", Person::class.java)
+            } else {
+              @Suppress("DEPRECATION")
+              b.getParcelable("sender_person")
+            }
+            val icon = person?.icon
+            if (icon != null) {
+              candidateBmp = drawableToBitmap(icon.loadDrawable(applicationContext))
+              if (candidateBmp != null) break
+            }
+          }
+        }
+        if (candidateBmp == null) {
+          val mainPerson = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON, Person::class.java)
+          } else {
+            @Suppress("DEPRECATION")
+            extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON)
+          }
+          val pIcon = mainPerson?.icon
+          if (pIcon != null) {
+            candidateBmp = drawableToBitmap(pIcon.loadDrawable(applicationContext))
+          }
+        }
+      }
+      if (candidateBmp == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val largeIcon = noti.getLargeIcon()
+        if (largeIcon != null) {
+          candidateBmp = drawableToBitmap(largeIcon.loadDrawable(applicationContext))
+        }
+      }
+      if (candidateBmp == null) {
+        @Suppress("DEPRECATION")
+        val legacyObj = extras.getParcelable<android.os.Parcelable>(Notification.EXTRA_LARGE_ICON)
+        if (legacyObj is Bitmap) {
+          candidateBmp = legacyObj
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && legacyObj is Icon) {
+          candidateBmp = drawableToBitmap(legacyObj.loadDrawable(applicationContext))
+        }
+      }
+      return bitmapTo64Base64(candidateBmp)
+    } catch (_e: Exception) {
+      return ""
+    }
+  }
+
+  private fun extractMessagingStyleJson(extras: Bundle, fallbackTs: Long): String {
     val rawArr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       extras.getParcelableArray(Notification.EXTRA_MESSAGES, Bundle::class.java)
     } else {
@@ -141,10 +241,12 @@ class SadNotificationListenerService : NotificationListenerService() {
         }
         senderName = person?.name?.toString()?.trim() ?: ""
       }
+      val rawTime = b.getLong("time", 0L)
+      val msgTs = if (rawTime > 0L) rawTime else fallbackTs
       val obj = JSONObject()
       obj.put("sender", senderName)
       obj.put("text", msgText)
-      obj.put("timestamp", b.getLong("time", System.currentTimeMillis()))
+      obj.put("timestamp", msgTs)
       out.put(obj)
     }
     return if (out.length() > 0) out.toString() else ""
@@ -157,6 +259,12 @@ class SadNotificationListenerService : NotificationListenerService() {
 
     val noti = sbn.notification ?: return null
     val extras = noti.extras ?: return null
+
+    val sourceTs = when {
+      noti.\`when\` > 0L -> noti.\`when\`
+      sbn.postTime > 0L -> sbn.postTime
+      else -> System.currentTimeMillis()
+    }
 
     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
     val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim() ?: ""
@@ -171,7 +279,11 @@ class SadNotificationListenerService : NotificationListenerService() {
       ?.joinToString("\\n")
       ?: ""
 
-    val messagingStyleJson = extractMessagingStyleJson(extras)
+    val messagingStyleJson = extractMessagingStyleJson(extras, sourceTs)
+    val avatarBase64 = if (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b" || pkg == "com.google.android.apps.messaging" || pkg == "com.google.android.gm") {
+      extractAvatarBase64(extras, noti)
+    } else ""
+
     val body = when {
       bigText.isNotEmpty() -> bigText
       text.isNotEmpty() -> text
@@ -199,10 +311,14 @@ class SadNotificationListenerService : NotificationListenerService() {
       "textLines" to textLinesStr,
       "conversationTitle" to convTitle,
       "messagingStyleJson" to messagingStyleJson,
+      "avatarBase64" to avatarBase64,
+      "when" to noti.\`when\`,
+      "postTime" to sbn.postTime,
+      "sourceTimestamp" to sourceTs,
       "isGroupSummary" to isGroupSummary,
       "isGroupConversation" to isGroupConv,
       "key" to sbn.key,
-      "timestamp" to System.currentTimeMillis()
+      "timestamp" to sourceTs
     )
   }
 
