@@ -2932,6 +2932,127 @@
       },
       "offlineSynced": false,
       "timestamp": 1797427381949
+    },
+    {
+      "id": "call_1797427393489_1disz",
+      "callId": "call_1797427393489_1disz",
+      "type": "IDLE",
+      "callType": "OUTGOING",
+      "callState": "IDLE",
+      "app": "phone",
+      "callSource": "SIM_CALL",
+      "callMedia": "VOICE",
+      "number": "+919373480774",
+      "savedName": "Devang (IT)",
+      "registeredName": "Devang (IT)",
+      "isUnsaved": true,
+      "sender": "Devang (IT)",
+      "senderEmail": "Devang (IT)",
+      "subject": "IDLE (00m 53s)",
+      "body": "Call with Devang (IT) (00m 53s). No speech transcript captured.",
+      "otp": "",
+      "duration": "00m 53s",
+      "callChat": [
+        {
+          "id": "sapi_1797427400485",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "PC_DESK_MIC",
+          "text": "It has",
+          "timestamp": 1797427400485,
+          "time": "06:53 PM"
+        },
+        {
+          "id": "wsp_1797427408701_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Hello.",
+          "timestamp": 1797427408701,
+          "time": "06:53 PM"
+        },
+        {
+          "id": "wsp_1797427414046_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Hello. Hello.",
+          "timestamp": 1797427414046,
+          "time": "06:53 PM"
+        },
+        {
+          "id": "wsp_1797427419389_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "I was already here.",
+          "timestamp": 1797427419389,
+          "time": "06:53 PM"
+        },
+        {
+          "id": "wsp_1797427426002_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "What do you think?",
+          "timestamp": 1797427426002,
+          "time": "06:53 PM"
+        },
+        {
+          "id": "wsp_1797427426002_1",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "I think I'm going to say something today.",
+          "timestamp": 1797427426012,
+          "time": "06:53 PM"
+        },
+        {
+          "id": "wsp_1797427430855_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "So let's do this for a couple of days.",
+          "timestamp": 1797427430855,
+          "time": "06:53 PM"
+        },
+        {
+          "id": "wsp_1797427436023_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Today we are going to make a tomato burger at the offer.",
+          "timestamp": 1797427436023,
+          "time": "06:53 PM"
+        },
+        {
+          "id": "wsp_1797427440280_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Thank you.",
+          "timestamp": 1797427440280,
+          "time": "06:54 PM"
+        },
+        {
+          "id": "wsp_1797427445637_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Okay, take it up.",
+          "timestamp": 1797427445637,
+          "time": "06:54 PM"
+        }
+      ],
+      "callSummary": {
+        "tldr": "Call with Devang (IT) (00m 53s). No speech transcript captured.",
+        "highlights": [
+          "Duration: 00m 53s",
+          "Enable Speakerphone or Live Caption for automatic transcript capture."
+        ]
+      },
+      "offlineSynced": false,
+      "timestamp": 1797427446891
     }
   ],
   "seen_fingerprints": [
