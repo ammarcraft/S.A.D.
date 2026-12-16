@@ -4011,10 +4011,26 @@ async def start_aiohttp_site():
             "updated": True,
         })
 
+    async def handle_delete_call_contact(request):
+        try:
+            data = await request.json()
+        except Exception:
+            try:
+                raw_txt = await request.text()
+                data = json.loads(raw_txt) if raw_txt.strip() else {}
+            except Exception:
+                data = {}
+        contact_key = str(data.get("contactKey") or data.get("key") or "").strip()
+        if not contact_key:
+            return aiohttp_web.json_response({"ok": False, "error": "Missing contactKey"}, status=400)
+        res = await perform_delete_call_contact(contact_key)
+        return aiohttp_web.json_response(res)
+
     app.router.add_get("/ws", handle_aiohttp_ws)
     app.router.add_post("/api/cmd", handle_http_cmd)
     app.router.add_get("/api/state", handle_http_state)
     app.router.add_post("/api/clear", handle_clear)
+    app.router.add_post("/api/delete-call-contact", handle_delete_call_contact)
     app.router.add_post("/api/whisper-recap", handle_whisper_recap)
     app.router.add_get("/sad-discover", handle_discover)
     app.router.add_get("/api/self-test", handle_self_test)
@@ -4693,6 +4709,86 @@ async def perform_clear_all():
     })
     await emit_log("CLEAR_ALL", "Cleared all calls, notifications, OTPs, and history (caller_directory preserved)", "PASS")
 
+async def perform_delete_call_contact(contact_key: str) -> dict:
+    target = str(contact_key or "").strip()
+    if not target:
+        return {"ok": False, "deleted": False}
+    calls = load_calls()
+    matched_keys = []
+    if target in calls:
+        matched_keys.append(target)
+    else:
+        target_norm10 = normalize_phone_10(target)
+        target_low = target.lower()
+        for k, entry in list(calls.items()):
+            if not isinstance(entry, dict):
+                continue
+            c_norm = normalize_phone_10(entry.get("number") or k)
+            c_name = str(entry.get("savedName") or entry.get("callerName") or "").strip().lower()
+            if (target_norm10 and c_norm == target_norm10) or (c_name and c_name == target_low):
+                matched_keys.append(k)
+
+    removed_call_ids = set()
+    removed_numbers = set()
+    removed_names = set()
+    for k in matched_keys:
+        entry = calls.pop(k, None)
+        if isinstance(entry, dict):
+            n10 = normalize_phone_10(entry.get("number") or k)
+            if n10:
+                removed_numbers.add(n10)
+            for nm in (entry.get("savedName"), entry.get("callerName"), k):
+                if nm and str(nm).strip():
+                    removed_names.add(str(nm).strip().lower())
+            for lg in (entry.get("logs") or []):
+                if isinstance(lg, dict):
+                    if lg.get("callId"):
+                        removed_call_ids.add(str(lg["callId"]))
+                    if lg.get("id"):
+                        removed_call_ids.add(str(lg["id"]))
+    save_calls(calls)
+
+    env = _read_history_envelope()
+    old_events = env.get("events", [])
+    kept_events = []
+    removed_hist = 0
+    for ev in old_events:
+        if _is_call_event_entry(ev):
+            eid = str(ev.get("id") or "")
+            cid = str(ev.get("callId") or "")
+            ev_n10 = normalize_phone_10(ev.get("number") or ev.get("phoneNumber") or "")
+            ev_names = {
+                str(x).strip().lower()
+                for x in (ev.get("savedName"), ev.get("callerName"), ev.get("sender"))
+                if x and str(x).strip()
+            }
+            if (
+                (cid and cid in removed_call_ids)
+                or (eid and eid in removed_call_ids)
+                or (ev_n10 and ev_n10 in removed_numbers)
+                or (removed_names and (ev_names & removed_names))
+                or (target.lower() in ev_names)
+            ):
+                removed_hist += 1
+                continue
+        kept_events.append(ev)
+
+    if removed_hist > 0 or matched_keys:
+        save_event_history(kept_events, seen_fingerprints=env.get("seen_fingerprints"), seen_dedup_keys=env.get("seen_dedup_keys"))
+
+    await push_comms_state()
+    await broadcast({
+        "type": "STATE_UPDATED",
+        "calls": calls,
+        "notis": load_notis(),
+        "avatars": load_avatar_cache(),
+        "otps": get_clean_otps(),
+        "history": kept_events,
+    })
+    await emit_log("CALL_CONTACT_DELETED", f"Deleted call card '{target}' ({removed_hist} history rows; caller_directory preserved)", "PASS")
+    return {"ok": True, "deleted": bool(matched_keys or removed_hist), "contactKey": target, "removedHistory": removed_hist}
+
+
 async def process_command(data: dict, reply_fn):
     global smooth_x, smooth_y, last_raw_x, last_raw_y, last_cursor_ts, is_dragging, cursor_sensitivity
     action = data.get("action") or data.get("type")
@@ -4700,6 +4796,11 @@ async def process_command(data: dict, reply_fn):
     if action == "CLEAR_ALL":
         await perform_clear_all()
         await reply_fn({"type": "STATE_CLEARED", "ok": True})
+        return
+
+    if action == "DELETE_CALL_CONTACT":
+        res = await perform_delete_call_contact(data.get("contactKey") or data.get("key") or "")
+        await reply_fn({"type": "ACK", "action": "DELETE_CALL_CONTACT", **res})
         return
 
     if action == "PING":
@@ -4795,12 +4896,14 @@ async def process_command(data: dict, reply_fn):
             "callMedia": data.get("callMedia") or "VOICE",
             "startTimeMs": data.get("startTimeMs") or data.get("timestamp") or int(time.time() * 1000),
         })
+        await broadcast({"type": "WHISPER_STATUS", "active": True, "callId": cid, "liveText": ""})
         await emit_log("DESK_CALL_MIC", f"Call capture active [{data.get('callSource', 'SIM_CALL')}] ({cid})", "PASS")
         await reply_fn({"type": "ACK", "action": "CALL_STARTED", "callId": cid, "status": "OK"})
 
     elif action == "CALL_ENDED":
         cid = str(data.get("callId") or data.get("id") or "").strip()
         desk_sess = _stop_desk_call_capture(cid)
+        await broadcast({"type": "WHISPER_STATUS", "active": False, "callId": cid, "liveText": ""})
         meta = (desk_sess or {}).get("meta") or {}
         phone_turns = data.get("chatTranscript") or data.get("callChat") or data.get("turns") or []
         desk_turns = (desk_sess or {}).get("desk_turns") or []
@@ -5387,6 +5490,7 @@ async def main():
     deduplicate_notifications()
     deduplicate_calls()
     await hydrate_vaults_from_history()
+    threading.Thread(target=prewarm_whisper_engine, daemon=True).start()
     runner = None
     if aiohttp_web is not None:
         runner = await start_aiohttp_site()
