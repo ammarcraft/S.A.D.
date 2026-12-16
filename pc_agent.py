@@ -269,6 +269,150 @@ TUNNEL_LOCK = threading.Lock()
 PHONE_OUTBOX = []
 OUTBOX_SEQ = 0
 OUTBOX_TYPES = {"USERS_LIST", "SENSITIVITY_UPDATE", "VOICE_COMMAND_RESULT", "GAZE_ALERT", "TUNNEL_UPDATE"}
+ACTIVE_DESK_CALLS = {}
+ACTIVE_DESK_CALLS_LOCK = threading.Lock()
+
+
+def _format_duration_sec(total_sec: int) -> str:
+    s = max(0, int(round(total_sec)))
+    return f"{s // 60:02d}m {s % 60:02d}s"
+
+
+def _mci_send(cmd: str) -> int:
+    if not IS_WINDOWS or not hasattr(ctypes, "windll"):
+        return -1
+    try:
+        return int(ctypes.windll.winmm.mciSendStringW(str(cmd), None, 0, None))
+    except Exception:
+        return -1
+
+
+def record_pc_mic_wav_chunk(chunk_sec: float = 4.0, stop_event: threading.Event = None) -> bytes:
+    """Record a mono 16kHz 16-bit WAV chunk from PC microphone using Windows MCI (no external deps)."""
+    if not IS_WINDOWS or os.environ.get("SAD_DISABLE_DESK_MIC") == "1":
+        return b""
+    alias = f"sad_call_mic_{int(time.time() * 1000)}_{threading.get_ident()}"
+    fd, wav_path = tempfile.mkstemp(prefix="sad_desk_call_", suffix=".wav")
+    os.close(fd)
+    try:
+        if _mci_send(f"open new Type waveaudio Alias {alias}") != 0:
+            return b""
+        _mci_send(f"set {alias} time format ms bitspersample 16 channels 1 samplespersec 16000")
+        if _mci_send(f"record {alias}") != 0:
+            _mci_send(f"close {alias}")
+            return b""
+        deadline = time.time() + max(0.8, float(chunk_sec))
+        while time.time() < deadline:
+            if stop_event is not None and stop_event.is_set():
+                break
+            time.sleep(0.2)
+        _mci_send(f"stop {alias}")
+        _mci_send(f'save {alias} "{wav_path}"')
+        _mci_send(f"close {alias}")
+        if os.path.exists(wav_path):
+            with open(wav_path, "rb") as f:
+                data = f.read()
+            return data if len(data) > 64 else b""
+    except Exception:
+        try:
+            _mci_send(f"close {alias}")
+        except Exception:
+            pass
+    finally:
+        if wav_path and os.path.exists(wav_path):
+            try:
+                os.remove(wav_path)
+            except Exception:
+                pass
+    return b""
+
+
+def _desk_call_capture_worker(call_id: str, stop_event: threading.Event):
+    while not stop_event.is_set() and not SHUTTING_DOWN:
+        wav_bytes = record_pc_mic_wav_chunk(chunk_sec=4.0, stop_event=stop_event)
+        if not wav_bytes:
+            if stop_event.wait(0.8):
+                break
+            continue
+        try:
+            text, _ok = transcribe_voice_clip(wav_bytes, "wav")
+        except Exception:
+            text = ""
+        clean = re.sub(r"\s+", " ", str(text or "")).strip()
+        if clean:
+            turn = {
+                "id": f"desk_{int(time.time() * 1000)}_{len(clean)}",
+                "sender": "CALLER",
+                "speaker": "SPEAKERPHONE",
+                "source": "PC_DESK_MIC",
+                "text": clean,
+                "timestamp": int(time.time() * 1000),
+                "time": datetime.now().strftime("%I:%M %p"),
+            }
+            with ACTIVE_DESK_CALLS_LOCK:
+                sess = ACTIVE_DESK_CALLS.get(call_id)
+                if sess is not None:
+                    sess["desk_turns"].append(turn)
+
+
+def _start_desk_call_capture(call_id: str, meta: dict):
+    cid = str(call_id or "").strip() or f"call_{int(time.time() * 1000)}"
+    with ACTIVE_DESK_CALLS_LOCK:
+        existing = ACTIVE_DESK_CALLS.get(cid)
+        if existing and not existing["stop_event"].is_set():
+            existing["meta"].update({k: v for k, v in (meta or {}).items() if v not in (None, "")})
+            return existing
+        stop_ev = threading.Event()
+        sess = {
+            "call_id": cid,
+            "started_at": time.time(),
+            "start_ts_ms": _parse_ts_ms((meta or {}).get("startTimeMs"), default_now=True),
+            "meta": dict(meta or {}),
+            "desk_turns": [],
+            "stop_event": stop_ev,
+            "thread": None,
+        }
+        ACTIVE_DESK_CALLS[cid] = sess
+        if os.environ.get("SAD_DISABLE_DESK_MIC") != "1":
+            th = threading.Thread(target=_desk_call_capture_worker, args=(cid, stop_ev), daemon=True)
+            sess["thread"] = th
+            th.start()
+        return sess
+
+
+def _stop_desk_call_capture(call_id: str):
+    cid = str(call_id or "").strip()
+    with ACTIVE_DESK_CALLS_LOCK:
+        sess = ACTIVE_DESK_CALLS.pop(cid, None)
+    if not sess:
+        return None
+    sess["stop_event"].set()
+    th = sess.get("thread")
+    if th and th.is_alive():
+        try:
+            th.join(timeout=1.5)
+        except Exception:
+            pass
+    return sess
+
+
+def merge_and_dedupe_turns(phone_turns: list, desk_turns: list) -> list:
+    combined = []
+    seen_texts = set()
+    all_raw = list(phone_turns or []) + list(desk_turns or [])
+    all_raw.sort(key=lambda t: float(t.get("timestamp") or 0) if isinstance(t, dict) else 0.0)
+    for t in all_raw:
+        if not isinstance(t, dict):
+            continue
+        txt = re.sub(r"\s+", " ", str(t.get("text") or "")).strip()
+        if not txt:
+            continue
+        key = txt.lower()
+        if key in seen_texts:
+            continue
+        seen_texts.add(key)
+        combined.append({**t, "text": txt})
+    return combined
 
 def _is_tailscale_ipv4(ip_str: str) -> bool:
     try:
@@ -517,10 +661,40 @@ def load_notis():
 def save_notis(notis_map):
     save_json(NOTIS_DB_FILE, notis_map)
 
+def _is_valid_strict_otp(code_str: str, window_txt: str = "") -> bool:
+    clean = str(code_str or "").strip()
+    if not re.fullmatch(r"\d{4,8}", clean):
+        return False
+    num = int(clean)
+    if 1990 <= num <= 2039:
+        return False
+    if clean.endswith("000"):
+        return False
+    if window_txt:
+        cleaned_win = re.sub(r"(?:₹|\$|\b(?:rs\.?|inr|usd|eur))\s*\d[\d,.]*", " ", window_txt, flags=re.I)
+        if re.search(r"\b(?:rs\.?|inr|usd|eur|prize|pool|seats?|members?|event|fest)\b|₹|\$", cleaned_win, re.I):
+            return False
+    return True
+
+
 def get_clean_otps():
     now = time.time()
     otps = load_json(OTPS_DB_FILE, [])
-    valid = [o for o in otps if float(o.get("expiresAt", 0)) > now]
+    valid = []
+    for o in otps:
+        if not isinstance(o, dict):
+            continue
+        if float(o.get("expiresAt", 0)) <= now:
+            continue
+        if o.get("isGroup") or str(o.get("app") or "").lower() == "whatsapp_group":
+            continue
+        code = str(o.get("code") or "").strip()
+        ctx = str(o.get("contextText") or "")
+        if not _is_valid_strict_otp(code, ctx):
+            continue
+        if ctx and not extract_otp(ctx, allow_standalone=True, is_group=bool(o.get("isGroup")), app=o.get("app", "")):
+            continue
+        valid.append(o)
     if len(valid) != len(otps):
         save_json(OTPS_DB_FILE, valid)
     return valid
@@ -1091,21 +1265,34 @@ def save_base64_image(user_id: str, label: str, data_url: str) -> str:
         print(f"[BIO SAVE WARN] {label}: {e}")
         return ""
 
-def extract_otp(text: str, allow_standalone: bool = False):
+_OTP_PHRASE_RE = re.compile(
+    r"\b(?:otp|one[- ]?time\s+password|verification\s+code|security\s+code|login\s+code|sign[- ]?in\s+code|2fa|passcode|secret\s+code|is\s+your\s+code|code\s+is)\b|code\s*:",
+    re.I,
+)
+
+
+def extract_otp(text: str, allow_standalone: bool = False, is_group: bool = False, app: str = ""):
     if not text:
         return None
-    cleaned = re.sub(r"\+\d[\d\s-]{7,15}\d", " ", text)
-    cleaned = re.sub(r"(?:rs\.?|inr|\$|usd|eur)\s*\d[\d,.]*", " ", cleaned, flags=re.I)
-    low = cleaned.lower()
-    keywords = ("otp", "verification", "verify", "code", "pin", "passcode", "one time", "one-time", "login", "auth", "2fa")
-    if any(k in low for k in keywords):
-        m = re.search(r"(?:^|[^0-9])(\d{4,8})(?:[^0-9]|$)", cleaned)
-        if m:
-            return m.group(1)
-    if allow_standalone:
-        m = re.search(r"\b(\d{4,8})\b", cleaned)
-        if m and not re.match(r"^(?:19|20)\d{2}$", m.group(1)):
-            return m.group(1)
+    app_low = str(app or "").strip().lower()
+    if is_group and app_low == "whatsapp":
+        return None
+    raw = str(text)
+    if app_low == "whatsapp" and re.search(r"(?:^|\s)~\s*[^:\n]{1,50}:", raw, re.M):
+        return None
+    cleaned = re.sub(r"https?://\S+", " ", raw, flags=re.I)
+    cleaned = re.sub(r"\+\d[\d\s-]{7,15}\d", " ", cleaned)
+    cleaned = re.sub(r"(?:₹|\$|\b(?:rs\.?|inr|usd|eur))\s*\d[\d,.]*", " ", cleaned, flags=re.I)
+    for m in re.finditer(r"\b(\d{4,8})\b", cleaned):
+        code = m.group(1)
+        start = max(0, m.start() - 40)
+        end = min(len(cleaned), m.end() + 40)
+        win = cleaned[start:end]
+        if not _OTP_PHRASE_RE.search(win):
+            continue
+        if not _is_valid_strict_otp(code, win):
+            continue
+        return code
     return None
 
 def summarize_notification(app: str, sender: str, title: str, body: str) -> str:
@@ -2076,7 +2263,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   function linkifySafeText(raw) {
     const escaped = escHtml(raw || "");
-    return escaped.replace(/(https?:\/\/[^\s<>"')]+)/gi, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+    return escaped.replace(/(https?:\/\/[^\s<>"')]+)/gi, (u) => {
+      if (u.length > 60) {
+        return `<a class="btn small" style="display:inline-flex; padding:2px 8px; margin:0 2px; font-size:10px; text-decoration:none; vertical-align:middle;" href="${u}" target="_blank" rel="noopener noreferrer">[Open Link]</a>`;
+      }
+      return `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`;
+    });
   }
 
   function fetchFullEmailFromPc(encComp, encItemId, encSender, encEmail, encSubj) {
@@ -2275,15 +2467,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       const latest = items[0] || {};
       const isGroup = Boolean(g.isGroup);
       const groupTag = isGroup ? `<span class="noti-group-badge">GROUP</span>` : "";
-      const rawPreview = activeNotiApp === "gmail"
-        ? (latest.fullBody || latest.summary || latest.body || "")
-        : (latest.summary || latest.body || "");
+      const isGmail = activeNotiApp === "gmail";
+      const rawPreview = latest.summary || latest.body || "";
       const snippet = isGroup && latest.sender
         ? `${latest.sender}: ${rawPreview}`
-        : (latest.subject && activeNotiApp === "gmail" ? `${latest.subject}\n${rawPreview}` : rawPreview);
-      const summaryStyle = activeNotiApp === "gmail"
-        ? "white-space:pre-wrap; line-height:1.45;"
-        : "white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
+        : rawPreview;
       const encTitle = encodeURIComponent(g.compartmentTitle || "");
       const avHtml = renderAvatarHtml(activeNotiApp, g.compartmentTitle || "Contact", g);
       return `
@@ -2299,7 +2487,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
                 <span class="noti-count-pill">${items.length}</span>
               </div>
               ${g.senderEmail ? `<div style="font-size:10px; color:var(--muted); margin-bottom:2px;">${escHtml(g.senderEmail)}</div>` : ""}
-              <div class="noti-summary" style="${summaryStyle}">${escHtml(snippet)}</div>
+              ${isGmail ? "" : `<div class="noti-summary" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(snippet)}</div>`}
               <div style="font-size:10px; color:var(--amber); margin-top:3px; font-weight:bold;">${escHtml(latest.dateTime || latest.time || "NOW")}</div>
             </div>
           </div>
@@ -3349,7 +3537,14 @@ async def ingest_notification(
     now_dt = datetime.fromtimestamp(ts_sec)
     ts_str = now_dt.strftime("%I:%M %p")
     full_dt = str(date_time or "").strip() or format_noti_datetime_py(ts_sec)
-    otp_code = str(otp_hint or "").strip() or extract_otp(f"{resolved_subject} {title} {body}", allow_standalone=(bucket_name == "messages"))
+    has_wa_group_tilde = bucket_name == "whatsapp" and bool(re.search(r"(?:^|\s)~\s*[^:\n]{1,50}:", f"{title} {sender} {body}", re.M))
+    block_otp_for_group = bucket_name == "whatsapp" and (resolved_is_group or has_wa_group_tilde)
+    otp_ctx = f"{resolved_subject} {title} {body}"
+    if block_otp_for_group:
+        otp_code = None
+    else:
+        cand_hint = str(otp_hint or "").strip()
+        otp_code = cand_hint if (cand_hint and _is_valid_strict_otp(cand_hint, otp_ctx) and extract_otp(otp_ctx, allow_standalone=True, is_group=resolved_is_group, app=bucket_name) == cand_hint) else extract_otp(otp_ctx, allow_standalone=(bucket_name == "messages"), is_group=resolved_is_group, app=bucket_name)
 
     fp_text = f"{resolved_subject} {summary}".strip() if (bucket_name == "gmail" and resolved_subject) else (body or summary)
     comp_fp, comp_base_key, comp_ts = compute_noti_fingerprint(bucket_name, comp_title, fp_text, ts_ms_val)
@@ -3463,6 +3658,8 @@ async def ingest_notification(
                 "code": otp_code,
                 "app": bucket_name,
                 "sender": comp_title,
+                "isGroup": resolved_is_group,
+                "contextText": otp_ctx[:240],
                 "expiresAt": time.time() + 600
             })
             save_otps(otps)
@@ -3650,16 +3847,107 @@ async def process_command(data: dict, reply_fn):
             await push_comms_state()
         await reply_fn({"type": "ACK", "action": "SAVE_CALLER_NAME", "status": "OK"})
 
-    elif action == "CALL_EVENT":
+    elif action == "CALL_STARTED":
+        cid = str(data.get("callId") or data.get("id") or f"call_{int(time.time() * 1000)}").strip()
+        _start_desk_call_capture(cid, {
+            "callerName": data.get("callerName") or data.get("savedName") or "",
+            "registeredName": data.get("registeredName") or "",
+            "number": data.get("number") or data.get("phoneNumber") or "",
+            "isUnsaved": data.get("isUnsaved"),
+            "direction": data.get("direction") or data.get("callType") or "INCOMING",
+            "callSource": data.get("callSource") or "SIM_CALL",
+            "callMedia": data.get("callMedia") or "VOICE",
+            "startTimeMs": data.get("startTimeMs") or data.get("timestamp") or int(time.time() * 1000),
+        })
+        await emit_log("DESK_CALL_MIC", f"Call capture active [{data.get('callSource', 'SIM_CALL')}] ({cid})", "PASS")
+        await reply_fn({"type": "ACK", "action": "CALL_STARTED", "callId": cid, "status": "OK"})
+
+    elif action == "CALL_ENDED":
+        cid = str(data.get("callId") or data.get("id") or "").strip()
+        desk_sess = _stop_desk_call_capture(cid)
+        meta = (desk_sess or {}).get("meta") or {}
+        phone_turns = data.get("chatTranscript") or data.get("callChat") or data.get("turns") or []
+        desk_turns = (desk_sess or {}).get("desk_turns") or []
+        merged_turns = merge_and_dedupe_turns(phone_turns, desk_turns)
+        dur_sec = data.get("durationSec")
+        computed_sec = 0
+        if dur_sec is not None:
+            try:
+                computed_sec = max(0, int(round(float(dur_sec))))
+            except Exception:
+                computed_sec = 0
+        if computed_sec == 0:
+            start_ms = data.get("startTimeMs") or meta.get("startTimeMs")
+            if start_ms:
+                computed_sec = max(1, int(round((time.time() * 1000.0 - _parse_ts_ms(start_ms)) / 1000.0)))
+            elif desk_sess:
+                computed_sec = max(1, int(round(time.time() - desk_sess["started_at"])))
+        raw_dur = str(data.get("duration") or "").strip()
+        final_dur = raw_dur if (raw_dur and raw_dur != "00m 00s") else (_format_duration_sec(computed_sec) if computed_sec > 0 else "00m 00s")
+        call_dir = data.get("direction") or data.get("callType") or meta.get("direction") or "INCOMING"
+        call_state = str(data.get("callState") or ("MISSED" if str(call_dir).upper() == "MISSED" else "ENDED")).upper()
+        if call_state == "ENDED" and computed_sec == 0 and final_dur == "00m 00s" and merged_turns:
+            final_dur = "00m 01s"
         await ingest_call_record(
-            saved_name=data.get("callerName") or data.get("savedName", ""),
-            registered_name=data.get("registeredName", ""),
-            duration=data.get("duration", "00m 00s"),
-            turns=data.get("chatTranscript") or data.get("callChat") or data.get("turns", []),
+            saved_name=data.get("callerName") or data.get("savedName") or meta.get("callerName") or "",
+            registered_name=data.get("registeredName") or meta.get("registeredName") or "",
+            duration=final_dur,
+            turns=merged_turns,
             date_label=data.get("dateLabel"),
             call_time=data.get("time"),
             call_summary=data.get("callSummary"),
-            call_state=data.get("callState", "IDLE"),
+            call_state=call_state,
+            call_type=call_dir,
+            call_source=data.get("callSource") or meta.get("callSource") or "SIM_CALL",
+            call_media=data.get("callMedia") or meta.get("callMedia") or "VOICE",
+            number=data.get("number") or data.get("phoneNumber") or meta.get("number") or "",
+            is_unsaved=data.get("isUnsaved") if data.get("isUnsaved") is not None else meta.get("isUnsaved"),
+            call_id=cid or None,
+            offline_synced=bool(data.get("offlineSynced", False)),
+            event_id=data.get("id") or cid or None,
+            timestamp_ms=data.get("timestamp") or int(time.time() * 1000),
+        )
+        await reply_fn({"type": "ACK", "action": "CALL_ENDED", "callId": cid, "duration": final_dur, "status": "OK"})
+
+    elif action == "CALL_EVENT":
+        cid = str(data.get("callId") or data.get("id") or "").strip()
+        c_state = str(data.get("callState") or "IDLE").upper()
+        c_turns = data.get("chatTranscript") or data.get("callChat") or data.get("turns") or []
+        raw_dur = str(data.get("duration") or "00m 00s").strip()
+        if c_state == "OFFHOOK" and cid:
+            _start_desk_call_capture(cid, {
+                "callerName": data.get("callerName") or data.get("savedName") or "",
+                "registeredName": data.get("registeredName") or "",
+                "number": data.get("number") or data.get("phoneNumber") or "",
+                "isUnsaved": data.get("isUnsaved"),
+                "direction": data.get("direction") or data.get("callType") or "INCOMING",
+                "callSource": data.get("callSource") or "SIM_CALL",
+                "callMedia": data.get("callMedia") or "VOICE",
+                "startTimeMs": data.get("startTimeMs") or data.get("timestamp") or int(time.time() * 1000),
+            })
+        elif c_state in ("ENDED", "IDLE", "MISSED") and cid:
+            desk_sess = _stop_desk_call_capture(cid)
+            if desk_sess:
+                c_turns = merge_and_dedupe_turns(c_turns, desk_sess.get("desk_turns") or [])
+                if raw_dur == "00m 00s" and c_state != "MISSED":
+                    sec = max(1, int(round(time.time() - desk_sess["started_at"])))
+                    raw_dur = _format_duration_sec(sec)
+        if raw_dur == "00m 00s" and data.get("durationSec"):
+            try:
+                sec = max(0, int(round(float(data.get("durationSec")))))
+                if sec > 0:
+                    raw_dur = _format_duration_sec(sec)
+            except Exception:
+                pass
+        await ingest_call_record(
+            saved_name=data.get("callerName") or data.get("savedName", ""),
+            registered_name=data.get("registeredName", ""),
+            duration=raw_dur,
+            turns=c_turns,
+            date_label=data.get("dateLabel"),
+            call_time=data.get("time"),
+            call_summary=data.get("callSummary"),
+            call_state=c_state,
             call_type=data.get("direction") or data.get("callType", "INCOMING"),
             call_source=data.get("callSource", "SIM_CALL"),
             call_media=data.get("callMedia", "VOICE"),
@@ -4108,7 +4396,7 @@ async def hydrate_vaults_from_history():
                 body=ev.get("body") or "",
                 sender_email=ev.get("senderEmail") or "",
                 subject=ev.get("subject") or "",
-                otp_hint=ev.get("otp") or "",
+                otp_hint="",
                 is_group=bool(ev.get("isGroup", False)),
                 group_name=ev.get("groupName", ""),
                 compartment_title=ev.get("compartmentTitle", ""),
@@ -4132,6 +4420,7 @@ async def main():
                 mf.write("reset_v1=" + datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
         except Exception:
             pass
+    get_clean_otps()
     await hydrate_vaults_from_history()
     runner = None
     if aiohttp_web is not None:
