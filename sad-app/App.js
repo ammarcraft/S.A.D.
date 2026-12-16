@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   Dimensions,
   Platform,
   SafeAreaView,
@@ -55,8 +54,6 @@ import PrivacyShutterOverlay from './src/components/PrivacyShutterOverlay';
 import EclipseFloatingOrb from './src/components/EclipseFloatingOrb';
 import PrivacyControlCard from './src/components/PrivacyControlCard';
 import PrivacySettingsModal from './src/components/PrivacySettingsModal';
-import CallTranscriptCard from './src/components/CallTranscriptCard';
-import NotificationHubCard from './src/components/NotificationHubCard';
 
 function SadAppShell() {
   const { isAccessEnabled, accessChangeSeq } = usePrivacy();
@@ -237,18 +234,10 @@ function SadAppShell() {
 
   const executeVoiceCommandRef = useRef(null);
   const commsBridgeRef = useRef(null);
-  const [recapListening, setRecapListening] = useState(false);
-  const recapListeningRef = useRef(false);
-  recapListeningRef.current = recapListening;
 
   const handleVoiceResult = useCallback((msg) => {
     if (!msg) return;
     const cleanTranscript = String(msg.transcript || '').trim();
-    if (cleanTranscript && recapListeningRef.current) {
-      commsBridgeRef.current?.appendPostCallSummaryTurn(cleanTranscript, 'RECAP');
-      setRecapListening(false);
-      return;
-    }
     const callRunning = Boolean(
       commsBridgeRef.current?.isCallActiveSync?.() || commsBridgeRef.current?.callSession?.active
     );
@@ -298,7 +287,7 @@ function SadAppShell() {
   });
   bridgeRef.current = bridge;
 
-  // Real Android Call & Notification Bridge -> PC Command Center
+  // Real Android Call & Notification Bridge -> PC Command Center (background-only sync; vault UI lives on PC)
   const commsBridge = useRealCommsBridge({
     isConnected: bridge.isConnected,
     sendAction: bridge.sendAction,
@@ -306,28 +295,6 @@ function SadAppShell() {
     accessChangeSeq,
   });
   commsBridgeRef.current = commsBridge;
-
-  const handleClearAllComms = useCallback(() => {
-    Alert.alert(
-      'Clear All Logs?',
-      'Are you sure you want to clear all calls and notifications?',
-      [
-        { text: 'No', style: 'cancel' },
-        {
-          text: 'Yes',
-          style: 'destructive',
-          onPress: async () => {
-            if (commsBridgeRef.current?.clearLocalCommsState) {
-              await commsBridgeRef.current.clearLocalCommsState();
-            }
-            if (bridgeRef.current?.clearAllOnPc) {
-              await bridgeRef.current.clearAllOnPc();
-            }
-          },
-        },
-      ]
-    );
-  }, []);
 
   const handleLogBreach = useCallback(
     (reason) => {
@@ -598,11 +565,6 @@ function SadAppShell() {
         if (typeof msg.active === 'boolean') setVoiceActive(msg.active);
         if (msg.phrase) {
           setLastHeardPhrase(msg.phrase);
-          if (msg.isFinal && recapListeningRef.current) {
-            commsBridgeRef.current?.appendPostCallSummaryTurn(msg.phrase, 'RECAP');
-            setRecapListening(false);
-            return;
-          }
           const callRunning = Boolean(
             commsBridgeRef.current?.isCallActiveSync?.() || commsBridgeRef.current?.callSession?.active
           );
@@ -821,7 +783,6 @@ function SadAppShell() {
                 voiceEnabled={
                   Boolean(isAccessEnabled) &&
                   (voiceEnabled ||
-                    recapListening ||
                     Boolean(commsBridge.callSession?.active && commsBridge.callSession?.callState === 'OFFHOOK'))
                 }
                 sensitivity={sensitivity}
@@ -837,32 +798,6 @@ function SadAppShell() {
               </SpatialVisor>
 
               <ModeSegmentBar activeMode={activeMode} onSelectMode={setActiveMode} />
-
-              <CallTranscriptCard
-                callSession={commsBridge.callSession}
-                lastCallSummaryRecord={commsBridge.lastCallSummaryRecord}
-                callContacts={commsBridge.callContacts}
-                activeSpeaker={commsBridge.activeSpeaker}
-                recapListening={recapListening}
-                onToggleSpeaker={commsBridge.toggleActiveSpeaker}
-                onAddNoteTurn={commsBridge.recordCallSpeechTurn}
-                onFinalizeCall={() => commsBridge.finalizeActiveCall()}
-                onDismissSummary={commsBridge.dismissCallSummary}
-                onSaveCallerName={commsBridge.saveContactLabel}
-                onClearAll={handleClearAllComms}
-                onToggleSpeakRecap={() => setRecapListening((v) => !v)}
-                onAddPostCallSummary={(txt) =>
-                  commsBridge.appendPostCallSummaryTurn(txt, 'MANUAL_SUMMARY')
-                }
-              />
-
-              <NotificationHubCard
-                notiGroups={commsBridge.notiGroups}
-                onClearAll={handleClearAllComms}
-                onFetchFullEmail={commsBridge.requestFullEmailFetch}
-                gmailFetchStatus={commsBridge.gmailFetchStatus}
-                pcConnected={bridge.isConnected}
-              />
 
               <ModeActionDeck
                 activeMode={activeMode}
