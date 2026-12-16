@@ -43,10 +43,15 @@ export default function ContactDetailModal({
   if (!contact) return null;
 
   const displayedLogs = activeTab === 'WHATSAPP' ? waLogs : simLogs;
-  const callerName = contact.savedName || contact.number || 'Unsaved Caller';
-  const regLine = [contact.number, contact.registeredName]
-    .filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i)
-    .join(' • ');
+  const savedLabel = String(contact.savedName || contact.callerName || '').trim();
+  const numLabel = String(contact.number || '').trim();
+  const regName = String(contact.registeredName || '').trim();
+  const callerName = !contact.isUnsaved && savedLabel
+    ? savedLabel
+    : numLabel || savedLabel || 'Private Number';
+  const regLine = !contact.isUnsaved && savedLabel
+    ? (numLabel && numLabel !== savedLabel ? numLabel : regName && regName !== savedLabel ? `Registered: ${regName}` : '')
+    : (regName && regName !== callerName ? `Registered: ${regName}` : '');
 
   const handleSaveName = () => {
     const clean = nameDraft.trim();
@@ -71,9 +76,11 @@ export default function ContactDetailModal({
               <Text numberOfLines={1} style={styles.contactName}>
                 {callerName}
               </Text>
-              <Text numberOfLines={1} style={styles.contactSub}>
-                {regLine || 'Registered Caller ID'}
-              </Text>
+              {Boolean(regLine) && (
+                <Text numberOfLines={1} style={styles.contactSub}>
+                  {regLine}
+                </Text>
+              )}
             </View>
             <TouchableOpacity
               activeOpacity={0.8}

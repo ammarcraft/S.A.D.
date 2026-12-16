@@ -18,19 +18,41 @@ import ContactDetailModal from './ContactDetailModal';
  * - Groups call logs, transcripts, and summaries by contact identity
  * - Tapping any contact opens ContactDetailModal with clean SIM & WHATSAPP tabs
  */
+function formatCallerDisplay(item) {
+  if (!item) return { title: '', subtitle: '' };
+  const num = String(item.number || item.phoneNumber || '').trim();
+  const saved = String(item.savedName || item.callerName || '').trim();
+  const reg = String(item.registeredName || '').trim();
+  if (!item.isUnsaved && saved) {
+    return {
+      title: saved,
+      subtitle: num && num !== saved ? num : reg && reg !== saved ? `Registered: ${reg}` : '',
+    };
+  }
+  const primaryNumber = num || saved || 'Private Number';
+  return {
+    title: primaryNumber,
+    subtitle: reg && reg !== primaryNumber ? `Registered: ${reg}` : '',
+  };
+}
+
 function CallTranscriptCard({
   callSession,
   lastCallSummaryRecord,
   callContacts = [],
   activeSpeaker = 'CALLER',
+  recapListening = false,
   onToggleSpeaker,
   onAddNoteTurn,
   onFinalizeCall,
   onDismissSummary,
   onSaveCallerName,
   onClearAll,
+  onToggleSpeakRecap,
+  onAddPostCallSummary,
 }) {
   const [noteInput, setNoteInput] = useState('');
+  const [summaryDraft, setSummaryDraft] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [selectedContactKey, setSelectedContactKey] = useState(null);
   const [inlineDrafts, setInlineDrafts] = useState({});
@@ -45,13 +67,9 @@ function CallTranscriptCard({
     ? contacts.find((c) => c.key === selectedContactKey) || null
     : null;
 
-  const callerName = record ? record.savedName || record.number || 'Unsaved Caller' : '';
-  const callerNumber = record ? record.number || record.phoneNumber || '' : '';
-  const regLine = record
-    ? [callerNumber, record.registeredName]
-        .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
-        .join(' • ')
-    : '';
+  const displayInfo = formatCallerDisplay(record);
+  const callerName = displayInfo.title;
+  const regLine = displayInfo.subtitle;
   const turns = record
     ? Array.isArray(record.callChat)
       ? record.callChat
@@ -74,6 +92,14 @@ function CallTranscriptCard({
     Haptics.selectionAsync().catch(() => {});
     onAddNoteTurn(activeSpeaker, clean);
     setNoteInput('');
+  };
+
+  const handleSubmitPostSummary = () => {
+    const clean = String(summaryDraft || '').trim();
+    if (!clean || !onAddPostCallSummary) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    onAddPostCallSummary(clean);
+    setSummaryDraft('');
   };
 
   const handleInlineSave = (contact) => {
@@ -103,7 +129,9 @@ function CallTranscriptCard({
                 [+] {callerName}
               </Text>
               <Text numberOfLines={1} style={styles.headerSub}>
-                {callStateLabel} • {regLine || 'Voice Line'} • {record.duration || '00m 00s'}
+                {callStateLabel}
+                {regLine ? ` • ${regLine}` : ''}
+                {` • ${record.duration || '00m 00s'}`}
               </Text>
             </View>
             {!isLive && onDismissSummary ? (
@@ -213,6 +241,53 @@ function CallTranscriptCard({
             </View>
           )}
 
+          {!isLive && turns.length === 0 && (Boolean(onToggleSpeakRecap) || Boolean(onAddPostCallSummary)) && (
+            <View style={styles.recapFallbackWrap}>
+              {Boolean(onToggleSpeakRecap) && (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                    onToggleSpeakRecap();
+                  }}
+                  style={[
+                    styles.speakRecapBtn,
+                    recapListening && styles.speakRecapBtnActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.speakRecapText,
+                      recapListening && { color: COLORS.emerald },
+                    ]}
+                  >
+                    {recapListening ? '[LISTENING RECAP... TAP DONE]' : '[SPEAK TEXT RECAP]'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {Boolean(onAddPostCallSummary) && (
+                <View style={styles.postSummaryRow}>
+                  <TextInput
+                    value={summaryDraft}
+                    onChangeText={setSummaryDraft}
+                    onSubmitEditing={handleSubmitPostSummary}
+                    placeholder="+ Add Summary (text only, zero audio)..."
+                    placeholderTextColor={COLORS.textSecondary}
+                    style={styles.noteInput}
+                  />
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={handleSubmitPostSummary}
+                    style={styles.sendBtn}
+                  >
+                    <Text style={styles.sendBtnText}>[+ ADD]</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
+
           {summary && (summary.tldr || (summary.highlights && summary.highlights.length > 0)) && (
             <View style={styles.summaryBox}>
               <Text style={styles.summaryHeading}>[+] CALL SUMMARY // TL;DR</Text>
@@ -274,7 +349,7 @@ function CallTranscriptCard({
             >
               {contacts.map((c) => {
                 const logs = Array.isArray(c.logs) ? c.logs : [];
-                const displayName = c.savedName || c.number || 'Unsaved Caller';
+                const rowDisplay = formatCallerDisplay(c);
                 const tsLabel = c.lastCallTime || logs[0]?.time || '--:--';
                 const countLabel = `${logs.length} ${logs.length === 1 ? 'CALL' : 'CALLS'}`;
                 return (
@@ -288,9 +363,16 @@ function CallTranscriptCard({
                     style={styles.contactRow}
                   >
                     <View style={styles.contactRowTop}>
-                      <Text numberOfLines={1} style={styles.contactRowName}>
-                        {displayName}
-                      </Text>
+                      <View style={{ flex: 1 }}>
+                        <Text numberOfLines={1} style={styles.contactRowName}>
+                          {rowDisplay.title}
+                        </Text>
+                        {Boolean(rowDisplay.subtitle) && (
+                          <Text numberOfLines={1} style={styles.contactRowSub}>
+                            {rowDisplay.subtitle}
+                          </Text>
+                        )}
+                      </View>
                       <Text style={styles.contactRowMeta}>
                         {tsLabel} • {countLabel}
                       </Text>
@@ -599,11 +681,45 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   contactRowName: {
-    flex: 1,
     color: COLORS.textPrimary,
     fontSize: 10.5,
     fontFamily: 'monospace',
     fontWeight: '900',
+  },
+  contactRowSub: {
+    color: COLORS.textSecondary,
+    fontSize: 8.5,
+    fontFamily: 'monospace',
+    fontWeight: '700',
+    marginTop: 1,
+  },
+  recapFallbackWrap: {
+    marginTop: 8,
+    gap: 6,
+  },
+  speakRecapBtn: {
+    borderWidth: 1,
+    borderColor: '#00F0FF',
+    backgroundColor: 'rgba(0, 240, 255, 0.08)',
+    borderRadius: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    alignItems: 'center',
+  },
+  speakRecapBtnActive: {
+    borderColor: COLORS.emerald,
+    backgroundColor: 'rgba(52, 211, 153, 0.14)',
+  },
+  speakRecapText: {
+    color: '#00F0FF',
+    fontSize: 9.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  postSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   contactRowMeta: {
     color: COLORS.textSecondary,
