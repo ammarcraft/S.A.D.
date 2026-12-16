@@ -387,7 +387,7 @@
       "compartmentTitle": "Lovable",
       "isGroup": false,
       "groupName": "",
-      "senderEmail": "",
+      "senderEmail": "noreply@lovable.dev",
       "avatarUri": "",
       "items": [
         {
@@ -398,11 +398,15 @@
           "timestamp": 1797417515023,
           "sourceTimestamp": 1797417515023,
           "fingerprint": "gmail|lovable|new email welcome back, your projects are right where you left them the newest lovable features since your...|1797417515023",
-          "subject": "New Email",
+          "subject": "What to build next in your project",
           "summary": "Welcome back, your projects are right where you left them The newest Lovable features since your...",
           "otp": "",
           "offlineSynced": true,
-          "deletedOnPhone": false
+          "deletedOnPhone": false,
+          "senderEmail": "noreply@lovable.dev",
+          "to": "ammarkhan6211@gmail.com",
+          "fullBody": "One next step for your project, with a prompt ready in its chat.\r\n\r\nLovable\r\n( https://lovable.dev?utm_campaign=307&utm_content=4653&utm_medium=lifecycle&utm_source=cio )\r\n\r\n**********************************\r\nWhat to build next in your project\r\n**********************************\r\n\r\nHey there,\r\n\r\nA good way to keep a project moving is to build its next piece.\r\n\r\nThe prompt below asks Lovable to sum up where your project stands and suggest\r\none thing to build next. The button opens your project with it in the chat.\r\nNothing runs until you send it.\r\n\r\nIn your chat\r\n\r\nSum up where this project stands, then suggest one thing I could build next and\r\nthe prompt for it. Don’t change anything yet.\r\n\r\nOpen my project\r\n( https://lovable.dev/projects/0acc5753-7954-44f4-ac49-ae859c7daf7d?prompt=Sum%20up%20where%20this%20project%20stands%2C%20then%20suggest%20one%20thing%20I%20could%20build%20next%20and%20the%20prompt%20for%20it.%20Don%27t%20change%20anything%20yet.&utm_campaign=307&utm_content=4653&utm_medium=lifecycle&utm_source=cio )\r\n\r\nBest,\r\nTeam Lovable\r\n\r\nWe sent this email to ammarkhan6211@gmail.com because you signed up for or have\r\nrecently used Lovable. Our service and marketing emails are to provide\r\nimportant updates and reminders about your projects and subscription. You can\r\nunsubscribe at any time using the link below.\r\n\r\nTerms\r\n( https://lovable.dev/terms?utm_campaign=307&utm_content=4653&utm_medium=lifecycle&utm_source=cio )         Privacy\r\n( https://lovable.dev/privacy?utm_campaign=307&utm_content=4653&utm_medium=lifecycle&utm_source=cio )         Unsubscribe\r\n( https://track.customer.io/unsubscribe/dgTmjgoLAMi-lB7HvpQeAaJ5CZ--tKt3purSqz9jEw==?sig=00f933a4afc8e0f784e920b9fc021215 )\r\n\r\nX Lovable Page\r\n( https://x.com/Lovable?utm_campaign=307&utm_content=4653&utm_medium=lifecycle&utm_source=cio )\r\nInstagram Lovable Page\r\n( https://www.instagram.com/lovable.dev?utm_campaign=307&utm_content=4653&utm_medium=lifecycle&utm_source=cio )\r\nFB Lovable Page\r\n( https://www.facebook.com/p/Lovabledev-61573106069548/?utm_campaign=307&utm_content=4653&utm_medium=lifecycle&utm_source=cio )\r\nYoutube Lovable\r\n( https://www.youtube.com/@lovable?utm_campaign=307&utm_content=4653&utm_medium=lifecycle&utm_source=cio )\r\nLinkedin Lovable\r\n( https://www.linkedin.com/company/lovable-dev?utm_campaign=307&utm_content=4653&utm_medium=lifecycle&utm_source=cio )\r\n\r\nLovable Labs Incorporated\r\nOne Lincoln Street, Suite 2500\r\nBoston, MA 02111\r\nUSA\r\n\r\nLovable Logo 2\r\n( https://lovable.dev/?utm_campaign=307&utm_content=4653&utm_medium=lifecycle&utm_source=cio )",
+          "imapSynced": true
         }
       ]
     }
