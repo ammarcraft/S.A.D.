@@ -106,5 +106,21 @@
     },
     "offlineSynced": true,
     "timestamp": 1797415663824
+  },
+  {
+    "id": "msg_1797415930002_zgygr",
+    "type": "NOTI_EVENT",
+    "app": "whatsapp",
+    "sender": "~ ain sharma abhinav",
+    "compartmentTitle": "Dhanvee Internship Cohort",
+    "isGroup": true,
+    "groupName": "Dhanvee Internship Cohort",
+    "senderEmail": "",
+    "subject": "Dhanvee Internship Cohort",
+    "body": "All those who have completed application on dhanvee.info/apply and If your application still show...",
+    "otp": "",
+    "dateTime": "16 Dec 2026, 3:42 pm",
+    "offlineSynced": false,
+    "timestamp": 1797415929995
   }
 ]

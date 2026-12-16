@@ -79,6 +79,26 @@
           "deletedOnPhone": false
         }
       ]
+    },
+    "Dhanvee Internship Cohort": {
+      "compartmentTitle": "Dhanvee Internship Cohort",
+      "isGroup": true,
+      "groupName": "Dhanvee Internship Cohort",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797415930002_zgygr",
+          "sender": "~ ain sharma abhinav",
+          "time": "03:42 PM",
+          "dateTime": "16 Dec 2026, 3:42 pm",
+          "timestamp": 1797415929995,
+          "subject": "Dhanvee Internship Cohort",
+          "summary": "All those who have completed application on dhanvee.info/apply and If your application still show...",
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
     }
   },
   "gmail": {},
