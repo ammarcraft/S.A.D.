@@ -1559,7 +1559,7 @@
       "sender": "+918043672964",
       "senderEmail": "+918043672964",
       "subject": "IDLE (00m 57s)",
-      "body": "Call with +918043672964 (00m 57s) — You: It has",
+      "body": "Call with +918043672964 (00m 57s) — You: Hello, hello, what's up?",
       "otp": "",
       "duration": "00m 57s",
       "callChat": [
@@ -1571,12 +1571,22 @@
           "text": "It has",
           "timestamp": 1797433803510,
           "time": "08:40 PM"
+        },
+        {
+          "id": "recap_1797433814015",
+          "sender": "ME",
+          "speaker": "YOU",
+          "source": "WHISPER_RECAP",
+          "text": "Hello, hello, what's up?",
+          "timestamp": 1797433814015,
+          "time": "08:40 PM"
         }
       ],
       "callSummary": {
-        "tldr": "Call with +918043672964 (00m 57s) — You: It has",
+        "tldr": "Call with +918043672964 (00m 57s) — You: Hello, hello, what's up?",
         "highlights": [
-          "You: It has"
+          "You: It has",
+          "You: Hello, hello, what's up?"
         ]
       },
       "offlineSynced": true,
