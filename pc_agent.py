@@ -3380,6 +3380,10 @@ async def ingest_call_record(
         prev_turns = entry["logs"][existing_idx].get("callChat") or entry["logs"][existing_idx].get("turns") or []
         if prev_turns:
             chat_turns = prev_turns
+    if existing_idx is not None and str(duration or "") in ("", "00m 00s"):
+        prev_dur = str(entry["logs"][existing_idx].get("duration") or "")
+        if prev_dur and prev_dur != "00m 00s":
+            duration = prev_dur
     summary_obj = (
         call_summary
         if isinstance(call_summary, dict) and call_summary.get("tldr")
@@ -4018,14 +4022,26 @@ async def process_command(data: dict, reply_fn):
             eid = ev.get("id")
             ev_type = str(ev.get("type") or "").upper()
             ev_app = str(ev.get("app") or "").lower()
-            if ev_app == "phone" or ev.get("callSource") or ev_type in ("RINGING", "OFFHOOK", "IDLE", "MISSED", "INCOMING", "OUTGOING", "ENDED", "CALL_EVENT"):
+            if ev_app == "phone" or ev.get("callSource") or ev_type in ("RINGING", "OFFHOOK", "IDLE", "MISSED", "INCOMING", "OUTGOING", "ENDED", "CALL_EVENT", "CALL_STARTED", "CALL_ENDED"):
+                if ev_type == "CALL_STARTED":
+                    if eid:
+                        synced_ids.append(eid)
+                    continue
+                ev_dur = ev.get("duration") or ""
+                if (not ev_dur or ev_dur == "00m 00s") and ev.get("durationSec"):
+                    try:
+                        ev_sec = max(0, int(round(float(ev.get("durationSec")))))
+                        if ev_sec > 0:
+                            ev_dur = _format_duration_sec(ev_sec)
+                    except Exception:
+                        pass
                 await ingest_call_record(
                     saved_name=ev.get("callerName") or ev.get("savedName") or ev.get("sender") or "",
                     registered_name=ev.get("registeredName") or ev.get("senderEmail") or "",
-                    duration=ev.get("duration") or "00m 00s",
+                    duration=ev_dur or "00m 00s",
                     turns=ev.get("chatTranscript") or ev.get("callChat") or ev.get("turns") or [],
                     call_summary=ev.get("callSummary"),
-                    call_state=ev.get("callState") or ev_type or "IDLE",
+                    call_state=ev.get("callState") or ("ENDED" if ev_type == "CALL_ENDED" else ev_type) or "IDLE",
                     call_type=ev.get("direction") or ev.get("callType") or (ev_type if ev_type in ("INCOMING", "OUTGOING", "MISSED") else "INCOMING"),
                     call_source=ev.get("callSource") or ("WHATSAPP_CALL" if ev_app == "whatsapp" else "SIM_CALL"),
                     call_media=ev.get("callMedia") or "VOICE",
