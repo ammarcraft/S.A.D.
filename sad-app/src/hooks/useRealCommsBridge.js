@@ -33,6 +33,7 @@ export const CALL_CONTACTS_STORAGE_KEY = '@sad_call_contacts_v1';
 export const NOTI_GROUPS_STORAGE_KEY = '@sad_noti_groups_v1';
 export const SEEN_NOTI_FINGERPRINTS_KEY = '@sad_seen_noti_fingerprints';
 export const AVATAR_CACHE_STORAGE_KEY = '@sad_contact_avatars';
+export const ACTIVE_CALL_SESSION_KEY = '@sad_active_call_session';
 export const RESET_V1_FLAG_KEY = '@sad_reset_v1';
 const MAX_OFFLINE_QUEUE = 500;
 const MAX_SEEN_FINGERPRINTS = 1500;
@@ -399,6 +400,7 @@ export function useRealCommsBridge({
   const seenFingerprintsRef = useRef(new Set());
   const seenBaseTsRef = useRef(new Map());
   const avatarCacheRef = useRef(new Map());
+  const callStartedEmittedRef = useRef('');
   const lastCaptionTextRef = useRef({ text: '', ts: 0 });
 
   useEffect(() => {
@@ -465,6 +467,25 @@ export function useRealCommsBridge({
               }
             }
             avatarCacheRef.current = nextAv;
+          }
+        })
+        .catch(() => {});
+      AsyncStorage.getItem(ACTIVE_CALL_SESSION_KEY)
+        .then((raw) => {
+          if (!raw || !mounted) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.active && parsed.startTimeMs) {
+            activeCallBgRef.current = {
+              ...parsed,
+              connectedAt: parsed.startTimeMs,
+              callChat: Array.isArray(parsed.callChat) ? parsed.callChat : [],
+            };
+            callStartedEmittedRef.current = parsed.callId || '';
+            setCallSession({
+              ...parsed,
+              connectedAt: parsed.startTimeMs,
+              callChat: Array.isArray(parsed.callChat) ? parsed.callChat : [],
+            });
           }
         })
         .catch(() => {});
@@ -1101,8 +1122,19 @@ export function useRealCommsBridge({
   );
 
   const finalizeActiveCall = useCallback(
-    (overrideDurationSec = null, callTypeOverride = null, standaloneMeta = null) => {
-      const cur = activeCallBgRef.current.active ? activeCallBgRef.current : callSessionRef.current;
+    async (overrideDurationSec = null, callTypeOverride = null, standaloneMeta = null) => {
+      let cur = activeCallBgRef.current.active ? activeCallBgRef.current : callSessionRef.current;
+      if (!cur.active) {
+        try {
+          const rawStored = await AsyncStorage.getItem(ACTIVE_CALL_SESSION_KEY);
+          if (rawStored) {
+            const parsedStored = JSON.parse(rawStored);
+            if (parsedStored && parsedStored.active && (parsedStored.startTimeMs || parsedStored.connectedAt)) {
+              cur = parsedStored;
+            }
+          }
+        } catch (_e) {}
+      }
       if (!cur.active && !standaloneMeta) return;
 
       const base = cur.active
@@ -1113,6 +1145,7 @@ export function useRealCommsBridge({
             callSource: standaloneMeta.callSource || 'SIM_CALL',
             callMedia: standaloneMeta.callMedia || 'VOICE',
             connectedAt: null,
+            startTimeMs: null,
             phoneNumber: standaloneMeta.number || '',
             number: standaloneMeta.number || '',
             isUnsaved: Boolean(standaloneMeta.isUnsaved),
@@ -1121,13 +1154,16 @@ export function useRealCommsBridge({
             callChat: [],
           };
 
-      const elapsedMs = base.connectedAt ? Date.now() - base.connectedAt : 0;
-      const durationStr =
-        typeof overrideDurationSec === 'number'
-          ? formatDurationMMSS(overrideDurationSec, true)
-          : formatDurationMMSS(elapsedMs, false);
+      const startMs = Number(base.startTimeMs || base.connectedAt || 0);
       const finalType = callTypeOverride || base.callType || 'INCOMING';
       const finalState = finalType === 'MISSED' ? 'MISSED' : 'IDLE';
+      let durationSec = 0;
+      if (finalType !== 'MISSED') {
+        const computedSec = startMs > 0 ? Math.max(1, Math.round((Date.now() - startMs) / 1000)) : 0;
+        const overrideSec = typeof overrideDurationSec === 'number' ? Math.max(0, Math.round(overrideDurationSec)) : 0;
+        durationSec = Math.max(computedSec, overrideSec);
+      }
+      const durationStr = formatDurationMMSS(durationSec, true);
       const chatList = Array.isArray(base.callChat) ? base.callChat : [];
       const summary = summarizeCallTranscript(chatList, base.savedName || 'Caller', durationStr);
       const sessionCallId = base.callId || makeEventId('call');
@@ -1146,6 +1182,7 @@ export function useRealCommsBridge({
         registeredName: base.registeredName || '',
         number: base.number || base.phoneNumber || '',
         isUnsaved: Boolean(base.isUnsaved),
+        durationSec,
         duration: durationStr,
         turns: chatList,
         chatTranscript: chatList,
@@ -1156,7 +1193,9 @@ export function useRealCommsBridge({
 
       setLastCallSummaryRecord(finalRecord);
       setActiveSpeaker('ME');
+      callStartedEmittedRef.current = '';
       activeCallBgRef.current = { active: false, callChat: [] };
+      AsyncStorage.removeItem(ACTIVE_CALL_SESSION_KEY).catch(() => {});
       setCallSession({
         active: false,
         callId: '',
@@ -1165,6 +1204,7 @@ export function useRealCommsBridge({
         callSource: 'SIM_CALL',
         callMedia: 'VOICE',
         connectedAt: null,
+        startTimeMs: null,
         phoneNumber: '',
         number: '',
         isUnsaved: false,
@@ -1173,6 +1213,30 @@ export function useRealCommsBridge({
         duration: '00m 00s',
         callChat: [],
       });
+
+      if (isConnectedRef.current && sendActionRef.current && isAccessEnabledRef.current) {
+        sendActionRef.current({
+          type: 'CALL_ENDED',
+          action: 'CALL_ENDED',
+          callId: sessionCallId,
+          callerName: finalRecord.callerName,
+          savedName: finalRecord.savedName,
+          registeredName: finalRecord.registeredName,
+          number: finalRecord.number,
+          callSource: finalRecord.callSource,
+          callMedia: finalRecord.callMedia,
+          direction: finalRecord.direction,
+          callType: finalRecord.callType,
+          isUnsaved: finalRecord.isUnsaved,
+          durationSec,
+          duration: durationStr,
+          turns: chatList,
+          chatTranscript: chatList,
+          callChat: chatList,
+          callSummary: summary,
+          timestamp: finalRecord.timestamp,
+        });
+      }
 
       dispatchPayload(finalRecord);
     },
@@ -1344,8 +1408,15 @@ export function useRealCommsBridge({
         const cur = activeCallBgRef.current.active ? activeCallBgRef.current : callSessionRef.current;
         const callId = (cur.active && cur.callId) ? cur.callId : makeEventId(callSource === 'WHATSAPP_CALL' ? 'wacall' : 'call');
         const nextCallType = ev.callType || (cur.active ? cur.callType : 'INCOMING');
-        const nextConnectedAt = status === 'OFFHOOK' ? (cur.active && cur.connectedAt ? cur.connectedAt : Date.now()) : cur.connectedAt;
-        const nextDuration = cur.active ? cur.duration || '00m 00s' : '00m 00s';
+        // Lock startTimeMs ONCE when transitioning into OFFHOOK / Ongoing Call; NEVER overwrite on notification ticks
+        const existingStartMs = Number(cur.active ? (cur.startTimeMs || cur.connectedAt || 0) : 0);
+        const nextConnectedAt =
+          status === 'OFFHOOK'
+            ? (existingStartMs > 0 ? existingStartMs : Date.now())
+            : (existingStartMs > 0 ? existingStartMs : null);
+        const nextDuration = nextConnectedAt
+          ? formatDurationMMSS(Math.max(0, Date.now() - nextConnectedAt), false)
+          : (cur.active ? cur.duration || '00m 00s' : '00m 00s');
         const nextChat = cur.active ? cur.callChat : [];
 
         const nextSessionObj = {
@@ -1356,6 +1427,7 @@ export function useRealCommsBridge({
           callSource,
           callMedia,
           connectedAt: nextConnectedAt,
+          startTimeMs: nextConnectedAt,
           phoneNumber: identity.number || identity.registeredName,
           number: identity.number,
           isUnsaved: identity.isUnsaved,
@@ -1366,6 +1438,27 @@ export function useRealCommsBridge({
         };
         activeCallBgRef.current = nextSessionObj;
         setCallSession(nextSessionObj);
+
+        if (status === 'OFFHOOK' && nextConnectedAt) {
+          AsyncStorage.setItem(ACTIVE_CALL_SESSION_KEY, JSON.stringify(nextSessionObj)).catch(() => {});
+          if (callStartedEmittedRef.current !== callId && isConnectedRef.current && sendActionRef.current) {
+            callStartedEmittedRef.current = callId;
+            sendActionRef.current({
+              type: 'CALL_STARTED',
+              action: 'CALL_STARTED',
+              callId,
+              callerName: identity.savedName,
+              savedName: identity.savedName,
+              registeredName: identity.registeredName,
+              number: identity.number,
+              callSource,
+              callMedia,
+              direction: nextCallType,
+              isUnsaved: identity.isUnsaved,
+              startTimeMs: nextConnectedAt,
+            });
+          }
+        }
 
         // Always emit CALL_EVENT (live to PC when connected, queued in @sad_offline_event_queue when offline)
         dispatchPayload({

@@ -488,7 +488,7 @@ class SadCallReceiver : BroadcastReceiver() {
 
       TelephonyManager.CALL_STATE_IDLE -> {
         val durationSec = if (offhookStartMs > 0L) {
-          ((System.currentTimeMillis() - offhookStartMs) / 1000L).toInt().coerceAtLeast(0)
+          ((System.currentTimeMillis() - offhookStartMs + 500L) / 1000L).toInt().coerceAtLeast(1)
         } else {
           0
         }
