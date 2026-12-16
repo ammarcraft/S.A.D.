@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -7,10 +8,11 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { COLORS } from '../constants/theme';
+import { formatFullNotiDateTime } from '../utils/commsParser';
 import { TacticalBlock } from './TacticalBlock';
 
 function WhatsAppSvg({ size = 20 }) {
@@ -60,6 +62,207 @@ const APP_TABS = [
   { id: 'gmail', SvgIcon: GmailSvg },
   { id: 'messages', SvgIcon: MessagesSvg },
 ];
+
+const APP_RING_COLORS = {
+  whatsapp: '#25D366',
+  gmail: '#EA4335',
+  messages: '#1A73E8',
+};
+
+function getMonogram(name) {
+  const words = String(name || '')
+    .replace(/[<>"'()]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return '?';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+}
+
+function ContactAvatar({ avatarUri = '', name = '', appId = 'whatsapp', size = 42 }) {
+  const ringColor = APP_RING_COLORS[appId] || '#F59E0B';
+  const MiniIcon =
+    appId === 'gmail' ? GmailSvg : appId === 'messages' ? MessagesSvg : WhatsAppSvg;
+  const radius = size / 2;
+  const gradId = `avGrad_${appId}`;
+
+  return (
+    <View
+      style={[
+        styles.avatarOuter,
+        {
+          width: size,
+          height: size,
+          borderRadius: radius,
+          borderColor: ringColor,
+          shadowColor: ringColor,
+        },
+      ]}
+    >
+      {avatarUri ? (
+        <Image
+          source={{ uri: avatarUri }}
+          style={{
+            width: size - 4,
+            height: size - 4,
+            borderRadius: (size - 4) / 2,
+            backgroundColor: '#131823',
+          }}
+          resizeMode="cover"
+        />
+      ) : (
+        <View
+          style={{
+            width: size - 4,
+            height: size - 4,
+            borderRadius: (size - 4) / 2,
+            overflow: 'hidden',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Svg
+            width={size - 4}
+            height={size - 4}
+            viewBox="0 0 40 40"
+            style={StyleSheet.absoluteFill}
+          >
+            <Defs>
+              <LinearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
+                <Stop offset="0%" stopColor="#262015" />
+                <Stop offset="55%" stopColor="#171E2E" />
+                <Stop offset="100%" stopColor="#102527" />
+              </LinearGradient>
+            </Defs>
+            <Rect x="0" y="0" width="40" height="40" rx="20" fill={`url(#${gradId})`} />
+          </Svg>
+          <Text style={styles.avatarInitials}>{getMonogram(name)}</Text>
+        </View>
+      )}
+      <View style={styles.avatarMiniBadge}>
+        <MiniIcon size={10} />
+      </View>
+    </View>
+  );
+}
+
+function TreeMessageRow({
+  item,
+  isFirst,
+  isLast,
+  isGroup,
+  isGmail,
+  onCopyOtp,
+}) {
+  const [rowHeight, setRowHeight] = useState(58);
+  const midY = 22;
+  const r = 12;
+  const branchStartY = Math.max(0, midY - r);
+  const msgText = String(item?.summary || item?.body || '').trim();
+  const formattedTime =
+    item?.dateTime || formatFullNotiDateTime(item?.sourceTimestamp || item?.timestamp) || item?.time || '--:--';
+
+  const branchD = `M 21 ${branchStartY} Q 21 ${midY} ${21 + r} ${midY} L 40 ${midY}`;
+  const trunkEndY = isLast ? branchStartY : rowHeight + 8;
+
+  return (
+    <View
+      style={styles.treeRowWrap}
+      onLayout={(e) => {
+        const h = Math.round(e.nativeEvent.layout.height || 58);
+        if (h > 20 && Math.abs(h - rowHeight) > 2) setRowHeight(h);
+      }}
+    >
+      <View style={styles.treeGutter} pointerEvents="none">
+        <Svg
+          width={42}
+          height={rowHeight + 8}
+          style={{ position: 'absolute', left: 0, top: isFirst ? -9 : 0 }}
+        >
+          {/* Continuous vertical trunk below avatar */}
+          <Path
+            d={`M 21 ${isFirst ? 0 : 0} L 21 ${trunkEndY + (isFirst ? 9 : 0)}`}
+            stroke="rgba(245, 158, 11, 0.35)"
+            strokeWidth={5}
+            strokeLinecap="round"
+            fill="none"
+          />
+          <Path
+            d={`M 21 0 L 21 ${trunkEndY + (isFirst ? 9 : 0)}`}
+            stroke="#F59E0B"
+            strokeWidth={1.75}
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Smooth rounded r=12 Bezier branch into message card */}
+          <Path
+            d={`M 21 ${branchStartY + (isFirst ? 9 : 0)} Q 21 ${midY + (isFirst ? 9 : 0)} ${21 + r} ${midY + (isFirst ? 9 : 0)} L 40 ${midY + (isFirst ? 9 : 0)}`}
+            stroke="rgba(245, 158, 11, 0.35)"
+            strokeWidth={5}
+            strokeLinecap="round"
+            fill="none"
+          />
+          <Path
+            d={
+              isFirst
+                ? `M 21 ${branchStartY + 9} Q 21 ${midY + 9} ${21 + r} ${midY + 9} L 40 ${midY + 9}`
+                : branchD
+            }
+            stroke="#F59E0B"
+            strokeWidth={1.75}
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Glowing Amber-Gold dot at left border of message box */}
+          <Circle
+            cx={40}
+            cy={midY + (isFirst ? 9 : 0)}
+            r={5}
+            fill="rgba(245, 158, 11, 0.35)"
+          />
+          <Circle cx={40} cy={midY + (isFirst ? 9 : 0)} r={2.7} fill="#F59E0B" />
+        </Svg>
+      </View>
+
+      <View style={styles.notiEntryCard}>
+        {Boolean(item?.subject) && isGmail && (
+          <Text style={styles.notiSubj}>{item.subject}</Text>
+        )}
+
+        <View style={styles.notiRowSplit}>
+          <Text style={styles.notiBodyText}>
+            {isGroup ? (
+              <>
+                <Text style={styles.groupSenderPrefix}>{item?.sender || 'Member'}: </Text>
+                {msgText}
+              </>
+            ) : (
+              msgText
+            )}
+          </Text>
+          <Text style={styles.notiDateText}>{formattedTime}</Text>
+        </View>
+
+        {(Boolean(item?.otp) || Boolean(item?.deletedOnPhone)) && (
+          <View style={styles.notiFooter}>
+            {Boolean(item?.otp) && (
+              <TouchableOpacity
+                onPress={() => onCopyOtp(item.otp)}
+                style={styles.otpBtn}
+              >
+                <Text style={styles.otpBtnText}>[COPY OTP: {item.otp}]</Text>
+              </TouchableOpacity>
+            )}
+            {Boolean(item?.deletedOnPhone) && (
+              <Text style={styles.antiDelText}>DELETED ON PHONE • SAVED</Text>
+            )}
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
 
 export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
   const [activeApp, setActiveApp] = useState('whatsapp');
@@ -182,27 +385,37 @@ export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
                     }}
                     style={styles.groupRow}
                   >
-                    <View style={styles.groupTop}>
-                      <View style={styles.groupTitleWrap}>
-                        <Text numberOfLines={1} style={styles.groupName}>
-                          {g.compartmentTitle}
-                        </Text>
-                        {Boolean(g.isGroup) && (
-                          <View style={styles.groupTag}>
-                            <Text style={styles.groupTagText}>GROUP</Text>
+                    <View style={styles.groupRowInner}>
+                      <ContactAvatar
+                        avatarUri={g.avatarUri || latest.avatarUri || ''}
+                        name={g.compartmentTitle}
+                        appId={activeApp}
+                        size={42}
+                      />
+                      <View style={styles.groupContentCol}>
+                        <View style={styles.groupTop}>
+                          <View style={styles.groupTitleWrap}>
+                            <Text numberOfLines={1} style={styles.groupName}>
+                              {g.compartmentTitle}
+                            </Text>
+                            {Boolean(g.isGroup) && (
+                              <View style={styles.groupTag}>
+                                <Text style={styles.groupTagText}>GROUP</Text>
+                              </View>
+                            )}
                           </View>
-                        )}
-                      </View>
-                      <View style={styles.badgeRight}>
-                        <Text style={styles.itemCountText}>{items.length}</Text>
+                          <View style={styles.badgeRight}>
+                            <Text style={styles.itemCountText}>{items.length}</Text>
+                          </View>
+                        </View>
+                        <Text numberOfLines={1} style={styles.snippetText}>
+                          {snippet}
+                        </Text>
+                        <Text style={styles.dateMetaText}>
+                          {latest.dateTime || formatFullNotiDateTime(latest.timestamp) || latest.time || 'NOW'}
+                        </Text>
                       </View>
                     </View>
-                    <Text numberOfLines={1} style={styles.snippetText}>
-                      {snippet}
-                    </Text>
-                    <Text style={styles.dateMetaText}>
-                      {latest.dateTime || latest.time || 'NOW'}
-                    </Text>
                   </TouchableOpacity>
                 );
               })
@@ -221,6 +434,12 @@ export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
+              <ContactAvatar
+                avatarUri={selectedGroup?.avatarUri || selectedGroup?.items?.[0]?.avatarUri || ''}
+                name={selectedGroup?.compartmentTitle || 'Thread'}
+                appId={activeApp}
+                size={42}
+              />
               <View style={styles.modalTitleCol}>
                 <Text numberOfLines={1} style={styles.modalTitle}>
                   {selectedGroup?.compartmentTitle || 'Thread'}
@@ -228,7 +447,7 @@ export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
                 <Text style={styles.modalSub}>
                   {selectedGroup?.isGroup
                     ? 'GROUP CHAT THREAD'
-                    : selectedGroup?.senderEmail || `${selectedGroup?.items?.length || 0} NOTIFICATIONS`}
+                    : selectedGroup?.senderEmail || `${selectedGroup?.items?.length || 0} MESSAGES`}
                 </Text>
               </View>
               <TouchableOpacity
@@ -243,45 +462,16 @@ export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
             </View>
 
             <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalList}>
-              {(selectedGroup?.items || []).map((it, idx) => (
-                <View key={it.id || `n_${idx}`} style={styles.notiEntryCard}>
-                  <View style={styles.notiEntryHead}>
-                    <Text style={styles.notiLabelText}>
-                      {selectedGroup?.isGroup
-                        ? String(it.sender || 'Member').toUpperCase()
-                        : `Noti ${idx + 1}`}
-                    </Text>
-                    <Text style={styles.notiDateText}>
-                      {it.dateTime || it.time || '--:--'}
-                    </Text>
-                  </View>
-
-                  {Boolean(it.subject) && activeApp === 'gmail' && (
-                    <Text style={styles.notiSubj}>{it.subject}</Text>
-                  )}
-
-                  <Text style={styles.notiBodyText}>
-                    {selectedGroup?.isGroup
-                      ? `${it.sender || 'Member'}: ${it.summary || it.body || ''}`
-                      : it.summary || it.body || ''}
-                  </Text>
-
-                  {(Boolean(it.otp) || Boolean(it.deletedOnPhone)) && (
-                    <View style={styles.notiFooter}>
-                      {Boolean(it.otp) && (
-                        <TouchableOpacity
-                          onPress={() => handleCopyOtp(it.otp)}
-                          style={styles.otpBtn}
-                        >
-                          <Text style={styles.otpBtnText}>[COPY OTP: {it.otp}]</Text>
-                        </TouchableOpacity>
-                      )}
-                      {Boolean(it.deletedOnPhone) && (
-                        <Text style={styles.antiDelText}>DELETED ON PHONE • SAVED</Text>
-                      )}
-                    </View>
-                  )}
-                </View>
+              {(selectedGroup?.items || []).map((it, idx, arr) => (
+                <TreeMessageRow
+                  key={it.id || `n_${idx}`}
+                  item={it}
+                  isFirst={idx === 0}
+                  isLast={idx === arr.length - 1}
+                  isGroup={Boolean(selectedGroup?.isGroup)}
+                  isGmail={activeApp === 'gmail'}
+                  onCopyOtp={handleCopyOtp}
+                />
               ))}
             </ScrollView>
           </View>
@@ -395,7 +585,45 @@ const styles = StyleSheet.create({
     borderColor: '#243044',
     borderRadius: 8,
     paddingHorizontal: 9,
-    paddingVertical: 7,
+    paddingVertical: 8,
+  },
+  groupRowInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  groupContentCol: {
+    flex: 1,
+  },
+  avatarOuter: {
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#111622',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.55,
+    shadowRadius: 6,
+    elevation: 4,
+    position: 'relative',
+  },
+  avatarInitials: {
+    color: '#F59E0B',
+    fontSize: 13.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  avatarMiniBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#05070B',
+    borderWidth: 1,
+    borderColor: '#243044',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   groupTop: {
     flexDirection: 'row',
@@ -476,12 +704,12 @@ const styles = StyleSheet.create({
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     borderBottomWidth: 1,
     borderBottomColor: '#1E2738',
     paddingBottom: 9,
     marginBottom: 9,
-    gap: 8,
+    gap: 10,
   },
   modalTitleCol: {
     flex: 1,
@@ -517,30 +745,43 @@ const styles = StyleSheet.create({
   },
   modalList: {
     gap: 8,
+    paddingTop: 2,
+  },
+  treeRowWrap: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  treeGutter: {
+    width: 42,
+    position: 'relative',
   },
   notiEntryCard: {
+    flex: 1,
     backgroundColor: '#111622',
     borderWidth: 1,
-    borderColor: '#243044',
-    borderRadius: 8,
-    padding: 9,
+    borderColor: 'rgba(245, 158, 11, 0.32)',
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     gap: 4,
   },
-  notiEntryHead: {
+  notiRowSplit: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    gap: 8,
   },
-  notiLabelText: {
-    color: '#00F0FF',
-    fontSize: 9.5,
-    fontFamily: 'monospace',
+  groupSenderPrefix: {
+    color: '#F59E0B',
     fontWeight: '900',
   },
   notiDateText: {
-    color: COLORS.amber,
+    color: COLORS.textSecondary,
     fontSize: 8.5,
     fontFamily: 'monospace',
+    textAlign: 'right',
+    flexShrink: 0,
+    paddingTop: 1,
   },
   notiSubj: {
     color: COLORS.textPrimary,
@@ -549,10 +790,11 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   notiBodyText: {
-    color: '#D5DCE7',
+    flex: 1,
+    color: '#E6E8EC',
     fontSize: 10,
     fontFamily: 'monospace',
-    lineHeight: 14,
+    lineHeight: 14.5,
   },
   notiFooter: {
     flexDirection: 'row',
