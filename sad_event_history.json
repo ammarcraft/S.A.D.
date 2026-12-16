@@ -14,7 +14,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 3:57 pm",
       "offlineSynced": true,
-      "timestamp": 1797416876052
+      "timestamp": 1797416876052,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|location: the leela hotel, mumbai work: boys: promoter / helping hand (lifting boxes, masking, an..."
     },
     {
       "id": "msg_1797417130681_j5wtr",
@@ -30,7 +31,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:02 pm",
       "offlineSynced": true,
-      "timestamp": 1797417130679
+      "timestamp": 1797417130679,
+      "dedupKey": "whatsapp|dhanvee internship cohort|~ ain sharma abhinav|all those who have completed application on dhanvee.info/apply and if your application still show..."
     },
     {
       "id": "msg_1797417130802_xuxsy",
@@ -46,7 +48,8 @@
       "otp": "2026",
       "dateTime": "16 Dec 2026, 4:02 pm",
       "offlineSynced": true,
-      "timestamp": 1797417130794
+      "timestamp": 1797417130794,
+      "dedupKey": "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ h|need experienced professional - 24 boys location- oxford golf club helipad date - 19 dec 2026 wor..."
     },
     {
       "id": "msg_1797417130848_mvul9",
@@ -62,23 +65,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:02 pm",
       "offlineSynced": true,
-      "timestamp": 1797417130813
-    },
-    {
-      "id": "msg_1797417130979_9krjm",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ krutesh ethisa staff",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "Location: The Leela Hotel, Mumbai Work: Boys: Promoter / helping hand (lifting boxes, masking, an...",
-      "otp": "",
-      "dateTime": "16 Dec 2026, 4:02 pm",
-      "offlineSynced": true,
-      "timestamp": 1797417130959
+      "timestamp": 1797417130813,
+      "dedupKey": "whatsapp|muskan||like and subscribe kre"
     },
     {
       "id": "msg_1797417286832_7z57v",
@@ -94,7 +82,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:04 pm",
       "offlineSynced": true,
-      "timestamp": 1797417286829
+      "timestamp": 1797417286829,
+      "dedupKey": "whatsapp|muskan||chatgpt"
     },
     {
       "id": "del_1797417290987_65773",
@@ -115,54 +104,6 @@
       "offlineSynced": true
     },
     {
-      "id": "msg_1797417450618_re9dk",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ ain sharma abhinav",
-      "compartmentTitle": "Dhanvee Internship Cohort",
-      "isGroup": true,
-      "groupName": "Dhanvee Internship Cohort",
-      "senderEmail": "",
-      "subject": "Dhanvee Internship Cohort",
-      "body": "All those who have completed application on dhanvee.info/apply and If your application still show...",
-      "otp": "",
-      "dateTime": "16 Dec 2026, 4:07 pm",
-      "offlineSynced": true,
-      "timestamp": 1797417450613
-    },
-    {
-      "id": "msg_1797417450707_am364",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ H",
-      "compartmentTitle": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "isGroup": true,
-      "groupName": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "senderEmail": "",
-      "subject": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "body": "Need Experienced Professional - 24 Boys Location- oxford golf club helipad Date - 19 dec 2026 Wor...",
-      "otp": "2026",
-      "dateTime": "16 Dec 2026, 4:07 pm",
-      "offlineSynced": true,
-      "timestamp": 1797417450674
-    },
-    {
-      "id": "msg_1797417450788_i4nn5",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ krutesh ethisa staff",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "Location: The Leela Hotel, Mumbai Work: Boys: Promoter / helping hand (lifting boxes, masking, an...",
-      "otp": "",
-      "dateTime": "16 Dec 2026, 4:07 pm",
-      "offlineSynced": true,
-      "timestamp": 1797417450761
-    },
-    {
       "id": "msg_1797417484120_mmd4s",
       "type": "NOTI_EVENT",
       "app": "whatsapp",
@@ -176,7 +117,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:08 pm",
       "offlineSynced": true,
-      "timestamp": 1797417484115
+      "timestamp": 1797417484115,
+      "dedupKey": "whatsapp|muskan||or ye dusra h"
     },
     {
       "id": "msg_1797417496711_ualnw",
@@ -192,7 +134,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:08 pm",
       "offlineSynced": true,
-      "timestamp": 1797417496710
+      "timestamp": 1797417496710,
+      "dedupKey": "whatsapp|muskan||baapre"
     },
     {
       "id": "del_1797417498964_a1bsq",
@@ -226,7 +169,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:08 pm",
       "offlineSynced": true,
-      "timestamp": 1797417515023
+      "timestamp": 1797417515023,
+      "dedupKey": "gmail|lovable||new email welcome back, your projects are right where you left them the newest lovable features since your..."
     },
     {
       "id": "msg_1797417533832_vw8wc",
@@ -242,7 +186,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:08 pm",
       "offlineSynced": true,
-      "timestamp": 1797417533830
+      "timestamp": 1797417533830,
+      "dedupKey": "whatsapp|muskan||isko h kr"
     },
     {
       "id": "msg_1797417536396_ojqhv",
@@ -258,7 +203,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:08 pm",
       "offlineSynced": true,
-      "timestamp": 1797417536395
+      "timestamp": 1797417536395,
+      "dedupKey": "whatsapp|muskan||ye dusra h"
     },
     {
       "id": "del_1797417537771_3pi0w",
@@ -292,7 +238,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:09 pm",
       "offlineSynced": true,
-      "timestamp": 1797417540285
+      "timestamp": 1797417540285,
+      "dedupKey": "whatsapp|opendive india|~ mesum|amazing man!"
     },
     {
       "id": "msg_1797417562179_qps29",
@@ -308,7 +255,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:09 pm",
       "offlineSynced": true,
-      "timestamp": 1797417562176
+      "timestamp": 1797417562176,
+      "dedupKey": "whatsapp|opendive india|~ mathews|coolll 🔥"
     },
     {
       "id": "msg_1797417735934_f2xci",
@@ -324,7 +272,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:12 pm",
       "offlineSynced": true,
-      "timestamp": 1797417735929
+      "timestamp": 1797417735929,
+      "dedupKey": "whatsapp|opendive india|~ mesum|i would like 2 changes to this personally....."
     },
     {
       "id": "msg_1797417750195_fty69",
@@ -340,7 +289,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:12 pm",
       "offlineSynced": true,
-      "timestamp": 1797417750193
+      "timestamp": 1797417750193,
+      "dedupKey": "whatsapp|opendive india|~ mesum|just something to consider"
     },
     {
       "id": "msg_1797417787964_wb99q",
@@ -356,7 +306,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:13 pm",
       "offlineSynced": true,
-      "timestamp": 1797417787959
+      "timestamp": 1797417787959,
+      "dedupKey": "whatsapp|muskan||achaa"
     },
     {
       "id": "del_1797417789933_cadvb",
@@ -390,55 +341,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:13 pm",
       "offlineSynced": false,
-      "timestamp": 1797417796194
-    },
-    {
-      "id": "msg_1797417804824_jhrkb",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ ain sharma abhinav",
-      "compartmentTitle": "Dhanvee Internship Cohort",
-      "isGroup": true,
-      "groupName": "Dhanvee Internship Cohort",
-      "senderEmail": "",
-      "subject": "Dhanvee Internship Cohort",
-      "body": "All those who have completed application on dhanvee.info/apply and If your application still show...",
-      "otp": "",
-      "dateTime": "16 Dec 2026, 4:13 pm",
-      "offlineSynced": false,
-      "timestamp": 1797417804776
-    },
-    {
-      "id": "msg_1797417805068_d9w4u",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ H",
-      "compartmentTitle": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "isGroup": true,
-      "groupName": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "senderEmail": "",
-      "subject": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "body": "Need Experienced Professional - 24 Boys Location- oxford golf club helipad Date - 19 dec 2026 Wor...",
-      "otp": "2026",
-      "dateTime": "16 Dec 2026, 4:13 pm",
-      "offlineSynced": false,
-      "timestamp": 1797417805067
-    },
-    {
-      "id": "msg_1797417805481_qwd2e",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ krutesh ethisa staff",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "Location: The Leela Hotel, Mumbai Work: Boys: Promoter / helping hand (lifting boxes, masking, an...",
-      "otp": "",
-      "dateTime": "16 Dec 2026, 4:13 pm",
-      "offlineSynced": false,
-      "timestamp": 1797417805475
+      "timestamp": 1797417796194,
+      "dedupKey": "whatsapp|muskan||or koi aasan batana app"
     },
     {
       "id": "msg_1797417805625_37n0a",
@@ -454,23 +358,8 @@
       "otp": "",
       "dateTime": "16 Dec 2026, 4:13 pm",
       "offlineSynced": false,
-      "timestamp": 1797417805624
-    },
-    {
-      "id": "msg_1797417805744_44xfr",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Muskan",
-      "compartmentTitle": "Muskan",
-      "isGroup": false,
-      "groupName": "",
-      "senderEmail": "",
-      "subject": "",
-      "body": "or koi aasan batana app",
-      "otp": "",
-      "dateTime": "16 Dec 2026, 4:13 pm",
-      "offlineSynced": false,
-      "timestamp": 1797417805654
+      "timestamp": 1797417805624,
+      "dedupKey": "whatsapp|opendive india|~ mesum|just something to consider....."
     },
     {
       "id": "mail_1797418155911_4qo30",
@@ -490,7 +379,8 @@
       "date": "16 Dec 2026, 4:19 pm",
       "dateTime": "16 Dec 2026, 4:19 pm",
       "offlineSynced": true,
-      "timestamp": 1797418155908
+      "timestamp": 1797418155908,
+      "dedupKey": "gmail|himanshu | gradient lear.||session 2 assignment: data analysis diagnostic mini project | winter data analytics bootcamp session 2 assignment: data analysis diagnostic mini project | winter data analytics bootcamp dear ammar raisahmad mulla, thank you for attending session 2 of the winter data analytics bootcamp, \"master sql for data analytics: basics to advanced.\" to help you apply what you learnt, we have prepared a data analysis diagnostic mini project. it is based on a real-world business scenario and lets you work through a problem the way a data analyst would on the job. the google drive folder below contains everything you need: da mini project (case study and tasks) funnel_leads_and_spend.csv adpulse_campaigns.csv access the files here: google drive link how to complete the assignment: read the da mini project document carefully. analyse both datasets using sql. complete all the tasks outlined in the project. upload your work to a google drive folder and set access to \"anyone with the link can view.\" submit the folder link through the submission form. submission form: click here why this matters: when you finish this pr"
     },
     {
       "id": "msg_1797418207750_e0c4n",
@@ -510,7 +400,8 @@
       "date": "16 Dec 2026, 4:20 pm",
       "dateTime": "16 Dec 2026, 4:20 pm",
       "offlineSynced": true,
-      "timestamp": 1797418207749
+      "timestamp": 1797418207749,
+      "dedupKey": "whatsapp|opendive india|~ ~harsh|once fully code completed we move to cursor"
     },
     {
       "id": "msg_1797418270015_f9dew",
@@ -530,7 +421,8 @@
       "date": "16 Dec 2026, 4:21 pm",
       "dateTime": "16 Dec 2026, 4:21 pm",
       "offlineSynced": true,
-      "timestamp": 1797418270014
+      "timestamp": 1797418270014,
+      "dedupKey": "whatsapp|muskan||nhi"
     },
     {
       "id": "del_1797418272524_vntp2",
@@ -592,7 +484,8 @@
       "date": "16 Dec 2026, 4:21 pm",
       "dateTime": "16 Dec 2026, 4:21 pm",
       "offlineSynced": true,
-      "timestamp": 1797418279444
+      "timestamp": 1797418279444,
+      "dedupKey": "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ chaitu|🚨 urgent requirement – 2 male promoters 📍 location: phoenix mall, viman nagar, pune 📅 activity da..."
     },
     {
       "id": "msg_1797418304914_fpsym",
@@ -612,7 +505,8 @@
       "date": "16 Dec 2026, 4:21 pm",
       "dateTime": "16 Dec 2026, 4:21 pm",
       "offlineSynced": true,
-      "timestamp": 1797418304911
+      "timestamp": 1797418304911,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ chaitu|🚨 urgent requirement – 2 male promoters 📍 location: phoenix mall, viman nagar, pune 📅 activity da..."
     },
     {
       "id": "del_1797418308372_hhtz1",
@@ -653,7 +547,8 @@
       "date": "16 Dec 2026, 4:22 pm",
       "dateTime": "16 Dec 2026, 4:22 pm",
       "offlineSynced": true,
-      "timestamp": 1797418348883
+      "timestamp": 1797418348883,
+      "dedupKey": "whatsapp|events pune &mumbai ✨|~ zyncoapp.in|🔗 hostesses · mumbai | 📢 requirement – hostesses (male & female) location: mumbai date: 6–10 janu..."
     },
     {
       "id": "msg_1797418362686_hf2ut",
@@ -673,67 +568,8 @@
       "date": "16 Dec 2026, 4:22 pm",
       "dateTime": "16 Dec 2026, 4:22 pm",
       "offlineSynced": true,
-      "timestamp": 1797418362684
-    },
-    {
-      "id": "msg_1797418391492_xxbjk",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Chaitu",
-      "senderName": "~ Chaitu",
-      "compartmentTitle": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "isGroup": true,
-      "groupName": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "senderEmail": "",
-      "to": "",
-      "subject": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "body": "🚨 URGENT REQUIREMENT – 2 MALE PROMOTERS 📍 Location: Phoenix Mall, Viman Nagar, Pune 📅 Activity Da...",
-      "fullBody": "🚨 URGENT REQUIREMENT – 2 MALE PROMOTERS 📍 Location: Phoenix Mall, Viman Nagar, Pune 📅 Activity Da...",
-      "otp": "",
-      "date": "16 Dec 2026, 4:23 pm",
-      "dateTime": "16 Dec 2026, 4:23 pm",
-      "offlineSynced": true,
-      "timestamp": 1797418391489
-    },
-    {
-      "id": "msg_1797418391547_gyryn",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Zyncoapp.in",
-      "senderName": "~ Zyncoapp.in",
-      "compartmentTitle": "Events pune &mumbai ✨",
-      "isGroup": true,
-      "groupName": "Events pune &mumbai ✨",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Events pune &mumbai ✨",
-      "body": "🔗 Hostesses · Mumbai | 📢 REQUIREMENT – HOSTESSES (MALE & FEMALE) Location: Mumbai Date: 6–10 Janu...",
-      "fullBody": "🔗 Hostesses · Mumbai | 📢 REQUIREMENT – HOSTESSES (MALE & FEMALE) Location: Mumbai Date: 6–10 Janu...",
-      "otp": "",
-      "date": "16 Dec 2026, 4:23 pm",
-      "dateTime": "16 Dec 2026, 4:23 pm",
-      "offlineSynced": true,
-      "timestamp": 1797418391499
-    },
-    {
-      "id": "msg_1797418391548_lovmq",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Zyncoapp.in",
-      "senderName": "~ Zyncoapp.in",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "to": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "🔗 Hostesses · Mumbai | 📢 REQUIREMENT – HOSTESSES (MALE & FEMALE) Location: Mumbai Date: 6–10 Janu...",
-      "fullBody": "🔗 Hostesses · Mumbai | 📢 REQUIREMENT – HOSTESSES (MALE & FEMALE) Location: Mumbai Date: 6–10 Janu...",
-      "otp": "",
-      "date": "16 Dec 2026, 4:23 pm",
-      "dateTime": "16 Dec 2026, 4:23 pm",
-      "offlineSynced": true,
-      "timestamp": 1797418391520
+      "timestamp": 1797418362684,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ zyncoapp.in|🔗 hostesses · mumbai | 📢 requirement – hostesses (male & female) location: mumbai date: 6–10 janu..."
     },
     {
       "id": "msg_1797418412697_dbfvo",
@@ -753,7 +589,8 @@
       "date": "16 Dec 2026, 4:23 pm",
       "dateTime": "16 Dec 2026, 4:23 pm",
       "offlineSynced": true,
-      "timestamp": 1797418412694
+      "timestamp": 1797418412694,
+      "dedupKey": "whatsapp|muskan||are bat kri thi tuba baji se"
     },
     {
       "id": "msg_1797418418772_kslnl",
@@ -773,7 +610,8 @@
       "date": "16 Dec 2026, 4:23 pm",
       "dateTime": "16 Dec 2026, 4:23 pm",
       "offlineSynced": true,
-      "timestamp": 1797418418771
+      "timestamp": 1797418418771,
+      "dedupKey": "whatsapp|muskan||isliye ruk gai thi"
     },
     {
       "id": "msg_1797418421634_co8n5",
@@ -793,7 +631,8 @@
       "date": "16 Dec 2026, 4:23 pm",
       "dateTime": "16 Dec 2026, 4:23 pm",
       "offlineSynced": true,
-      "timestamp": 1797418421633
+      "timestamp": 1797418421633,
+      "dedupKey": "whatsapp|muskan||tu kb jara"
     },
     {
       "id": "mail_1797418640427_0689m",
@@ -813,7 +652,8 @@
       "date": "16 Dec 2026, 4:27 pm",
       "dateTime": "16 Dec 2026, 4:27 pm",
       "offlineSynced": true,
-      "timestamp": 1797418640425
+      "timestamp": 1797418640425,
+      "dedupKey": "gmail|google||security alert security alert a new sign-in on windows ammarkhan6211@gmail.com we noticed a new sign-in to your google account on a windows device. if this was you, you don’t need to do anything. if not, we’ll help you secure your account. check activity you can also see security activity at https://myaccount.google.com/notifications you received this email to let you know about important changes to your google account and services. © 2026 google llc, 1600 amphitheatre parkway, mountain view, ca 94043, usa"
     },
     {
       "id": "mail_1797418701658_79xyq",
@@ -833,7 +673,8 @@
       "date": "16 Dec 2026, 4:28 pm",
       "dateTime": "16 Dec 2026, 4:28 pm",
       "offlineSynced": true,
-      "timestamp": 1797418701656
+      "timestamp": 1797418701656,
+      "dedupKey": "gmail|google||✅ ammar, finish setting up your windows with google ✅ ammar, finish setting up your windows with google finish your setup ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌"
     },
     {
       "id": "msg_1797418734587_oephx",
@@ -853,7 +694,8 @@
       "date": "16 Dec 2026, 4:28 pm",
       "dateTime": "16 Dec 2026, 4:28 pm",
       "offlineSynced": true,
-      "timestamp": 1797418734584
+      "timestamp": 1797418734584,
+      "dedupKey": "whatsapp|opendive india|~ mesum|that's amazing!"
     },
     {
       "id": "msg_1797419346488_9ft72",
@@ -873,7 +715,8 @@
       "date": "16 Dec 2026, 4:39 pm",
       "dateTime": "16 Dec 2026, 4:39 pm",
       "offlineSynced": true,
-      "timestamp": 1797419346443
+      "timestamp": 1797419346443,
+      "dedupKey": "messages|contact||messages is doing work in the background"
     },
     {
       "id": "del_1797419348124_rv38m",
@@ -914,7 +757,8 @@
       "date": "16 Dec 2026, 4:39 pm",
       "dateTime": "16 Dec 2026, 4:39 pm",
       "offlineSynced": true,
-      "timestamp": 1797419348246
+      "timestamp": 1797419348246,
+      "dedupKey": "messages|jd-boiind-s||rs.30.00 debited a/cxx9698 and credited to shubh krishna supermarket via upi ref no 806332537015..."
     },
     {
       "id": "msg_1797419414637_1i5rf",
@@ -934,7 +778,8 @@
       "date": "16 Dec 2026, 4:40 pm",
       "dateTime": "16 Dec 2026, 4:40 pm",
       "offlineSynced": true,
-      "timestamp": 1797419414633
+      "timestamp": 1797419414633,
+      "dedupKey": "whatsapp|whatsapp||checking for new messages"
     },
     {
       "id": "msg_1797419416224_27pam",
@@ -954,7 +799,8 @@
       "date": "16 Dec 2026, 4:40 pm",
       "dateTime": "16 Dec 2026, 4:40 pm",
       "offlineSynced": true,
-      "timestamp": 1797419416218
+      "timestamp": 1797419416218,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ beegle|2 male event helpers needed event support 💰 ₹400 per day for only 3 hours each day 🗓️ sat 19 dec-..."
     },
     {
       "id": "del_1797419417528_gpzya",
@@ -978,26 +824,6 @@
       "offlineSynced": true
     },
     {
-      "id": "msg_1797419441982_fc0xu",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "WhatsApp",
-      "senderName": "WhatsApp",
-      "compartmentTitle": "WhatsApp",
-      "isGroup": false,
-      "groupName": "",
-      "senderEmail": "",
-      "to": "",
-      "subject": "WhatsApp",
-      "body": "Checking for new messages",
-      "fullBody": "Checking for new messages",
-      "otp": "",
-      "date": "16 Dec 2026, 4:40 pm",
-      "dateTime": "16 Dec 2026, 4:40 pm",
-      "offlineSynced": true,
-      "timestamp": 1797419441981
-    },
-    {
       "id": "msg_1797419443087_ba9sd",
       "type": "NOTI_EVENT",
       "app": "whatsapp",
@@ -1015,7 +841,8 @@
       "date": "16 Dec 2026, 4:40 pm",
       "dateTime": "16 Dec 2026, 4:40 pm",
       "offlineSynced": true,
-      "timestamp": 1797419443086
+      "timestamp": 1797419443086,
+      "dedupKey": "whatsapp|opendive india|~ mesum|btw if it's written in python why isn't it already cross platform?"
     },
     {
       "id": "del_1797419444722_zosb2",
@@ -1056,7 +883,8 @@
       "date": "16 Dec 2026, 4:41 pm",
       "dateTime": "16 Dec 2026, 4:41 pm",
       "offlineSynced": true,
-      "timestamp": 1797419460219
+      "timestamp": 1797419460219,
+      "dedupKey": "whatsapp|opendive india|~ sharmaa|let's create a community?"
     },
     {
       "id": "msg_1797419498708_aixnw",
@@ -1076,7 +904,8 @@
       "date": "16 Dec 2026, 4:41 pm",
       "dateTime": "16 Dec 2026, 4:41 pm",
       "offlineSynced": true,
-      "timestamp": 1797419498705
+      "timestamp": 1797419498705,
+      "dedupKey": "whatsapp|opendive india|~ sharmaa|@⁨~~harsh⁩"
     },
     {
       "id": "msg_1797419499903_15a69",
@@ -1096,7 +925,8 @@
       "date": "16 Dec 2026, 4:41 pm",
       "dateTime": "16 Dec 2026, 4:41 pm",
       "offlineSynced": true,
-      "timestamp": 1797419499902
+      "timestamp": 1797419499902,
+      "dedupKey": "whatsapp|opendive india|~ sharmaa|?"
     },
     {
       "id": "msg_1797419516400_8h4xd",
@@ -1116,7 +946,8 @@
       "date": "16 Dec 2026, 4:41 pm",
       "dateTime": "16 Dec 2026, 4:41 pm",
       "offlineSynced": true,
-      "timestamp": 1797419516399
+      "timestamp": 1797419516399,
+      "dedupKey": "whatsapp|opendive india|~ sharmaa|for github project or update or testing"
     },
     {
       "id": "msg_1797419615834_po5pv",
@@ -1136,7 +967,8 @@
       "date": "16 Dec 2026, 4:43 pm",
       "dateTime": "16 Dec 2026, 4:43 pm",
       "offlineSynced": true,
-      "timestamp": 1797419615213
+      "timestamp": 1797419615213,
+      "dedupKey": "whatsapp|muskan||calling…"
     },
     {
       "id": "del_1797419616696_r58y2",
@@ -1160,26 +992,6 @@
       "offlineSynced": true
     },
     {
-      "id": "msg_1797419619354_7hhdl",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Beegle",
-      "senderName": "~ Beegle",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "to": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "2 Male Event Helpers needed Event Support 💰 ₹400 per day for only 3 hours each day 🗓️ Sat 19 Dec-...",
-      "fullBody": "2 Male Event Helpers needed Event Support 💰 ₹400 per day for only 3 hours each day 🗓️ Sat 19 Dec-...",
-      "otp": "",
-      "date": "16 Dec 2026, 4:43 pm",
-      "dateTime": "16 Dec 2026, 4:43 pm",
-      "offlineSynced": true,
-      "timestamp": 1797419619352
-    },
-    {
       "id": "msg_1797419619449_vk7p8",
       "type": "NOTI_EVENT",
       "app": "whatsapp",
@@ -1197,7 +1009,8 @@
       "date": "16 Dec 2026, 4:43 pm",
       "dateTime": "16 Dec 2026, 4:43 pm",
       "offlineSynced": true,
-      "timestamp": 1797419619421
+      "timestamp": 1797419619421,
+      "dedupKey": "whatsapp|uplift x events|~ uplift x events|🔗 uplift x events!"
     },
     {
       "id": "msg_1797419620655_r1kib",
@@ -1217,7 +1030,8 @@
       "date": "16 Dec 2026, 4:43 pm",
       "dateTime": "16 Dec 2026, 4:43 pm",
       "offlineSynced": true,
-      "timestamp": 1797419620654
+      "timestamp": 1797419620654,
+      "dedupKey": "whatsapp|muskan||ringing…"
     },
     {
       "id": "del_1797419621874_k2f7e",
@@ -1258,7 +1072,8 @@
       "date": "16 Dec 2026, 4:44 pm",
       "dateTime": "16 Dec 2026, 4:44 pm",
       "offlineSynced": true,
-      "timestamp": 1797419673401
+      "timestamp": 1797419673401,
+      "dedupKey": "whatsapp|events pune &mumbai ✨|~ imran mulani|🚨 urgent requirement – 100 volunteers 🚨 📍 location: jio bkc, mumbai 📅 dates: 27th – 28th january..."
     },
     {
       "id": "del_1797419678134_ux3rs",
@@ -1299,7 +1114,8 @@
       "date": "16 Dec 2026, 4:46 pm",
       "dateTime": "16 Dec 2026, 4:46 pm",
       "offlineSynced": true,
-      "timestamp": 1797419771300
+      "timestamp": 1797419771300,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ rk placement services|📷 sent a photo"
     },
     {
       "id": "del_1797419773245_6in13",
@@ -1361,7 +1177,8 @@
       "date": "16 Dec 2026, 4:48 pm",
       "dateTime": "16 Dec 2026, 4:48 pm",
       "offlineSynced": true,
-      "timestamp": 1797419922453
+      "timestamp": 1797419922453,
+      "dedupKey": "whatsapp|hackora|~ sharmaa|🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tf..."
     },
     {
       "id": "msg_1797419922455_25c8f",
@@ -1381,7 +1198,8 @@
       "date": "16 Dec 2026, 4:48 pm",
       "dateTime": "16 Dec 2026, 4:48 pm",
       "offlineSynced": true,
-      "timestamp": 1797419922455
+      "timestamp": 1797419922455,
+      "dedupKey": "whatsapp|hackora||~ sharmaa: 🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029v..."
     },
     {
       "id": "msg_1797419944137_06exa",
@@ -1401,27 +1219,8 @@
       "date": "16 Dec 2026, 4:49 pm",
       "dateTime": "16 Dec 2026, 4:49 pm",
       "offlineSynced": true,
-      "timestamp": 1797419944135
-    },
-    {
-      "id": "msg_1797419944139_fbk1g",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Sharmaa",
-      "senderName": "~ Sharmaa",
-      "compartmentTitle": "Hackora",
-      "isGroup": true,
-      "groupName": "Hackora",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Hackora",
-      "body": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tf...",
-      "fullBody": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tf...",
-      "otp": "",
-      "date": "16 Dec 2026, 4:49 pm",
-      "dateTime": "16 Dec 2026, 4:49 pm",
-      "offlineSynced": true,
-      "timestamp": 1797419944137
+      "timestamp": 1797419944135,
+      "dedupKey": "whatsapp|aryan (it)||📷 sent 1 photo"
     },
     {
       "id": "msg_1797419944466_cyhhx",
@@ -1441,7 +1240,8 @@
       "date": "16 Dec 2026, 4:49 pm",
       "dateTime": "16 Dec 2026, 4:49 pm",
       "offlineSynced": true,
-      "timestamp": 1797419944456
+      "timestamp": 1797419944456,
+      "dedupKey": "whatsapp|aryan (it)||📷 sent 2 photos"
     },
     {
       "id": "msg_1797419944818_p33s2",
@@ -1461,7 +1261,8 @@
       "date": "16 Dec 2026, 4:49 pm",
       "dateTime": "16 Dec 2026, 4:49 pm",
       "offlineSynced": true,
-      "timestamp": 1797419944817
+      "timestamp": 1797419944817,
+      "dedupKey": "whatsapp|aryan (it)||📷 sent 3 photos"
     },
     {
       "id": "msg_1797419962112_paqj6",
@@ -1481,7 +1282,8 @@
       "date": "16 Dec 2026, 4:49 pm",
       "dateTime": "16 Dec 2026, 4:49 pm",
       "offlineSynced": true,
-      "timestamp": 1797419962110
+      "timestamp": 1797419962110,
+      "dedupKey": "whatsapp|aryan (it)||bhai sunna"
     },
     {
       "id": "msg_1797420136989_6f3zd",
@@ -1501,7 +1303,8 @@
       "date": "16 Dec 2026, 4:52 pm",
       "dateTime": "16 Dec 2026, 4:52 pm",
       "offlineSynced": true,
-      "timestamp": 1797420136988
+      "timestamp": 1797420136988,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ rohit sharma|📷 sent a photo"
     },
     {
       "id": "del_1797420139318_fzvrk",
@@ -1525,66 +1328,6 @@
       "offlineSynced": true
     },
     {
-      "id": "msg_1797420174984_rm8t6",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Sharmaa",
-      "senderName": "~ Sharmaa",
-      "compartmentTitle": "Hackora",
-      "isGroup": true,
-      "groupName": "Hackora",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Hackora",
-      "body": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tf...",
-      "fullBody": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tf...",
-      "otp": "",
-      "date": "16 Dec 2026, 4:52 pm",
-      "dateTime": "16 Dec 2026, 4:52 pm",
-      "offlineSynced": true,
-      "timestamp": 1797420174983
-    },
-    {
-      "id": "msg_1797420175070_h75wr",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Aryan (IT)",
-      "senderName": "Aryan (IT)",
-      "compartmentTitle": "Aryan (IT)",
-      "isGroup": false,
-      "groupName": "",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Aryan (IT)",
-      "body": "Bhai sunna",
-      "fullBody": "Bhai sunna",
-      "otp": "",
-      "date": "16 Dec 2026, 4:52 pm",
-      "dateTime": "16 Dec 2026, 4:52 pm",
-      "offlineSynced": true,
-      "timestamp": 1797420175020
-    },
-    {
-      "id": "msg_1797420175071_l6566",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Rohit Sharma",
-      "senderName": "~ Rohit Sharma",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "to": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "📷 Sent a photo",
-      "fullBody": "📷 Sent a photo",
-      "otp": "",
-      "date": "16 Dec 2026, 4:52 pm",
-      "dateTime": "16 Dec 2026, 4:52 pm",
-      "offlineSynced": true,
-      "timestamp": 1797420175048
-    },
-    {
       "id": "msg_1797420280226_plc38",
       "type": "NOTI_EVENT",
       "app": "whatsapp",
@@ -1602,7 +1345,8 @@
       "date": "16 Dec 2026, 4:54 pm",
       "dateTime": "16 Dec 2026, 4:54 pm",
       "offlineSynced": true,
-      "timestamp": 1797420280224
+      "timestamp": 1797420280224,
+      "dedupKey": "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ ~vinay|need 2 boy date - 19 and 20 dec location - pimple saudagar time - 1pm to 8pm work."
     },
     {
       "id": "call_1797419614227_usvsj_IDLE",
@@ -1682,7 +1426,8 @@
       "date": "16 Dec 2026, 4:56 pm",
       "dateTime": "16 Dec 2026, 4:56 pm",
       "offlineSynced": true,
-      "timestamp": 1797420410017
+      "timestamp": 1797420410017,
+      "dedupKey": "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ triptee insight hub|need 1 female professional anchor for real estate event.its a podcast of channel partner."
     },
     {
       "id": "mail_1797420861954_d5hd0",
@@ -1702,7 +1447,8 @@
       "date": "16 Dec 2026, 5:04 pm",
       "dateTime": "16 Dec 2026, 5:04 pm",
       "offlineSynced": true,
-      "timestamp": 1797420861950
+      "timestamp": 1797420861950,
+      "dedupKey": "gmail|internshala||update: ammar, applications for firstcry are live | confirm your application hey ammar, what if your next college flex came with a payslip? 👀 your chance to make that happen is here. applications for semester side quest are live! explore 3,500+ verified internships across 2,400+ companies, including meesho, firstcry, decathlon, delhivery, astrotalk and more. find opportunities that fit your college life, with: stipends up to ₹80,000/month. work-from-home, flexible and on-site options. beginner-friendly roles, including opportunities that don't require prior experience. build real-world skills, add experience to your resume and earn while you're still in college. click here or use the button below to participate now and start referring your friends. apply now having trouble reading this email? view it in your browser. our address: scholiverse educare private limited, 901 a/b, iris tech park, sector 48, sohna road, gurgaon, india - 122018 not interested right now? unsubscribe here. privacy policy."
     },
     {
       "id": "msg_1797421139059_mbjmm",
@@ -1722,27 +1468,8 @@
       "date": "16 Dec 2026, 5:08 pm",
       "dateTime": "16 Dec 2026, 5:08 pm",
       "offlineSynced": true,
-      "timestamp": 1797421139055
-    },
-    {
-      "id": "msg_1797421358363_l124h",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "WhatsApp",
-      "senderName": "WhatsApp",
-      "compartmentTitle": "WhatsApp",
-      "isGroup": false,
-      "groupName": "",
-      "senderEmail": "",
-      "to": "",
-      "subject": "WhatsApp",
-      "body": "Checking for new messages",
-      "fullBody": "Checking for new messages",
-      "otp": "",
-      "date": "16 Dec 2026, 5:12 pm",
-      "dateTime": "16 Dec 2026, 5:12 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421358360
+      "timestamp": 1797421139055,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ yash bheda|2 runner boys (overall event management time - 10:00 am - 10:00 pm date: 19th december location:..."
     },
     {
       "id": "msg_1797421359154_uamz9",
@@ -1762,7 +1489,8 @@
       "date": "16 Dec 2026, 5:12 pm",
       "dateTime": "16 Dec 2026, 5:12 pm",
       "offlineSynced": true,
-      "timestamp": 1797421359153
+      "timestamp": 1797421359153,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ sai salunkhe|bol patkan 6 vajat aale"
     },
     {
       "id": "del_1797421360818_fhe3o",
@@ -1790,86 +1518,6 @@
       "callSummary": null,
       "timestamp": 1797421360818,
       "offlineSynced": true
-    },
-    {
-      "id": "msg_1797421395175_mea78",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Sharmaa",
-      "senderName": "~ Sharmaa",
-      "compartmentTitle": "Hackora",
-      "isGroup": true,
-      "groupName": "Hackora",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Hackora",
-      "body": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tf...",
-      "fullBody": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tfjy29gr0Z",
-      "otp": "",
-      "date": "16 Dec 2026, 5:13 pm",
-      "dateTime": "16 Dec 2026, 5:13 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421395174
-    },
-    {
-      "id": "msg_1797421395200_2umph",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Aryan (IT)",
-      "senderName": "Aryan (IT)",
-      "compartmentTitle": "Aryan (IT)",
-      "isGroup": false,
-      "groupName": "",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Aryan (IT)",
-      "body": "Bhai sunna",
-      "fullBody": "Bhai sunna",
-      "otp": "",
-      "date": "16 Dec 2026, 5:13 pm",
-      "dateTime": "16 Dec 2026, 5:13 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421395199
-    },
-    {
-      "id": "msg_1797421395342_23quu",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Triptee Insight Hub",
-      "senderName": "~ Triptee Insight Hub",
-      "compartmentTitle": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "isGroup": true,
-      "groupName": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "senderEmail": "",
-      "to": "",
-      "subject": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "body": "Need 1 female professional anchor for real estate event.its a podcast of channel partner.",
-      "fullBody": "Need 1 female professional anchor for real estate event.its a podcast of channel partner. Anchor must knowledge of real estate and marathi language.\nDate 22,23 dec\nLocation: Kothrud Pune \nPayment: 8k\nTime:10-5\nClearance within 15 days",
-      "otp": "",
-      "date": "16 Dec 2026, 5:13 pm",
-      "dateTime": "16 Dec 2026, 5:13 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421395340
-    },
-    {
-      "id": "msg_1797421395460_vwq2t",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Yash Bheda",
-      "senderName": "~ Yash Bheda",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "to": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "2 Runner boys (overall Event management Time - 10:00 Am - 10:00 pm Date: 19th December Location:...",
-      "fullBody": "2 Runner boys (overall Event management \nTime - 10:00 Am - 10:00 pm\nDate: 19th December\nLocation: Westin Powai\nDresscode: blue jeans tshirt provided\nPay: 1500 Food will not be provided by \n\ncontact at the given number \n\ncontact \n+91 84500 70778",
-      "otp": "1500",
-      "date": "16 Dec 2026, 5:13 pm",
-      "dateTime": "16 Dec 2026, 5:13 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421395415
     },
     {
       "id": "call_1797420337576_jqxtx_IDLE",
@@ -1919,7 +1567,8 @@
       "date": "16 Dec 2026, 5:17 pm",
       "dateTime": "16 Dec 2026, 5:17 pm",
       "offlineSynced": true,
-      "timestamp": 1797421629713
+      "timestamp": 1797421629713,
+      "dedupKey": "whatsapp|physics wallah||hi ammar 👋 just following up!"
     },
     {
       "id": "call_1797421611402_migfc_IDLE",
@@ -1952,106 +1601,6 @@
       "timestamp": 1797421668517
     },
     {
-      "id": "msg_1797421672348_muw4y",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Sharmaa",
-      "senderName": "~ Sharmaa",
-      "compartmentTitle": "Hackora",
-      "isGroup": true,
-      "groupName": "Hackora",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Hackora",
-      "body": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tf...",
-      "fullBody": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tfjy29gr0Z",
-      "otp": "",
-      "date": "16 Dec 2026, 5:17 pm",
-      "dateTime": "16 Dec 2026, 5:17 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421672345
-    },
-    {
-      "id": "msg_1797421672458_0affp",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Aryan (IT)",
-      "senderName": "Aryan (IT)",
-      "compartmentTitle": "Aryan (IT)",
-      "isGroup": false,
-      "groupName": "",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Aryan (IT)",
-      "body": "Bhai sunna",
-      "fullBody": "Bhai sunna",
-      "otp": "",
-      "date": "16 Dec 2026, 5:17 pm",
-      "dateTime": "16 Dec 2026, 5:17 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421672402
-    },
-    {
-      "id": "msg_1797421672598_p823z",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Triptee Insight Hub",
-      "senderName": "~ Triptee Insight Hub",
-      "compartmentTitle": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "isGroup": true,
-      "groupName": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "senderEmail": "",
-      "to": "",
-      "subject": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "body": "Need 1 female professional anchor for real estate event.its a podcast of channel partner.",
-      "fullBody": "Need 1 female professional anchor for real estate event.its a podcast of channel partner. Anchor must knowledge of real estate and marathi language.\nDate 22,23 dec\nLocation: Kothrud Pune \nPayment: 8k\nTime:10-5\nClearance within 15 days",
-      "otp": "",
-      "date": "16 Dec 2026, 5:17 pm",
-      "dateTime": "16 Dec 2026, 5:17 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421672589
-    },
-    {
-      "id": "msg_1797421672735_9xpds",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Yash Bheda",
-      "senderName": "~ Yash Bheda",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "to": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "2 Runner boys (overall Event management Time - 10:00 Am - 10:00 pm Date: 19th December Location:...",
-      "fullBody": "2 Runner boys (overall Event management \nTime - 10:00 Am - 10:00 pm\nDate: 19th December\nLocation: Westin Powai\nDresscode: blue jeans tshirt provided\nPay: 1500 Food will not be provided by \n\ncontact at the given number \n\ncontact \n+91 84500 70778",
-      "otp": "1500",
-      "date": "16 Dec 2026, 5:17 pm",
-      "dateTime": "16 Dec 2026, 5:17 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421672733
-    },
-    {
-      "id": "msg_1797421672831_zy1uy",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Physics Wallah",
-      "senderName": "Physics Wallah",
-      "compartmentTitle": "Physics Wallah",
-      "isGroup": false,
-      "groupName": "",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Physics Wallah",
-      "body": "Hi Ammar 👋 Just following up!",
-      "fullBody": "Hi Ammar 👋\n\nJust following up! Hope you’ve had some time to think over our discussion 📞✨\nHave you made a decision yet for your GATE preparation? If anything’s still unclear, feel free to revert here, we’ll connect with you ASAP 😊\n\nHere to support you anytime!\n– Team Physics Wallah 🚀",
-      "otp": "",
-      "date": "16 Dec 2026, 5:17 pm",
-      "dateTime": "16 Dec 2026, 5:17 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421672802
-    },
-    {
       "id": "msg_1797421702168_t6nwj",
       "type": "NOTI_EVENT",
       "app": "whatsapp",
@@ -2069,87 +1618,8 @@
       "date": "16 Dec 2026, 5:18 pm",
       "dateTime": "16 Dec 2026, 5:18 pm",
       "offlineSynced": true,
-      "timestamp": 1797421702167
-    },
-    {
-      "id": "msg_1797421727583_9w31i",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Sharmaa",
-      "senderName": "~ Sharmaa",
-      "compartmentTitle": "Hackora",
-      "isGroup": true,
-      "groupName": "Hackora",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Hackora",
-      "body": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tf...",
-      "fullBody": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tfjy29gr0Z",
-      "otp": "",
-      "date": "16 Dec 2026, 5:18 pm",
-      "dateTime": "16 Dec 2026, 5:18 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421727580
-    },
-    {
-      "id": "msg_1797421727690_hhgr7",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Triptee Insight Hub",
-      "senderName": "~ Triptee Insight Hub",
-      "compartmentTitle": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "isGroup": true,
-      "groupName": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "senderEmail": "",
-      "to": "",
-      "subject": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "body": "Need 1 female professional anchor for real estate event.its a podcast of channel partner.",
-      "fullBody": "Need 1 female professional anchor for real estate event.its a podcast of channel partner. Anchor must knowledge of real estate and marathi language.\nDate 22,23 dec\nLocation: Kothrud Pune \nPayment: 8k\nTime:10-5\nClearance within 15 days",
-      "otp": "",
-      "date": "16 Dec 2026, 5:18 pm",
-      "dateTime": "16 Dec 2026, 5:18 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421727664
-    },
-    {
-      "id": "msg_1797421727691_kl8jx",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Physics Wallah",
-      "senderName": "Physics Wallah",
-      "compartmentTitle": "Physics Wallah",
-      "isGroup": false,
-      "groupName": "",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Physics Wallah",
-      "body": "Hi Ammar 👋 Just following up!",
-      "fullBody": "Hi Ammar 👋\n\nJust following up! Hope you’ve had some time to think over our discussion 📞✨\nHave you made a decision yet for your GATE preparation? If anything’s still unclear, feel free to revert here, we’ll connect with you ASAP 😊\n\nHere to support you anytime!\n– Team Physics Wallah 🚀",
-      "otp": "",
-      "date": "16 Dec 2026, 5:18 pm",
-      "dateTime": "16 Dec 2026, 5:18 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421727680
-    },
-    {
-      "id": "msg_1797421727745_skj58",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Yash Bheda",
-      "senderName": "~ Yash Bheda",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "to": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "req done",
-      "fullBody": "req done",
-      "otp": "",
-      "date": "16 Dec 2026, 5:18 pm",
-      "dateTime": "16 Dec 2026, 5:18 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421727724
+      "timestamp": 1797421702167,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ yash bheda|req done"
     },
     {
       "id": "del_1797421733060_pen8x",
@@ -2287,26 +1757,6 @@
       "offlineSynced": true
     },
     {
-      "id": "msg_1797421770931_pxifh",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Sharmaa",
-      "senderName": "~ Sharmaa",
-      "compartmentTitle": "Hackora",
-      "isGroup": true,
-      "groupName": "Hackora",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Hackora",
-      "body": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tf...",
-      "fullBody": "🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029VbETOss8V0tfjy29gr0Z",
-      "otp": "",
-      "date": "16 Dec 2026, 5:19 pm",
-      "dateTime": "16 Dec 2026, 5:19 pm",
-      "offlineSynced": true,
-      "timestamp": 1797421770930
-    },
-    {
       "id": "msg_1797421770935_v33gn",
       "type": "NOTI_EVENT",
       "app": "whatsapp",
@@ -2324,7 +1774,8 @@
       "date": "16 Dec 2026, 5:19 pm",
       "dateTime": "16 Dec 2026, 5:19 pm",
       "offlineSynced": true,
-      "timestamp": 1797421770935
+      "timestamp": 1797421770935,
+      "dedupKey": "whatsapp|aryan (it)||ha"
     },
     {
       "id": "msg_1797421790908_2274h",
@@ -2344,7 +1795,8 @@
       "date": "16 Dec 2026, 5:19 pm",
       "dateTime": "16 Dec 2026, 5:19 pm",
       "offlineSynced": true,
-      "timestamp": 1797421790907
+      "timestamp": 1797421790907,
+      "dedupKey": "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ kshitija m|17 - 18 dec morning 8am to 7 pm auto cluster pimpri chinchwad dc formal registration work only"
     },
     {
       "id": "del_1797421792884_9atu4",
@@ -2374,26 +1826,6 @@
       "offlineSynced": true
     },
     {
-      "id": "msg_1797421931651_z1lv7",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Hackora",
-      "senderName": "Hackora",
-      "compartmentTitle": "Hackora",
-      "isGroup": false,
-      "groupName": "",
-      "senderEmail": "",
-      "to": "",
-      "subject": "",
-      "body": "~ Sharmaa: 🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029V...",
-      "fullBody": "~ Sharmaa: 🔗 Hackora | Follow the Hackora channel on WhatsApp: https://whatsapp.com/channel/0029V...",
-      "otp": "",
-      "date": "16 Dec 2026, 5:22 pm",
-      "dateTime": "16 Dec 2026, 5:22 pm",
-      "offlineSynced": false,
-      "timestamp": 1797421931645
-    },
-    {
       "id": "msg_1797421932656_5y5a9",
       "type": "NOTI_EVENT",
       "app": "whatsapp",
@@ -2411,7 +1843,8 @@
       "date": "16 Dec 2026, 5:22 pm",
       "dateTime": "16 Dec 2026, 5:22 pm",
       "offlineSynced": false,
-      "timestamp": 1797421932305
+      "timestamp": 1797421932305,
+      "dedupKey": "whatsapp|aryan (it)||calling…"
     },
     {
       "id": "msg_1797421934410_ii349",
@@ -2431,7 +1864,8 @@
       "date": "16 Dec 2026, 5:22 pm",
       "dateTime": "16 Dec 2026, 5:22 pm",
       "offlineSynced": false,
-      "timestamp": 1797421934409
+      "timestamp": 1797421934409,
+      "dedupKey": "whatsapp|aryan (it)||ringing…"
     },
     {
       "id": "msg_1797422040593_c1y6h",
@@ -2451,7 +1885,8 @@
       "date": "16 Dec 2026, 5:24 pm",
       "dateTime": "16 Dec 2026, 5:24 pm",
       "offlineSynced": false,
-      "timestamp": 1797422040589
+      "timestamp": 1797422040589,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ dev shah ~|📷 ✨urgent requirement need 20 boys and 20 girls✨ event name :- iijs bharat signature 2027 date :-..."
     },
     {
       "id": "call_1797421932655_i6uex_IDLE",
@@ -2498,10 +1933,10 @@
       "isUnsaved": false,
       "sender": "Aryan & Aniket(IT)",
       "senderEmail": "",
-      "subject": "IDLE (00m 00s)",
+      "subject": "IDLE (03m 53s)",
       "body": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
       "otp": "",
-      "duration": "00m 00s",
+      "duration": "03m 53s",
       "callChat": [],
       "callSummary": {
         "tldr": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
@@ -2531,7 +1966,8 @@
       "date": "16 Dec 2026, 5:26 pm",
       "dateTime": "16 Dec 2026, 5:26 pm",
       "offlineSynced": false,
-      "timestamp": 1797422181656
+      "timestamp": 1797422181656,
+      "dedupKey": "whatsapp|abhishek thakre (it) raisoni||calling…"
     },
     {
       "id": "msg_1797422183200_cdrz9",
@@ -2551,7 +1987,8 @@
       "date": "16 Dec 2026, 5:26 pm",
       "dateTime": "16 Dec 2026, 5:26 pm",
       "offlineSynced": false,
-      "timestamp": 1797422183198
+      "timestamp": 1797422183198,
+      "dedupKey": "whatsapp|abhishek thakre (it) raisoni||ringing…"
     },
     {
       "id": "msg_1797422251145_s8588",
@@ -2571,7 +2008,8 @@
       "date": "16 Dec 2026, 5:27 pm",
       "dateTime": "16 Dec 2026, 5:27 pm",
       "offlineSynced": false,
-      "timestamp": 1797422251143
+      "timestamp": 1797422251143,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krishu😎|📷 sent a photo"
     },
     {
       "id": "msg_1797422254275_bf39d",
@@ -2591,7 +2029,8 @@
       "date": "16 Dec 2026, 5:27 pm",
       "dateTime": "16 Dec 2026, 5:27 pm",
       "offlineSynced": false,
-      "timestamp": 1797422254273
+      "timestamp": 1797422254273,
+      "dedupKey": "whatsapp|uplift x events pune 2|councelling|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai m..."
     },
     {
       "id": "msg_1797422279470_ufrcz",
@@ -2611,7 +2050,8 @@
       "date": "16 Dec 2026, 5:27 pm",
       "dateTime": "16 Dec 2026, 5:27 pm",
       "offlineSynced": false,
-      "timestamp": 1797422279468
+      "timestamp": 1797422279468,
+      "dedupKey": "whatsapp|uplift x events pune|councelling|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai m..."
     },
     {
       "id": "call_1797422181265_fbe82_IDLE",
@@ -2658,10 +2098,10 @@
       "isUnsaved": false,
       "sender": "Abhishek Thakre (IT) raisoni",
       "senderEmail": "",
-      "subject": "IDLE (00m 00s)",
+      "subject": "IDLE (02m 02s)",
       "body": "Call with Abhishek Thakre (IT) raisoni (00m 00s). No speech transcript captured.",
       "otp": "",
-      "duration": "00m 00s",
+      "duration": "02m 02s",
       "callChat": [],
       "callSummary": {
         "tldr": "Call with Abhishek Thakre (IT) raisoni (00m 00s). No speech transcript captured.",
@@ -2672,126 +2112,6 @@
       },
       "offlineSynced": true,
       "timestamp": 1797422303797
-    },
-    {
-      "id": "msg_1797422338475_jczyp",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ krishu😎",
-      "senderName": "~ krishu😎",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "to": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "📷 Sent a photo",
-      "fullBody": "📷 Sent a photo",
-      "otp": "",
-      "date": "16 Dec 2026, 5:28 pm",
-      "dateTime": "16 Dec 2026, 5:28 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422338473
-    },
-    {
-      "id": "msg_1797422338527_l00gr",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Councelling",
-      "senderName": "Councelling",
-      "compartmentTitle": "Uplift X Events Pune 2",
-      "isGroup": true,
-      "groupName": "Uplift X Events Pune 2",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Uplift X Events Pune 2",
-      "body": "Event Name - Reno Run Event Event Date - 25th December Event Time - 6am to 12pm Location - ACAI M...",
-      "fullBody": "Event Name - Reno Run Event Event Date - 25th December Event Time - 6am to 12pm Location - ACAI M...",
-      "otp": "1000",
-      "date": "16 Dec 2026, 5:28 pm",
-      "dateTime": "16 Dec 2026, 5:28 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422338525
-    },
-    {
-      "id": "msg_1797422338578_258s9",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Councelling",
-      "senderName": "Councelling",
-      "compartmentTitle": "Uplift X Events Pune",
-      "isGroup": true,
-      "groupName": "Uplift X Events Pune",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Uplift X Events Pune",
-      "body": "Event Name - Reno Run Event Event Date - 25th December Event Time - 6am to 12pm Location - ACAI M...",
-      "fullBody": "Event Name - Reno Run Event Event Date - 25th December Event Time - 6am to 12pm Location - ACAI M...",
-      "otp": "1000",
-      "date": "16 Dec 2026, 5:28 pm",
-      "dateTime": "16 Dec 2026, 5:28 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422338572
-    },
-    {
-      "id": "msg_1797422512594_zqwua",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ krishu😎",
-      "senderName": "~ krishu😎",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "to": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "📷 Sent a photo",
-      "fullBody": "📷 Sent a photo",
-      "otp": "",
-      "date": "16 Dec 2026, 5:31 pm",
-      "dateTime": "16 Dec 2026, 5:31 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422512589
-    },
-    {
-      "id": "msg_1797422512625_wlom0",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Councelling",
-      "senderName": "Councelling",
-      "compartmentTitle": "Uplift X Events Pune 2",
-      "isGroup": true,
-      "groupName": "Uplift X Events Pune 2",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Uplift X Events Pune 2",
-      "body": "Event Name - Reno Run Event Event Date - 25th December Event Time - 6am to 12pm Location - ACAI M...",
-      "fullBody": "Event Name - Reno Run Event Event Date - 25th December Event Time - 6am to 12pm Location - ACAI M...",
-      "otp": "1000",
-      "date": "16 Dec 2026, 5:31 pm",
-      "dateTime": "16 Dec 2026, 5:31 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422512621
-    },
-    {
-      "id": "msg_1797422512634_5agbi",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Councelling",
-      "senderName": "Councelling",
-      "compartmentTitle": "Uplift X Events Pune",
-      "isGroup": true,
-      "groupName": "Uplift X Events Pune",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Uplift X Events Pune",
-      "body": "Event Name - Reno Run Event Event Date - 25th December Event Time - 6am to 12pm Location - ACAI M...",
-      "fullBody": "Event Name - Reno Run Event Event Date - 25th December Event Time - 6am to 12pm Location - ACAI M...",
-      "otp": "1000",
-      "date": "16 Dec 2026, 5:31 pm",
-      "dateTime": "16 Dec 2026, 5:31 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422512631
     },
     {
       "id": "msg_1797422518469_dr0gj",
@@ -2811,7 +2131,8 @@
       "date": "16 Dec 2026, 5:31 pm",
       "dateTime": "16 Dec 2026, 5:31 pm",
       "offlineSynced": false,
-      "timestamp": 1797422518460
+      "timestamp": 1797422518460,
+      "dedupKey": "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ pra_chitiiiiiiiiii|https://maps.app.goo.gl/g7hxcjszjqwixjjv6?g_st=ac need 5 hostess for a corporate event time : 2pm..."
     },
     {
       "id": "msg_1797422584333_f74dp",
@@ -2831,7 +2152,8 @@
       "date": "16 Dec 2026, 5:33 pm",
       "dateTime": "16 Dec 2026, 5:33 pm",
       "offlineSynced": false,
-      "timestamp": 1797422584330
+      "timestamp": 1797422584330,
+      "dedupKey": "whatsapp|uplift x events pune|councelling|pls dm - with your profile n full picture in which ur face should be visible"
     },
     {
       "id": "msg_1797422597751_gi18m",
@@ -2851,27 +2173,8 @@
       "date": "16 Dec 2026, 5:33 pm",
       "dateTime": "16 Dec 2026, 5:33 pm",
       "offlineSynced": false,
-      "timestamp": 1797422597748
-    },
-    {
-      "id": "msg_1797422646320_8u4tw",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "WhatsApp",
-      "senderName": "WhatsApp",
-      "compartmentTitle": "WhatsApp",
-      "isGroup": false,
-      "groupName": "",
-      "senderEmail": "",
-      "to": "",
-      "subject": "",
-      "body": "Checking for new messages",
-      "fullBody": "Checking for new messages",
-      "otp": "",
-      "date": "16 Dec 2026, 5:34 pm",
-      "dateTime": "16 Dec 2026, 5:34 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422646318
+      "timestamp": 1797422597748,
+      "dedupKey": "whatsapp|uplift x events pune 2|councelling|pls dm - with your profile n full picture in which ur face should be visible"
     },
     {
       "id": "msg_1797422647055_bhhoy",
@@ -2891,7 +2194,8 @@
       "date": "16 Dec 2026, 5:34 pm",
       "dateTime": "16 Dec 2026, 5:34 pm",
       "offlineSynced": false,
-      "timestamp": 1797422646898
+      "timestamp": 1797422646898,
+      "dedupKey": "whatsapp|uplift x events pune 2|councelling|please dont call!!!!!"
     },
     {
       "id": "del_1797422648738_mmz2d",
@@ -2938,7 +2242,8 @@
       "date": "16 Dec 2026, 5:34 pm",
       "dateTime": "16 Dec 2026, 5:34 pm",
       "offlineSynced": false,
-      "timestamp": 1797422651198
+      "timestamp": 1797422651198,
+      "dedupKey": "whatsapp|uplift x events pune|councelling|please dont call!!!!!"
     },
     {
       "id": "msg_1797422765407_c9v7r",
@@ -2958,7 +2263,8 @@
       "date": "16 Dec 2026, 5:36 pm",
       "dateTime": "16 Dec 2026, 5:36 pm",
       "offlineSynced": false,
-      "timestamp": 1797422765403
+      "timestamp": 1797422765403,
+      "dedupKey": "whatsapp|events pune &mumbai ✨|~ riti✨💗|urgent hiring requirement we are hiring 5 boys and 5 girls for a monthly job."
     },
     {
       "id": "msg_1797422898720_2lbdm",
@@ -2978,107 +2284,8 @@
       "date": "16 Dec 2026, 5:38 pm",
       "dateTime": "16 Dec 2026, 5:38 pm",
       "offlineSynced": false,
-      "timestamp": 1797422898718
-    },
-    {
-      "id": "msg_1797422937308_ka24f",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ krishu😎",
-      "senderName": "~ krishu😎",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "to": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "📷 Sent a photo",
-      "fullBody": "📷 Sent a photo",
-      "otp": "",
-      "date": "16 Dec 2026, 5:38 pm",
-      "dateTime": "16 Dec 2026, 5:38 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422937306
-    },
-    {
-      "id": "msg_1797422937479_vmdk1",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ pra_chitiiiiiiiiii",
-      "senderName": "~ pra_chitiiiiiiiiii",
-      "compartmentTitle": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "isGroup": true,
-      "groupName": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "senderEmail": "",
-      "to": "",
-      "subject": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "body": "https://maps.app.goo.gl/g7HXcjSzJqwixJjV6?g_st=ac Need 5 hostess for a corporate event Time : 2pm...",
-      "fullBody": "https://maps.app.goo.gl/g7HXcjSzJqwixJjV6?g_st=ac Need 5 hostess for a corporate event Time : 2pm...",
-      "otp": "1500",
-      "date": "16 Dec 2026, 5:38 pm",
-      "dateTime": "16 Dec 2026, 5:38 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422937428
-    },
-    {
-      "id": "msg_1797422937546_s00r1",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Councelling",
-      "senderName": "Councelling",
-      "compartmentTitle": "Uplift X Events Pune 2",
-      "isGroup": true,
-      "groupName": "Uplift X Events Pune 2",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Uplift X Events Pune 2",
-      "body": "Please dont call!!!!!",
-      "fullBody": "Please dont call!!!!!",
-      "otp": "",
-      "date": "16 Dec 2026, 5:38 pm",
-      "dateTime": "16 Dec 2026, 5:38 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422937543
-    },
-    {
-      "id": "msg_1797422937685_d5lja",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Councelling",
-      "senderName": "Councelling",
-      "compartmentTitle": "Uplift X Events Pune",
-      "isGroup": true,
-      "groupName": "Uplift X Events Pune",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Uplift X Events Pune",
-      "body": "Please dont call!!!!!",
-      "fullBody": "Please dont call!!!!!",
-      "otp": "",
-      "date": "16 Dec 2026, 5:38 pm",
-      "dateTime": "16 Dec 2026, 5:38 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422937618
-    },
-    {
-      "id": "msg_1797422937686_pqffa",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ Mushira Khan",
-      "senderName": "~ Mushira Khan",
-      "compartmentTitle": "Events pune &mumbai ✨",
-      "isGroup": true,
-      "groupName": "Events pune &mumbai ✨",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Events pune &mumbai ✨",
-      "body": "For 27th event India vs Sri Lanka match at MCA Stadium Timing: 1 PM to midnight until Match ends...",
-      "fullBody": "For 27th event India vs Sri Lanka match at MCA Stadium Timing: 1 PM to midnight until Match ends...",
-      "otp": "",
-      "date": "16 Dec 2026, 5:38 pm",
-      "dateTime": "16 Dec 2026, 5:38 pm",
-      "offlineSynced": false,
-      "timestamp": 1797422937671
+      "timestamp": 1797422898718,
+      "dedupKey": "whatsapp|events pune &mumbai ✨|~ mushira khan|for 27th event india vs sri lanka match at mca stadium timing: 1 pm to midnight until match ends..."
     },
     {
       "id": "call_1797422906112_bk4by_IDLE",
@@ -3128,7 +2335,8 @@
       "date": "16 Dec 2026, 5:43 pm",
       "dateTime": "16 Dec 2026, 5:43 pm",
       "offlineSynced": true,
-      "timestamp": 1797423181554
+      "timestamp": 1797423181554,
+      "dedupKey": "whatsapp|aquif bhaiya||calling…"
     },
     {
       "id": "del_1797423183840_9kwf2",
@@ -3175,7 +2383,8 @@
       "date": "16 Dec 2026, 5:43 pm",
       "dateTime": "16 Dec 2026, 5:43 pm",
       "offlineSynced": true,
-      "timestamp": 1797423186169
+      "timestamp": 1797423186169,
+      "dedupKey": "whatsapp|aquif bhaiya||ringing…"
     },
     {
       "id": "call_1797423181170_33dd1_IDLE",
@@ -3238,86 +2447,6 @@
       "timestamp": 1797423215785
     },
     {
-      "id": "msg_1797423253518_vj1ns",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ krishu😎",
-      "senderName": "~ krishu😎",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "to": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "📷 Sent a photo",
-      "fullBody": "📷 Sent a photo",
-      "otp": "",
-      "date": "16 Dec 2026, 5:44 pm",
-      "dateTime": "16 Dec 2026, 5:44 pm",
-      "offlineSynced": true,
-      "timestamp": 1797423253516
-    },
-    {
-      "id": "msg_1797423253634_0rtq8",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ pra_chitiiiiiiiiii",
-      "senderName": "~ pra_chitiiiiiiiiii",
-      "compartmentTitle": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "isGroup": true,
-      "groupName": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "senderEmail": "",
-      "to": "",
-      "subject": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "body": "https://maps.app.goo.gl/g7HXcjSzJqwixJjV6?g_st=ac Need 5 hostess for a corporate event Time : 2pm...",
-      "fullBody": "https://maps.app.goo.gl/g7HXcjSzJqwixJjV6?g_st=ac\n\n\nNeed 5 hostess for a corporate event \n\nTime : 2pm to 10.30 pm \nDate : 18th december \nPay : 1500 plus food \n\nDresscode : Black blazer , Black trouser, and white shirt with bellies or heels \n\nDM with profile \nNo calls",
-      "otp": "",
-      "date": "16 Dec 2026, 5:44 pm",
-      "dateTime": "16 Dec 2026, 5:44 pm",
-      "offlineSynced": true,
-      "timestamp": 1797423253576
-    },
-    {
-      "id": "msg_1797423253635_9a14d",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Councelling",
-      "senderName": "Councelling",
-      "compartmentTitle": "Uplift X Events Pune 2",
-      "isGroup": true,
-      "groupName": "Uplift X Events Pune 2",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Uplift X Events Pune 2",
-      "body": "Please dont call!!!!!",
-      "fullBody": "Please dont call!!!!!",
-      "otp": "",
-      "date": "16 Dec 2026, 5:44 pm",
-      "dateTime": "16 Dec 2026, 5:44 pm",
-      "offlineSynced": true,
-      "timestamp": 1797423253625
-    },
-    {
-      "id": "msg_1797423253703_cxj4v",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Councelling",
-      "senderName": "Councelling",
-      "compartmentTitle": "Uplift X Events Pune",
-      "isGroup": true,
-      "groupName": "Uplift X Events Pune",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Uplift X Events Pune",
-      "body": "Please dont call!!!!!",
-      "fullBody": "Please dont call!!!!!",
-      "otp": "",
-      "date": "16 Dec 2026, 5:44 pm",
-      "dateTime": "16 Dec 2026, 5:44 pm",
-      "offlineSynced": true,
-      "timestamp": 1797423253646
-    },
-    {
       "id": "msg_1797423433739_9mn95",
       "type": "NOTI_EVENT",
       "app": "whatsapp",
@@ -3335,220 +2464,170 @@
       "date": "16 Dec 2026, 5:47 pm",
       "dateTime": "16 Dec 2026, 5:47 pm",
       "offlineSynced": true,
-      "timestamp": 1797423433736
-    },
-    {
-      "id": "msg_1797423591165_n6t69",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ pra_chitiiiiiiiiii",
-      "senderName": "~ pra_chitiiiiiiiiii",
-      "compartmentTitle": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "isGroup": true,
-      "groupName": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "senderEmail": "",
-      "to": "",
-      "subject": "⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄  𝐄𝐯𝐞𝐧𝐭'𝐬〽️",
-      "body": "https://maps.app.goo.gl/g7HXcjSzJqwixJjV6?g_st=ac Need 5 hostess for a corporate event Time : 2pm...",
-      "fullBody": "https://maps.app.goo.gl/g7HXcjSzJqwixJjV6?g_st=ac\n\n\nNeed 5 hostess for a corporate event \n\nTime : 2pm to 10.30 pm \nDate : 18th december \nPay : 1500 plus food \n\nDresscode : Black blazer , Black trouser, and white shirt with bellies or heels \n\nDM with profile \nNo calls",
-      "otp": "",
-      "date": "16 Dec 2026, 5:49 pm",
-      "dateTime": "16 Dec 2026, 5:49 pm",
-      "offlineSynced": true,
-      "timestamp": 1797423591163
-    },
-    {
-      "id": "msg_1797423591405_8s3kd",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Councelling",
-      "senderName": "Councelling",
-      "compartmentTitle": "Uplift X Events Pune 2",
-      "isGroup": true,
-      "groupName": "Uplift X Events Pune 2",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Uplift X Events Pune 2",
-      "body": "Please dont call!!!!!",
-      "fullBody": "Please dont call!!!!!",
-      "otp": "",
-      "date": "16 Dec 2026, 5:49 pm",
-      "dateTime": "16 Dec 2026, 5:49 pm",
-      "offlineSynced": true,
-      "timestamp": 1797423591210
-    },
-    {
-      "id": "msg_1797423591407_bv13z",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "Councelling",
-      "senderName": "Councelling",
-      "compartmentTitle": "Uplift X Events Pune",
-      "isGroup": true,
-      "groupName": "Uplift X Events Pune",
-      "senderEmail": "",
-      "to": "",
-      "subject": "Uplift X Events Pune",
-      "body": "Please dont call!!!!!",
-      "fullBody": "Please dont call!!!!!",
-      "otp": "",
-      "date": "16 Dec 2026, 5:49 pm",
-      "dateTime": "16 Dec 2026, 5:49 pm",
-      "offlineSynced": true,
-      "timestamp": 1797423591266
-    },
-    {
-      "id": "msg_1797423591411_g71tj",
-      "type": "NOTI_EVENT",
-      "app": "whatsapp",
-      "sender": "~ krutesh ethisa staff",
-      "senderName": "~ krutesh ethisa staff",
-      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "isGroup": true,
-      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "senderEmail": "",
-      "to": "",
-      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
-      "body": "Need 3 girls Work profile - registration and award show Date: 17 Dec Location: Novotel's marol Ti...",
-      "fullBody": "Need 3 girls\nWork profile - registration and award show\nDate: 17 Dec\nLocation:   Novotel's marol \nTime: 8:00am to 10:00pm\nPay: ₹1600+200 if food is not provided \nDon't forget to  carry your tiffin \n Payment 3,4 days \nDrss code: White formal shirt, black formal pant, black blazer , black formal shoes.\nContact :9082346721",
-      "otp": "",
-      "date": "16 Dec 2026, 5:49 pm",
-      "dateTime": "16 Dec 2026, 5:49 pm",
-      "offlineSynced": true,
-      "timestamp": 1797423591362
+      "timestamp": 1797423433736,
+      "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|need 3 girls work profile - registration and award show date: 17 dec location: novotel's marol ti..."
     }
   ],
   "seen_fingerprints": [
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|location: the leela hotel, mumbai work: boys: promoter / helping hand (lifting boxes, masking, and other event work). girls: hostess (registration desk). date: 19 december timing: 7:00 am to 8:30 pm boys: 5 | girls: 3 payment: boys ₹1,700 | girls ₹2,000 breakfast: provided date: 20 december timing: 7:00 am to 2:00 pm boys: 2 | girls: 2 payment: boys ₹1,300 | girls ₹1,600 payment clearance on last day 20 dress code: boys: white formal shirt, black blazer, black formal pants, black formal shoes girls: one-piece dress (below knee length) contact: krutesh - 9082346721|1797416876052",
-    "whatsapp|dhanvee internship cohort|all those who have completed application on dhanvee.info/apply and if your application still shows under review please write an email to admin@dhanvee.info. we are finalizing the list|1797417130679",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|need experienced professional - 24 boys location- oxford golf club helipad date - 19 dec 2026 work - vip guest management pay dm me time - 3.45pm to 12am dresscode - formal with blazer food provided|1797417130794",
-    "whatsapp|muskan|like and subscribe kre|1797417130813",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|location: the leela hotel, mumbai work: boys: promoter / helping hand (lifting boxes, masking, and other event work). girls: hostess (registration desk). date: 19 december timing: 7:00 am to 8:30 pm boys: 5 | girls: 3 payment: boys ₹1,700 | girls ₹2,000 breakfast: provided date: 20 december timing: 7:00 am to 2:00 pm boys: 2 | girls: 2 payment: boys ₹1,300 | girls ₹1,600 payment clearance on last day 20 dress code: boys: white formal shirt, black blazer, black formal pants, black formal shoes girls: one-piece dress (below knee length) contact: krutesh - 9082346721|1797417130959",
-    "whatsapp|muskan|chatgpt|1797417286829",
-    "whatsapp|dhanvee internship cohort|all those who have completed application on dhanvee.info/apply and if your application still shows under review please write an email to admin@dhanvee.info. we are finalizing the list|1797417450613",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|need experienced professional - 24 boys location- oxford golf club helipad date - 19 dec 2026 work - vip guest management pay dm me time - 3.45pm to 12am dresscode - formal with blazer food provided|1797417450674",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|location: the leela hotel, mumbai work: boys: promoter / helping hand (lifting boxes, masking, and other event work). girls: hostess (registration desk). date: 19 december timing: 7:00 am to 8:30 pm boys: 5 | girls: 3 payment: boys ₹1,700 | girls ₹2,000 breakfast: provided date: 20 december timing: 7:00 am to 2:00 pm boys: 2 | girls: 2 payment: boys ₹1,300 | girls ₹1,600 payment clearance on last day 20 dress code: boys: white formal shirt, black blazer, black formal pants, black formal shoes girls: one-piece dress (below knee length) contact: krutesh - 9082346721|1797417450761",
-    "whatsapp|muskan|or ye dusra h|1797417484115",
-    "whatsapp|muskan|baapre|1797417496710",
-    "gmail|lovable|new email welcome back, your projects are right where you left them the newest lovable features since your...|1797417515023",
-    "whatsapp|muskan|isko h kr|1797417533830",
-    "whatsapp|muskan|ye dusra h|1797417536395",
-    "whatsapp|opendive india|amazing man!|1797417540285",
-    "whatsapp|opendive india|coolll 🔥|1797417562176",
-    "whatsapp|opendive india|i would like 2 changes to this personally..... 1. name: something other than \"opendive\" or \"freedive\"..... it should be something cool 2. it's written in python and its probably more bloated than it needs to be..... we could have made a very lightweight self contained binary.|1797417735929",
-    "whatsapp|opendive india|just something to consider|1797417750193",
-    "whatsapp|muskan|achaa|1797417787959",
-    "whatsapp|muskan|or koi aasan batana app|1797417796194",
-    "whatsapp|dhanvee internship cohort|all those who have completed application on dhanvee.info/apply and if your application still shows under review please write an email to admin@dhanvee.info. we are finalizing the list|1797417804776",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|need experienced professional - 24 boys location- oxford golf club helipad date - 19 dec 2026 work - vip guest management pay dm me time - 3.45pm to 12am dresscode - formal with blazer food provided|1797417805067",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|location: the leela hotel, mumbai work: boys: promoter / helping hand (lifting boxes, masking, and other event work). girls: hostess (registration desk). date: 19 december timing: 7:00 am to 8:30 pm boys: 5 | girls: 3 payment: boys ₹1,700 | girls ₹2,000 breakfast: provided date: 20 december timing: 7:00 am to 2:00 pm boys: 2 | girls: 2 payment: boys ₹1,300 | girls ₹1,600 payment clearance on last day 20 dress code: boys: white formal shirt, black blazer, black formal pants, black formal shoes girls: one-piece dress (below knee length) contact: krutesh - 9082346721|1797417805475",
-    "whatsapp|opendive india|just something to consider..... we can discuss if you are open to discussion|1797417805624",
-    "whatsapp|muskan|or koi aasan batana app|1797417805654",
-    "gmail|himanshu | gradient lear.|new email session 2 assignment: data analysis diagnostic mini project | winter data analytics bootcamp dear ammar raisahmad mulla, thank you for attending session 2 of the winter data analytics bootcamp, \"master sql for data analytics: basics to advanced.\" to help you apply what you learnt, we have prepared a data analysis diagnostic mini project. it is based on a real-world business scenario and lets you work through a problem the way a data analyst would on the job. the google drive folder below contains everything you need: da mini project (case study and tasks) funnel_leads_and_spend.csv adpulse_campaigns.csv access the files here: google drive link how to complete the assignment: read the da mini project document carefully. analyse both datasets using sql. complete all the tasks outlined in the project. upload your work to a google drive folder and set access to \"anyone with the link can view.\" submit the folder link through the submission form. submission form: click here why this matters: when you finish this pr|1797418155908",
-    "whatsapp|opendive india|once fully code completed we move to cursor|1797418207749",
-    "whatsapp|muskan|nhi|1797418270014",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|🚨 urgent requirement – 2 male promoters 📍 location: phoenix mall, viman nagar, pune 📅 activity dates: 18th december to 28th december ⏰ timing: 1:30 pm to 10:00 pm 🍽️ break: 1 hour lunch break 👥 requirement: 2 male promoters 💰 payment: ₹1,000 per day (all-inclusive) 💳 payment clearance: within 1 week after activity completion. work profile: * mall activity management * overall coordination * managing and handling activity operations ⚠️ important: * no last-minute backouts allowed. * if you back out after confirmation, no payment will be provided. 📩 interested candidates, dm your profile. ❌ no calls – profile only.|1797418279444",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|🚨 urgent requirement – 2 male promoters 📍 location: phoenix mall, viman nagar, pune 📅 activity dates: 18th december to 28th december ⏰ timing: 1:30 pm to 10:00 pm 🍽️ break: 1 hour lunch break 👥 requirement: 2 male promoters 💰 payment: ₹1,000 per day (all-inclusive) 💳 payment clearance: within 1 week after activity completion. work profile: * mall activity management * overall coordination * managing and handling activity operations ⚠️ important: * no last-minute backouts allowed. * if you back out after confirmation, no payment will be provided. 📩 interested candidates, dm your profile. ❌ no calls – profile only.|1797418304911",
-    "whatsapp|events pune &mumbai ✨|🔗 hostesses · mumbai | 📢 requirement – hostesses (male & female) location: mumbai date: 6–10 january 2027 timing: 8:00 am to 7:30 pm payment: • boys: ₹1,000 / day • girls: ₹1,200 / day openings: 20 girls · 20 boys apply here: https://zyncoapp.in/j/3gmfjxd find work or hire talent for free on zynco|1797418348883",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|🔗 hostesses · mumbai | 📢 requirement – hostesses (male & female) location: mumbai date: 6–10 january 2027 timing: 8:00 am to 7:30 pm payment: • boys: ₹1,000 / day • girls: ₹1,200 / day openings: 20 girls · 20 boys apply here: https://zyncoapp.in/j/3gmfjxd find work or hire talent for free on zynco|1797418362684",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|🚨 urgent requirement – 2 male promoters 📍 location: phoenix mall, viman nagar, pune 📅 activity dates: 18th december to 28th december ⏰ timing: 1:30 pm to 10:00 pm 🍽️ break: 1 hour lunch break 👥 requirement: 2 male promoters 💰 payment: ₹1,000 per day (all-inclusive) 💳 payment clearance: within 1 week after activity completion. work profile: * mall activity management * overall coordination * managing and handling activity operations ⚠️ important: * no last-minute backouts allowed. * if you back out after confirmation, no payment will be provided. 📩 interested candidates, dm your profile. ❌ no calls – profile only.|1797418391489",
-    "whatsapp|events pune &mumbai ✨|🔗 hostesses · mumbai | 📢 requirement – hostesses (male & female) location: mumbai date: 6–10 january 2027 timing: 8:00 am to 7:30 pm payment: • boys: ₹1,000 / day • girls: ₹1,200 / day openings: 20 girls · 20 boys apply here: https://zyncoapp.in/j/3gmfjxd find work or hire talent for free on zynco|1797418391499",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|🔗 hostesses · mumbai | 📢 requirement – hostesses (male & female) location: mumbai date: 6–10 january 2027 timing: 8:00 am to 7:30 pm payment: • boys: ₹1,000 / day • girls: ₹1,200 / day openings: 20 girls · 20 boys apply here: https://zyncoapp.in/j/3gmfjxd find work or hire talent for free on zynco|1797418391520",
-    "whatsapp|muskan|are bat kri thi tuba baji se|1797418412694",
-    "whatsapp|muskan|isliye ruk gai thi|1797418418771",
-    "whatsapp|muskan|tu kb jara|1797418421633",
-    "gmail|google|new email security alert a new sign-in on windows ammarkhan6211@gmail.com we noticed a new sign-in to your google account on a windows device. if this was you, you don’t need to do anything. if not, we’ll help you secure your account. check activity you can also see security activity at https://myaccount.google.com/notifications you received this email to let you know about important changes to your google account and services. © 2026 google llc, 1600 amphitheatre parkway, mountain view, ca 94043, usa|1797418640425",
-    "gmail|google|new email ✅ ammar, finish setting up your windows with google finish your setup ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌|1797418701656",
-    "whatsapp|opendive india|that's amazing! for whatever minimal graphics artifacts we need, we can make it in lvgl rust bindings. i am at work now..... i will look into the code when i reach home. very excited!|1797418734584",
-    "messages|contact|messages is doing work in the background|1797419346443",
-    "messages|jd-boiind-s|rs.30.00 debited a/cxx9698 and credited to shubh krishna supermarket via upi ref no 806332537015 on 16dec26. call 18001031906, if not done by you. -boi|1797419348246",
-    "whatsapp|whatsapp|checking for new messages|1797419414633",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|2 male event helpers needed event support 💰 ₹400 per day for only 3 hours each day 🗓️ sat 19 dec-sun 20 dec 2026 ⏰ 9:30 am - 12:30 pm 📍 kishanchand valecha sabhagruha, juhu https://www.google.com/maps/place/19.11189,72.83205 🗣️ english, hindi, marathi 👕 white shirt, black formal pant with black formal shoes 📝 a customer is setting up a stall and requires 2 assistants for event support, including packing, unpacking new stock, and moving items on 20th dec - timing is from 7:30 pm - 10:30 pm per day payment will be 400 click to express interest: https://beegle.app/ehsr/s2226000021 or dm me|1797419416218",
-    "whatsapp|whatsapp|checking for new messages|1797419441981",
-    "whatsapp|opendive india|btw if it's written in python why isn't it already cross platform? didn't the freefall repo maintainer use something like tkinter or something for making the graphics artifacts and the app? what's being used for these?|1797419443086",
-    "whatsapp|opendive india|let's create a community?|1797419460219",
-    "whatsapp|opendive india|@⁨~~harsh⁩|1797419498705",
-    "whatsapp|opendive india|?|1797419499902",
-    "whatsapp|opendive india|for github project or update or testing|1797419516399",
-    "whatsapp|muskan|calling…|1797419615213",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|2 male event helpers needed event support 💰 ₹400 per day for only 3 hours each day 🗓️ sat 19 dec-sun 20 dec 2026 ⏰ 9:30 am - 12:30 pm 📍 kishanchand valecha sabhagruha, juhu https://www.google.com/maps/place/19.11189,72.83205 🗣️ english, hindi, marathi 👕 white shirt, black formal pant with black formal shoes 📝 a customer is setting up a stall and requires 2 assistants for event support, including packing, unpacking new stock, and moving items on 20th dec - timing is from 7:30 pm - 10:30 pm per day payment will be 400 click to express interest: https://beegle.app/ehsr/s2226000021 or dm me|1797419619352",
-    "whatsapp|uplift x events|🔗 uplift x events! on instagram: \"🏏 volunteer call, … | 🏏 volunteer call, pune! 🇮🇳 hey everyone! 👋 we're looking for volunteers for india vs sri lanka, 3rd t20i right here in pune. if you love cricket and want to be part of the action behind the scenes, this one's for you 💙 📅 sunday, 27th december 📍 mca stadium, gahunje, pune how to join: 1️⃣ open the post 👇 https://www.instagram.com/p/dhad4uisk8h/ 2️⃣ follow the page 3️⃣ dm \"interested\" 4️⃣ we'll share the registration link in your dm 📩 ⏳ limited spots, so dm soon! and do forward this to your cricket-crazy friends 🙌|1797419619421",
-    "whatsapp|muskan|ringing…|1797419620654",
-    "whatsapp|events pune &mumbai ✨|🚨 urgent requirement – 100 volunteers 🚨 📍 location: jio bkc, mumbai 📅 dates: 27th – 28th january 2027 👥 requirement: 100 volunteers ⏰ timing: 7:00 am – 7:00 pm (12 hours) 👔 dress code: formal outfit with coat work responsibilities: • guest management • exhibition visit assistance • visitor coordination ⚠️ important instructions: • professional and well-groomed volunteers required. • punctuality is mandatory. • no last-minute cancellations. payment.700 coordinator must come|1797419673401",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 sent a photo|1797419771300",
-    "whatsapp|hackora|🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797419922453",
-    "whatsapp|hackora|~ sharmaa: 🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797419922455",
-    "whatsapp|aryan (it)|📷 sent 1 photo|1797419944135",
-    "whatsapp|hackora|🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797419944137",
-    "whatsapp|aryan (it)|📷 sent 2 photos|1797419944456",
-    "whatsapp|aryan (it)|📷 sent 3 photos|1797419944817",
-    "whatsapp|aryan (it)|bhai sunna|1797419962110",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 sent a photo|1797420136988",
-    "whatsapp|hackora|🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797420174983",
-    "whatsapp|aryan (it)|bhai sunna|1797420175020",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 sent a photo|1797420175048",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|need 2 boy date - 19 and 20 dec location - pimple saudagar time - 1pm to 8pm work. - iim exam inviligator dc - any pay 700|1797420280224",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|need 1 female professional anchor for real estate event.its a podcast of channel partner. anchor must knowledge of real estate and marathi language. date 22,23 dec location: kothrud pune payment: 8k time:10-5 clearance within 15 days|1797420410017",
-    "gmail|internshala|update: ammar, applications for firstcry are live | confirm your application hey ammar, what if your next college flex came with a payslip? 👀 your chance to make that happen is here. applications for semester side quest are live! explore 3,500+ verified internships across 2,400+ companies, including meesho, firstcry, decathlon, delhivery, astrotalk and more. find opportunities that fit your college life, with: stipends up to ₹80,000/month. work-from-home, flexible and on-site options. beginner-friendly roles, including opportunities that don't require prior experience. build real-world skills, add experience to your resume and earn while you're still in college. click here or use the button below to participate now and start referring your friends. apply now having trouble reading this email? view it in your browser. our address: scholiverse educare private limited, 901 a/b, iris tech park, sector 48, sohna road, gurgaon, india - 122018 not interested right now? unsubscribe here. privacy policy.|1797420861950",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|2 runner boys (overall event management time - 10:00 am - 10:00 pm date: 19th december location: westin powai dresscode: blue jeans tshirt provided pay: 1500 food will not be provided by contact at the given number contact +91 84500 70778|1797421139055",
-    "whatsapp|whatsapp|checking for new messages|1797421358360",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|bol patkan 6 vajat aale|1797421359153",
-    "whatsapp|hackora|🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797421395174",
-    "whatsapp|aryan (it)|bhai sunna|1797421395199",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|need 1 female professional anchor for real estate event.its a podcast of channel partner. anchor must knowledge of real estate and marathi language. date 22,23 dec location: kothrud pune payment: 8k time:10-5 clearance within 15 days|1797421395340",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|2 runner boys (overall event management time - 10:00 am - 10:00 pm date: 19th december location: westin powai dresscode: blue jeans tshirt provided pay: 1500 food will not be provided by contact at the given number contact +91 84500 70778|1797421395415",
-    "whatsapp|physics wallah|hi ammar 👋 just following up! hope you’ve had some time to think over our discussion 📞✨ have you made a decision yet for your gate preparation? if anything’s still unclear, feel free to revert here, we’ll connect with you asap 😊 here to support you anytime! – team physics wallah 🚀|1797421629713",
-    "whatsapp|hackora|🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797421672345",
-    "whatsapp|aryan (it)|bhai sunna|1797421672402",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|need 1 female professional anchor for real estate event.its a podcast of channel partner. anchor must knowledge of real estate and marathi language. date 22,23 dec location: kothrud pune payment: 8k time:10-5 clearance within 15 days|1797421672589",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|2 runner boys (overall event management time - 10:00 am - 10:00 pm date: 19th december location: westin powai dresscode: blue jeans tshirt provided pay: 1500 food will not be provided by contact at the given number contact +91 84500 70778|1797421672733",
-    "whatsapp|physics wallah|hi ammar 👋 just following up! hope you’ve had some time to think over our discussion 📞✨ have you made a decision yet for your gate preparation? if anything’s still unclear, feel free to revert here, we’ll connect with you asap 😊 here to support you anytime! – team physics wallah 🚀|1797421672802",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|req done|1797421702167",
-    "whatsapp|hackora|🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797421727580",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|need 1 female professional anchor for real estate event.its a podcast of channel partner. anchor must knowledge of real estate and marathi language. date 22,23 dec location: kothrud pune payment: 8k time:10-5 clearance within 15 days|1797421727664",
-    "whatsapp|physics wallah|hi ammar 👋 just following up! hope you’ve had some time to think over our discussion 📞✨ have you made a decision yet for your gate preparation? if anything’s still unclear, feel free to revert here, we’ll connect with you asap 😊 here to support you anytime! – team physics wallah 🚀|1797421727680",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|req done|1797421727724",
-    "whatsapp|hackora|🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797421770930",
-    "whatsapp|aryan (it)|ha|1797421770935",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|17 - 18 dec morning 8am to 7 pm auto cluster pimpri chinchwad dc formal registration work only|1797421790907",
-    "whatsapp|hackora|~ sharmaa: 🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tfjy29gr0z|1797421931645",
-    "whatsapp|aryan (it)|calling…|1797421932305",
-    "whatsapp|aryan (it)|ringing…|1797421934409",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 ✨urgent requirement need 20 boys and 20 girls✨ event name :- iijs bharat signature 2027 date :- 6 jan to 10 jan or 7 jan to 11 jan ( confirm to be decided ) 1st day will be briefing day and rest will be event days timings :- 7.30am reporting 30 mins buffer time to get ready 8.00am to 7.30pm event timings (30 mins in-between lunch break) venue :- 1) nesco , goregaon east , mumbai 2) jio world convention centre , bkc , mumbai (any one to be decided by client after selection) work :- job profile's* - • being at the information kiosk • registration & operating computer ( basic ) • directing & guiding guests / visitors to desired stalls , lounges , halls etc. • ushering • and other assistance anyone can be selected for any job , it's up to the client to select. dresscode for boys :- white shirt , black blazer and black formal pant and black formal shoes with proper grooming neat and clean. dresscode for girls :- white shirt/inner , black skirt , black blazer and black formal bellies…|1797422040589",
-    "whatsapp|abhishek thakre (it) raisoni|calling…|1797422181656",
-    "whatsapp|abhishek thakre (it) raisoni|ringing…|1797422183198",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 sent a photo|1797422251143",
-    "whatsapp|uplift x events pune 2|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai mills , pune job role - registration, guest engagement and photo op dress code - black formals with blazer pay - 1000 3 girls & 1 boy it’s ‘reno run event’ for oppo in the morning. basically, one girl will be at the registration, two girls will be carrying the new smartphone so that people can engage with it and use its features and one boy will be at a photo op christmas tree. contact-9685954663|1797422254273",
-    "whatsapp|uplift x events pune|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai mills , pune job role - registration, guest engagement and photo op dress code - black formals with blazer pay - 1000 3 girls & 1 boy it’s ‘reno run event’ for oppo in the morning. basically, one girl will be at the registration, two girls will be carrying the new smartphone so that people can engage with it and use its features and one boy will be at a photo op christmas tree. contact-9685954663|1797422279468",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 sent a photo|1797422338473",
-    "whatsapp|uplift x events pune|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai mills , pune job role - registration, guest engagement and photo op dress code - black formals with blazer pay - 1000 3 girls & 1 boy it’s ‘reno run event’ for oppo in the morning. basically, one girl will be at the registration, two girls will be carrying the new smartphone so that people can engage with it and use its features and one boy will be at a photo op christmas tree. contact-9685954663|1797422338572",
-    "whatsapp|uplift x events pune 2|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai mills , pune job role - registration, guest engagement and photo op dress code - black formals with blazer pay - 1000 3 girls & 1 boy it’s ‘reno run event’ for oppo in the morning. basically, one girl will be at the registration, two girls will be carrying the new smartphone so that people can engage with it and use its features and one boy will be at a photo op christmas tree. contact-9685954663|1797422338525",
-    "whatsapp|uplift x events pune 2|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai mills , pune job role - registration, guest engagement and photo op dress code - black formals with blazer pay - 1000 3 girls & 1 boy it’s ‘reno run event’ for oppo in the morning. basically, one girl will be at the registration, two girls will be carrying the new smartphone so that people can engage with it and use its features and one boy will be at a photo op christmas tree. contact-9685954663|1797422512621",
-    "whatsapp|uplift x events pune|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai mills , pune job role - registration, guest engagement and photo op dress code - black formals with blazer pay - 1000 3 girls & 1 boy it’s ‘reno run event’ for oppo in the morning. basically, one girl will be at the registration, two girls will be carrying the new smartphone so that people can engage with it and use its features and one boy will be at a photo op christmas tree. contact-9685954663|1797422512631",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 sent a photo|1797422512589",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|https://maps.app.goo.gl/g7hxcjszjqwixjjv6?g_st=ac need 5 hostess for a corporate event time : 2pm to 10.30 pm date : 18th december pay : 1500 plus food dresscode : black blazer , black trouser, and white shirt with bellies or heels dm with profile no calls|1797422518460",
-    "whatsapp|uplift x events pune|pls dm - with your profile n full picture in which ur face should be visible|1797422584330",
-    "whatsapp|uplift x events pune 2|pls dm - with your profile n full picture in which ur face should be visible|1797422597748",
-    "whatsapp|whatsapp|checking for new messages|1797422646318",
-    "whatsapp|uplift x events pune 2|please dont call!!!!!|1797422646898",
-    "whatsapp|uplift x events pune|please dont call!!!!!|1797422651198",
-    "whatsapp|events pune &mumbai ✨|urgent hiring requirement we are hiring 5 boys and 5 girls for a monthly job. work: pre-sales calling location: kohinoor pride portal, s.b. road salary: ₹20,000 per month working hours: 10:00 am to 7:00 pm job type: full-time / monthly job interview: tomorrow at 10:00 am. interested candidates are requested to share their updated resume and photo urgently. please confirm your availability as soon as possible.|1797422765403",
-    "whatsapp|events pune &mumbai ✨|for 27th event india vs sri lanka match at mca stadium timing: 1 pm to midnight until match ends you will have to attend the brief one day prior formals with trousers pay:1700/- (dinner provided) revert asap need 10 female hostess revert asap with profiles. no calls travel provided from shivaji nagar|1797422898718",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 sent a photo|1797422937306",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|https://maps.app.goo.gl/g7hxcjszjqwixjjv6?g_st=ac need 5 hostess for a corporate event time : 2pm to 10.30 pm date : 18th december pay : 1500 plus food dresscode : black blazer , black trouser, and white shirt with bellies or heels dm with profile no calls|1797422937428",
-    "whatsapp|uplift x events pune 2|please dont call!!!!!|1797422937543",
-    "whatsapp|uplift x events pune|please dont call!!!!!|1797422937618",
-    "whatsapp|events pune &mumbai ✨|for 27th event india vs sri lanka match at mca stadium timing: 1 pm to midnight until match ends you will have to attend the brief one day prior formals with trousers pay:1700/- (dinner provided) revert asap need 10 female hostess revert asap with profiles. no calls travel provided from shivaji nagar|1797422937671",
-    "whatsapp|aquif bhaiya|calling…|1797423181554",
-    "whatsapp|aquif bhaiya|ringing…|1797423186169",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 sent a photo|1797423253516",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|https://maps.app.goo.gl/g7hxcjszjqwixjjv6?g_st=ac need 5 hostess for a corporate event time : 2pm to 10.30 pm date : 18th december pay : 1500 plus food dresscode : black blazer , black trouser, and white shirt with bellies or heels dm with profile no calls|1797423253576",
-    "whatsapp|uplift x events pune 2|please dont call!!!!!|1797423253625",
-    "whatsapp|uplift x events pune|please dont call!!!!!|1797423253646",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|need 3 girls work profile - registration and award show date: 17 dec location: novotel's marol time: 8:00am to 10:00pm pay: ₹1600+200 if food is not provided don't forget to carry your tiffin payment 3,4 days drss code: white formal shirt, black formal pant, black blazer , black formal shoes. contact :9082346721|1797423433736",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|https://maps.app.goo.gl/g7hxcjszjqwixjjv6?g_st=ac need 5 hostess for a corporate event time : 2pm to 10.30 pm date : 18th december pay : 1500 plus food dresscode : black blazer , black trouser, and white shirt with bellies or heels dm with profile no calls|1797423591163",
-    "whatsapp|uplift x events pune 2|please dont call!!!!!|1797423591210",
-    "whatsapp|uplift x events pune|please dont call!!!!!|1797423591266",
-    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|need 3 girls work profile - registration and award show date: 17 dec location: novotel's marol time: 8:00am to 10:00pm pay: ₹1600+200 if food is not provided don't forget to carry your tiffin payment 3,4 days drss code: white formal shirt, black formal pant, black blazer , black formal shoes. contact :9082346721|1797423591362"
-  ]
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|location: the leela hotel, mumbai work: boys: promoter / helping hand (lifting boxes, masking, an...|1797416876052",
+    "whatsapp|dhanvee internship cohort|~ ain sharma abhinav|all those who have completed application on dhanvee.info/apply and if your application still show...|1797417130679",
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ h|need experienced professional - 24 boys location- oxford golf club helipad date - 19 dec 2026 wor...|1797417130794",
+    "whatsapp|muskan||like and subscribe kre|1797417130813",
+    "whatsapp|muskan||chatgpt|1797417286829",
+    "whatsapp|muskan||or ye dusra h|1797417484115",
+    "whatsapp|muskan||baapre|1797417496710",
+    "gmail|lovable||new email welcome back, your projects are right where you left them the newest lovable features since your...|1797417515023",
+    "whatsapp|muskan||isko h kr|1797417533830",
+    "whatsapp|muskan||ye dusra h|1797417536395",
+    "whatsapp|opendive india|~ mesum|amazing man!|1797417540285",
+    "whatsapp|opendive india|~ mathews|coolll 🔥|1797417562176",
+    "whatsapp|opendive india|~ mesum|i would like 2 changes to this personally.....|1797417735929",
+    "whatsapp|opendive india|~ mesum|just something to consider|1797417750193",
+    "whatsapp|muskan||achaa|1797417787959",
+    "whatsapp|muskan||or koi aasan batana app|1797417796194",
+    "whatsapp|opendive india|~ mesum|just something to consider.....|1797417805624",
+    "gmail|himanshu | gradient lear.||session 2 assignment: data analysis diagnostic mini project | winter data analytics bootcamp session 2 assignment: data analysis diagnostic mini project | winter data analytics bootcamp dear ammar raisahmad mulla, thank you for attending session 2 of the winter data analytics bootcamp, \"master sql for data analytics: basics to advanced.\" to help you apply what you learnt, we have prepared a data analysis diagnostic mini project. it is based on a real-world business scenario and lets you work through a problem the way a data analyst would on the job. the google drive folder below contains everything you need: da mini project (case study and tasks) funnel_leads_and_spend.csv adpulse_campaigns.csv access the files here: google drive link how to complete the assignment: read the da mini project document carefully. analyse both datasets using sql. complete all the tasks outlined in the project. upload your work to a google drive folder and set access to \"anyone with the link can view.\" submit the folder link through the submission form. submission form: click here why this matters: when you finish this pr|1797418155908",
+    "whatsapp|opendive india|~ ~harsh|once fully code completed we move to cursor|1797418207749",
+    "whatsapp|muskan||nhi|1797418270014",
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ chaitu|🚨 urgent requirement – 2 male promoters 📍 location: phoenix mall, viman nagar, pune 📅 activity da...|1797418279444",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ chaitu|🚨 urgent requirement – 2 male promoters 📍 location: phoenix mall, viman nagar, pune 📅 activity da...|1797418304911",
+    "whatsapp|events pune &mumbai ✨|~ zyncoapp.in|🔗 hostesses · mumbai | 📢 requirement – hostesses (male & female) location: mumbai date: 6–10 janu...|1797418348883",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ zyncoapp.in|🔗 hostesses · mumbai | 📢 requirement – hostesses (male & female) location: mumbai date: 6–10 janu...|1797418362684",
+    "whatsapp|muskan||are bat kri thi tuba baji se|1797418412694",
+    "whatsapp|muskan||isliye ruk gai thi|1797418418771",
+    "whatsapp|muskan||tu kb jara|1797418421633",
+    "gmail|google||security alert security alert a new sign-in on windows ammarkhan6211@gmail.com we noticed a new sign-in to your google account on a windows device. if this was you, you don’t need to do anything. if not, we’ll help you secure your account. check activity you can also see security activity at https://myaccount.google.com/notifications you received this email to let you know about important changes to your google account and services. © 2026 google llc, 1600 amphitheatre parkway, mountain view, ca 94043, usa|1797418640425",
+    "gmail|google||✅ ammar, finish setting up your windows with google ✅ ammar, finish setting up your windows with google finish your setup ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌|1797418701656",
+    "whatsapp|opendive india|~ mesum|that's amazing!|1797418734584",
+    "messages|contact||messages is doing work in the background|1797419346443",
+    "messages|jd-boiind-s||rs.30.00 debited a/cxx9698 and credited to shubh krishna supermarket via upi ref no 806332537015...|1797419348246",
+    "whatsapp|whatsapp||checking for new messages|1797419414633",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ beegle|2 male event helpers needed event support 💰 ₹400 per day for only 3 hours each day 🗓️ sat 19 dec-...|1797419416218",
+    "whatsapp|opendive india|~ mesum|btw if it's written in python why isn't it already cross platform?|1797419443086",
+    "whatsapp|opendive india|~ sharmaa|let's create a community?|1797419460219",
+    "whatsapp|opendive india|~ sharmaa|@⁨~~harsh⁩|1797419498705",
+    "whatsapp|opendive india|~ sharmaa|?|1797419499902",
+    "whatsapp|opendive india|~ sharmaa|for github project or update or testing|1797419516399",
+    "whatsapp|muskan||calling…|1797419615213",
+    "whatsapp|uplift x events|~ uplift x events|🔗 uplift x events!|1797419619421",
+    "whatsapp|muskan||ringing…|1797419620654",
+    "whatsapp|events pune &mumbai ✨|~ imran mulani|🚨 urgent requirement – 100 volunteers 🚨 📍 location: jio bkc, mumbai 📅 dates: 27th – 28th january...|1797419673401",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ rk placement services|📷 sent a photo|1797419771300",
+    "whatsapp|hackora|~ sharmaa|🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tf...|1797419922453",
+    "whatsapp|hackora||~ sharmaa: 🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029v...|1797419922455",
+    "whatsapp|aryan (it)||📷 sent 1 photo|1797419944135",
+    "whatsapp|aryan (it)||📷 sent 2 photos|1797419944456",
+    "whatsapp|aryan (it)||📷 sent 3 photos|1797419944817",
+    "whatsapp|aryan (it)||bhai sunna|1797419962110",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ rohit sharma|📷 sent a photo|1797420136988",
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ ~vinay|need 2 boy date - 19 and 20 dec location - pimple saudagar time - 1pm to 8pm work.|1797420280224",
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ triptee insight hub|need 1 female professional anchor for real estate event.its a podcast of channel partner.|1797420410017",
+    "gmail|internshala||update: ammar, applications for firstcry are live | confirm your application hey ammar, what if your next college flex came with a payslip? 👀 your chance to make that happen is here. applications for semester side quest are live! explore 3,500+ verified internships across 2,400+ companies, including meesho, firstcry, decathlon, delhivery, astrotalk and more. find opportunities that fit your college life, with: stipends up to ₹80,000/month. work-from-home, flexible and on-site options. beginner-friendly roles, including opportunities that don't require prior experience. build real-world skills, add experience to your resume and earn while you're still in college. click here or use the button below to participate now and start referring your friends. apply now having trouble reading this email? view it in your browser. our address: scholiverse educare private limited, 901 a/b, iris tech park, sector 48, sohna road, gurgaon, india - 122018 not interested right now? unsubscribe here. privacy policy.|1797420861950",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ yash bheda|2 runner boys (overall event management time - 10:00 am - 10:00 pm date: 19th december location:...|1797421139055",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ sai salunkhe|bol patkan 6 vajat aale|1797421359153",
+    "whatsapp|physics wallah||hi ammar 👋 just following up!|1797421629713",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ yash bheda|req done|1797421702167",
+    "whatsapp|aryan (it)||ha|1797421770935",
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ kshitija m|17 - 18 dec morning 8am to 7 pm auto cluster pimpri chinchwad dc formal registration work only|1797421790907",
+    "whatsapp|aryan (it)||calling…|1797421932305",
+    "whatsapp|aryan (it)||ringing…|1797421934409",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ dev shah ~|📷 ✨urgent requirement need 20 boys and 20 girls✨ event name :- iijs bharat signature 2027 date :-...|1797422040589",
+    "whatsapp|abhishek thakre (it) raisoni||calling…|1797422181656",
+    "whatsapp|abhishek thakre (it) raisoni||ringing…|1797422183198",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krishu😎|📷 sent a photo|1797422251143",
+    "whatsapp|uplift x events pune 2|councelling|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai m...|1797422254273",
+    "whatsapp|uplift x events pune|councelling|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai m...|1797422279468",
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ pra_chitiiiiiiiiii|https://maps.app.goo.gl/g7hxcjszjqwixjjv6?g_st=ac need 5 hostess for a corporate event time : 2pm...|1797422518460",
+    "whatsapp|uplift x events pune|councelling|pls dm - with your profile n full picture in which ur face should be visible|1797422584330",
+    "whatsapp|uplift x events pune 2|councelling|pls dm - with your profile n full picture in which ur face should be visible|1797422597748",
+    "whatsapp|uplift x events pune 2|councelling|please dont call!!!!!|1797422646898",
+    "whatsapp|uplift x events pune|councelling|please dont call!!!!!|1797422651198",
+    "whatsapp|events pune &mumbai ✨|~ riti✨💗|urgent hiring requirement we are hiring 5 boys and 5 girls for a monthly job.|1797422765403",
+    "whatsapp|events pune &mumbai ✨|~ mushira khan|for 27th event india vs sri lanka match at mca stadium timing: 1 pm to midnight until match ends...|1797422898718",
+    "whatsapp|aquif bhaiya||calling…|1797423181554",
+    "whatsapp|aquif bhaiya||ringing…|1797423186169",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|need 3 girls work profile - registration and award show date: 17 dec location: novotel's marol ti...|1797423433736"
+  ],
+  "seen_dedup_keys": {
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|location: the leela hotel, mumbai work: boys: promoter / helping hand (lifting boxes, masking, an...": 1797416876052,
+    "whatsapp|dhanvee internship cohort|~ ain sharma abhinav|all those who have completed application on dhanvee.info/apply and if your application still show...": 1797417130679,
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ h|need experienced professional - 24 boys location- oxford golf club helipad date - 19 dec 2026 wor...": 1797417130794,
+    "whatsapp|muskan||like and subscribe kre": 1797417130813,
+    "whatsapp|muskan||chatgpt": 1797417286829,
+    "whatsapp|muskan||or ye dusra h": 1797417484115,
+    "whatsapp|muskan||baapre": 1797417496710,
+    "gmail|lovable||new email welcome back, your projects are right where you left them the newest lovable features since your...": 1797417515023,
+    "whatsapp|muskan||isko h kr": 1797417533830,
+    "whatsapp|muskan||ye dusra h": 1797417536395,
+    "whatsapp|opendive india|~ mesum|amazing man!": 1797417540285,
+    "whatsapp|opendive india|~ mathews|coolll 🔥": 1797417562176,
+    "whatsapp|opendive india|~ mesum|i would like 2 changes to this personally.....": 1797417735929,
+    "whatsapp|opendive india|~ mesum|just something to consider": 1797417750193,
+    "whatsapp|muskan||achaa": 1797417787959,
+    "whatsapp|muskan||or koi aasan batana app": 1797417796194,
+    "whatsapp|opendive india|~ mesum|just something to consider.....": 1797417805624,
+    "gmail|himanshu | gradient lear.||session 2 assignment: data analysis diagnostic mini project | winter data analytics bootcamp session 2 assignment: data analysis diagnostic mini project | winter data analytics bootcamp dear ammar raisahmad mulla, thank you for attending session 2 of the winter data analytics bootcamp, \"master sql for data analytics: basics to advanced.\" to help you apply what you learnt, we have prepared a data analysis diagnostic mini project. it is based on a real-world business scenario and lets you work through a problem the way a data analyst would on the job. the google drive folder below contains everything you need: da mini project (case study and tasks) funnel_leads_and_spend.csv adpulse_campaigns.csv access the files here: google drive link how to complete the assignment: read the da mini project document carefully. analyse both datasets using sql. complete all the tasks outlined in the project. upload your work to a google drive folder and set access to \"anyone with the link can view.\" submit the folder link through the submission form. submission form: click here why this matters: when you finish this pr": 1797418155908,
+    "whatsapp|opendive india|~ ~harsh|once fully code completed we move to cursor": 1797418207749,
+    "whatsapp|muskan||nhi": 1797418270014,
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ chaitu|🚨 urgent requirement – 2 male promoters 📍 location: phoenix mall, viman nagar, pune 📅 activity da...": 1797418279444,
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ chaitu|🚨 urgent requirement – 2 male promoters 📍 location: phoenix mall, viman nagar, pune 📅 activity da...": 1797418304911,
+    "whatsapp|events pune &mumbai ✨|~ zyncoapp.in|🔗 hostesses · mumbai | 📢 requirement – hostesses (male & female) location: mumbai date: 6–10 janu...": 1797418348883,
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ zyncoapp.in|🔗 hostesses · mumbai | 📢 requirement – hostesses (male & female) location: mumbai date: 6–10 janu...": 1797418362684,
+    "whatsapp|muskan||are bat kri thi tuba baji se": 1797418412694,
+    "whatsapp|muskan||isliye ruk gai thi": 1797418418771,
+    "whatsapp|muskan||tu kb jara": 1797418421633,
+    "gmail|google||security alert security alert a new sign-in on windows ammarkhan6211@gmail.com we noticed a new sign-in to your google account on a windows device. if this was you, you don’t need to do anything. if not, we’ll help you secure your account. check activity you can also see security activity at https://myaccount.google.com/notifications you received this email to let you know about important changes to your google account and services. © 2026 google llc, 1600 amphitheatre parkway, mountain view, ca 94043, usa": 1797418640425,
+    "gmail|google||✅ ammar, finish setting up your windows with google ✅ ammar, finish setting up your windows with google finish your setup ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌ ‌": 1797418701656,
+    "whatsapp|opendive india|~ mesum|that's amazing!": 1797418734584,
+    "messages|contact||messages is doing work in the background": 1797419346443,
+    "messages|jd-boiind-s||rs.30.00 debited a/cxx9698 and credited to shubh krishna supermarket via upi ref no 806332537015...": 1797419348246,
+    "whatsapp|whatsapp||checking for new messages": 1797419414633,
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ beegle|2 male event helpers needed event support 💰 ₹400 per day for only 3 hours each day 🗓️ sat 19 dec-...": 1797419416218,
+    "whatsapp|opendive india|~ mesum|btw if it's written in python why isn't it already cross platform?": 1797419443086,
+    "whatsapp|opendive india|~ sharmaa|let's create a community?": 1797419460219,
+    "whatsapp|opendive india|~ sharmaa|@⁨~~harsh⁩": 1797419498705,
+    "whatsapp|opendive india|~ sharmaa|?": 1797419499902,
+    "whatsapp|opendive india|~ sharmaa|for github project or update or testing": 1797419516399,
+    "whatsapp|muskan||calling…": 1797419615213,
+    "whatsapp|uplift x events|~ uplift x events|🔗 uplift x events!": 1797419619421,
+    "whatsapp|muskan||ringing…": 1797419620654,
+    "whatsapp|events pune &mumbai ✨|~ imran mulani|🚨 urgent requirement – 100 volunteers 🚨 📍 location: jio bkc, mumbai 📅 dates: 27th – 28th january...": 1797419673401,
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ rk placement services|📷 sent a photo": 1797419771300,
+    "whatsapp|hackora|~ sharmaa|🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029vbetoss8v0tf...": 1797419922453,
+    "whatsapp|hackora||~ sharmaa: 🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029v...": 1797419922455,
+    "whatsapp|aryan (it)||📷 sent 1 photo": 1797419944135,
+    "whatsapp|aryan (it)||📷 sent 2 photos": 1797419944456,
+    "whatsapp|aryan (it)||📷 sent 3 photos": 1797419944817,
+    "whatsapp|aryan (it)||bhai sunna": 1797419962110,
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ rohit sharma|📷 sent a photo": 1797420136988,
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ ~vinay|need 2 boy date - 19 and 20 dec location - pimple saudagar time - 1pm to 8pm work.": 1797420280224,
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ triptee insight hub|need 1 female professional anchor for real estate event.its a podcast of channel partner.": 1797420410017,
+    "gmail|internshala||update: ammar, applications for firstcry are live | confirm your application hey ammar, what if your next college flex came with a payslip? 👀 your chance to make that happen is here. applications for semester side quest are live! explore 3,500+ verified internships across 2,400+ companies, including meesho, firstcry, decathlon, delhivery, astrotalk and more. find opportunities that fit your college life, with: stipends up to ₹80,000/month. work-from-home, flexible and on-site options. beginner-friendly roles, including opportunities that don't require prior experience. build real-world skills, add experience to your resume and earn while you're still in college. click here or use the button below to participate now and start referring your friends. apply now having trouble reading this email? view it in your browser. our address: scholiverse educare private limited, 901 a/b, iris tech park, sector 48, sohna road, gurgaon, india - 122018 not interested right now? unsubscribe here. privacy policy.": 1797420861950,
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ yash bheda|2 runner boys (overall event management time - 10:00 am - 10:00 pm date: 19th december location:...": 1797421139055,
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ sai salunkhe|bol patkan 6 vajat aale": 1797421359153,
+    "whatsapp|physics wallah||hi ammar 👋 just following up!": 1797421629713,
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ yash bheda|req done": 1797421702167,
+    "whatsapp|aryan (it)||ha": 1797421770935,
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ kshitija m|17 - 18 dec morning 8am to 7 pm auto cluster pimpri chinchwad dc formal registration work only": 1797421790907,
+    "whatsapp|aryan (it)||calling…": 1797421932305,
+    "whatsapp|aryan (it)||ringing…": 1797421934409,
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ dev shah ~|📷 ✨urgent requirement need 20 boys and 20 girls✨ event name :- iijs bharat signature 2027 date :-...": 1797422040589,
+    "whatsapp|abhishek thakre (it) raisoni||calling…": 1797422181656,
+    "whatsapp|abhishek thakre (it) raisoni||ringing…": 1797422183198,
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krishu😎|📷 sent a photo": 1797422251143,
+    "whatsapp|uplift x events pune 2|councelling|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai m...": 1797422254273,
+    "whatsapp|uplift x events pune|councelling|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai m...": 1797422279468,
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ pra_chitiiiiiiiiii|https://maps.app.goo.gl/g7hxcjszjqwixjjv6?g_st=ac need 5 hostess for a corporate event time : 2pm...": 1797422518460,
+    "whatsapp|uplift x events pune|councelling|pls dm - with your profile n full picture in which ur face should be visible": 1797422584330,
+    "whatsapp|uplift x events pune 2|councelling|pls dm - with your profile n full picture in which ur face should be visible": 1797422597748,
+    "whatsapp|uplift x events pune 2|councelling|please dont call!!!!!": 1797422646898,
+    "whatsapp|uplift x events pune|councelling|please dont call!!!!!": 1797422651198,
+    "whatsapp|events pune &mumbai ✨|~ riti✨💗|urgent hiring requirement we are hiring 5 boys and 5 girls for a monthly job.": 1797422765403,
+    "whatsapp|events pune &mumbai ✨|~ mushira khan|for 27th event india vs sri lanka match at mca stadium timing: 1 pm to midnight until match ends...": 1797422898718,
+    "whatsapp|aquif bhaiya||calling…": 1797423181554,
+    "whatsapp|aquif bhaiya||ringing…": 1797423186169,
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|need 3 girls work profile - registration and award show date: 17 dec location: novotel's marol ti...": 1797423433736,
+    "whatsapp|hackora|hackora|~ sharmaa: 🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029v...": 1797419922455,
+    "gmail|lovable||what to build next in your project welcome back, your projects are right where you left them the newest lovable features since your...": 1797417515023
+  }
 }

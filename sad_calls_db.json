@@ -177,14 +177,14 @@
         "offlineSynced": true
       },
       {
-        "id": "call_1797420307152_yxh6d_IDLE",
-        "callId": "call_1797420307152_yxh6d",
+        "id": "call_1797419614227_usvsj_IDLE",
+        "callId": "call_1797419614227_usvsj",
         "dateLabel": "TODAY • 16 DEC 2026",
         "time": "04:55 PM",
-        "timestamp": 1797420307152,
+        "timestamp": 1797420306900,
         "duration": "11m 32s",
         "callState": "IDLE",
-        "callType": "INCOMING",
+        "callType": "OUTGOING",
         "callSource": "WHATSAPP_CALL",
         "callMedia": "VOICE",
         "number": "",
@@ -194,9 +194,9 @@
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Muskan (00m 00s). No speech transcript captured.",
+          "tldr": "Call with Muskan (11m 32s). No speech transcript captured.",
           "highlights": [
-            "Duration: 00m 00s",
+            "Duration: 11m 32s",
             "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
@@ -343,18 +343,18 @@
     "isUnsaved": false,
     "callSource": "WHATSAPP_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797422165818,
+    "lastCallAt": 1797422166193,
     "lastCallTime": "05:26 PM",
     "logs": [
       {
-        "id": "call_1797421932655_i6uex_IDLE",
-        "callId": "call_1797421932655_i6uex",
+        "id": "call_1797422166193_341sz_IDLE",
+        "callId": "call_1797422166193_341sz",
         "dateLabel": "TODAY • 16 DEC 2026",
         "time": "05:26 PM",
-        "timestamp": 1797422165818,
+        "timestamp": 1797422166193,
         "duration": "03m 53s",
         "callState": "IDLE",
-        "callType": "OUTGOING",
+        "callType": "INCOMING",
         "callSource": "WHATSAPP_CALL",
         "callMedia": "VOICE",
         "number": "",
@@ -364,9 +364,9 @@
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Aryan & Aniket(IT) (03m 53s). No speech transcript captured.",
+          "tldr": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
           "highlights": [
-            "Duration: 03m 53s",
+            "Duration: 00m 00s",
             "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
@@ -383,18 +383,18 @@
     "isUnsaved": false,
     "callSource": "WHATSAPP_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797422303402,
+    "lastCallAt": 1797422303797,
     "lastCallTime": "05:28 PM",
     "logs": [
       {
-        "id": "call_1797422181265_fbe82_IDLE",
-        "callId": "call_1797422181265_fbe82",
+        "id": "call_1797422303797_271d0_IDLE",
+        "callId": "call_1797422303797_271d0",
         "dateLabel": "TODAY • 16 DEC 2026",
         "time": "05:28 PM",
-        "timestamp": 1797422303402,
+        "timestamp": 1797422303797,
         "duration": "02m 02s",
         "callState": "IDLE",
-        "callType": "OUTGOING",
+        "callType": "INCOMING",
         "callSource": "WHATSAPP_CALL",
         "callMedia": "VOICE",
         "number": "",
@@ -404,9 +404,9 @@
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Abhishek Thakre (IT) raisoni (02m 02s). No speech transcript captured.",
+          "tldr": "Call with Abhishek Thakre (IT) raisoni (00m 00s). No speech transcript captured.",
           "highlights": [
-            "Duration: 02m 02s",
+            "Duration: 00m 00s",
             "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
@@ -462,18 +462,18 @@
     "isUnsaved": false,
     "callSource": "WHATSAPP_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797423215785,
+    "lastCallAt": 1797423215537,
     "lastCallTime": "05:43 PM",
     "logs": [
       {
-        "id": "call_1797423215785_awhpg_IDLE",
-        "callId": "call_1797423215785_awhpg",
+        "id": "call_1797423181170_33dd1_IDLE",
+        "callId": "call_1797423181170_33dd1",
         "dateLabel": "TODAY • 16 DEC 2026",
         "time": "05:43 PM",
-        "timestamp": 1797423215785,
+        "timestamp": 1797423215537,
         "duration": "00m 34s",
         "callState": "IDLE",
-        "callType": "INCOMING",
+        "callType": "OUTGOING",
         "callSource": "WHATSAPP_CALL",
         "callMedia": "VOICE",
         "number": "",
@@ -483,9 +483,9 @@
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Aquif Bhaiya (00m 00s). No speech transcript captured.",
+          "tldr": "Call with Aquif Bhaiya (00m 34s). No speech transcript captured.",
           "highlights": [
-            "Duration: 00m 00s",
+            "Duration: 00m 34s",
             "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
