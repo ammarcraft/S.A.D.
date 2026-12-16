@@ -192,7 +192,7 @@ function CallTranscriptCard({
                     { color: activeSpeaker === 'ME' ? '#34D399' : COLORS.amber },
                   ]}
                 >
-                  {activeSpeaker === 'ME' ? '[ME ->]' : '[CALLER <-]'}
+                  {activeSpeaker === 'ME' ? '[YOU ->]' : '[CALLER <-]'}
                 </Text>
               </TouchableOpacity>
 

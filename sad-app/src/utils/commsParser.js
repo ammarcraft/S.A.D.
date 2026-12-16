@@ -288,26 +288,30 @@ export function summarizeCallTranscript(turns = [], callerName = 'Caller', durat
   }
 
   const firstCaller = callerLines[0] || '';
+  const lastMe = meLines[meLines.length - 1] || '';
   const lastTurn = cleanTurns[cleanTurns.length - 1]?.text || '';
   const tldr = firstCaller
-    ? `${callerName} (${duration}): ${firstCaller}${meLines.length > 0 ? ` — Agreed/Replied: ${meLines[meLines.length - 1]}` : ''}`
+    ? `${callerName} (${duration}): ${firstCaller}${meLines.length > 0 ? ` — You: ${lastMe}` : ''}`
+    : lastMe
+    ? `Call with ${callerName} (${duration}) — You: ${lastMe}`
     : `Call with ${callerName} (${duration}): ${lastTurn}`;
 
-  const highlights = actionItems.length > 0
-    ? actionItems
-    : cleanTurns.slice(0, 3).map((t) => {
-        const isMe = t.sender === 'ME' || String(t.speaker || '').toUpperCase() === 'YOU';
-        return `${isMe ? 'You' : callerName}: ${t.text}`;
-      });
+  const highlights = [...actionItems];
+  for (const t of cleanTurns) {
+    if (highlights.length >= 4) break;
+    const isMe = t.sender === 'ME' || String(t.speaker || '').toUpperCase() === 'YOU' || String(t.speaker || '').toLowerCase() === 'ammar';
+    const bullet = `${isMe ? 'You' : callerName}: ${String(t.text).trim()}`;
+    if (!highlights.includes(bullet)) highlights.push(bullet);
+  }
 
   return {
     tldr: tldr.length > 160 ? `${tldr.slice(0, 157)}...` : tldr,
-    highlights,
+    highlights: highlights.slice(0, 4),
   };
 }
 
 const PHONE_EXTRACT_RE = /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,5}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4,6}/g;
-const WA_CALL_TRIGGER_RE = /(incoming|ongoing|missed)\s+(voice|video)\s+call/i;
+const WA_CALL_TRIGGER_RE = /\b(?:incoming|ongoing|outgoing|missed)?\s*(?:voice|video)\s+call\b|\bcalling\.{0,3}$/i;
 const DIALER_BOILERPLATE_RE = /^(?:incoming\s+call|ongoing\s+call|missed\s+call|dialing|calling|calling\.{0,3}|call\s+in\s+progress|truecaller|google\s+dialer|phone|verified\s+caller|caller\s+id|potential\s+spam|suspected\s+spam|spam|voice\s+call|video\s+call)$/i;
 
 export function normalizePhone10(raw) {

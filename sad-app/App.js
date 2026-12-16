@@ -359,8 +359,8 @@ function SadAppShell() {
     onVoiceClipReady: handleVoiceClipReady,
     isAccessEnabled,
     paused: !activeUser,
-    voiceEnabled,
-    voiceBridgeLive: bridge.isConnected,
+    voiceEnabled: voiceEnabled || Boolean(commsBridgeRef.current?.callSession?.active && !voiceAvailable),
+    voiceBridgeLive: bridge.isConnected && !(commsBridgeRef.current?.callSession?.active && voiceAvailable),
   });
 
   // Sync real incoming Calls & Notifications from useRealCommsBridge -> Eclipse Orb flare
@@ -576,8 +576,9 @@ function SadAppShell() {
         if (typeof msg.active === 'boolean') setVoiceActive(msg.active);
         if (msg.phrase) {
           setLastHeardPhrase(msg.phrase);
-          if (msg.isFinal) {
-            commsBridge.recordCallSpeechTurn('Ammar', msg.phrase);
+          if (msg.isFinal && commsBridgeRef.current?.callSession?.active) {
+            // Speaker switcher defaults to 'ME' ('YOU', right-aligned) unless user toggled [CALLER <-]
+            commsBridgeRef.current.recordCallSpeechTurn(null, msg.phrase, 'MIC');
           }
         }
         return;
@@ -787,7 +788,11 @@ function SadAppShell() {
                 fps={activeMode.fps}
                 authActive={false}
                 authHighlightIndex={false}
-                voiceEnabled={false}
+                voiceEnabled={
+                  Boolean(isAccessEnabled) &&
+                  (voiceEnabled ||
+                    Boolean(commsBridge.callSession?.active && commsBridge.callSession?.callState === 'OFFHOOK'))
+                }
                 sensitivity={sensitivity}
                 lastGestureLabel={lastGestureLabel}
                 isShieldActive={privacy.isShieldActive || currentModeLocked}

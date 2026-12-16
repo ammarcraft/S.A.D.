@@ -146,6 +146,7 @@ export const VISOR_HTML = `<!DOCTYPE html>
     let handLandmarker = null;
     let recognition = null;
     let voiceStarted = false;
+    let voiceRestartTimer = null;
     let lastVoiceTrigger = { cmd: '', ts: 0 };
 
     function postToRN(payload) {
@@ -410,6 +411,14 @@ export const VISOR_HTML = `<!DOCTYPE html>
       }
     };
 
+    function scheduleVoiceRestart(delayMs = 250) {
+      if (voiceRestartTimer) clearTimeout(voiceRestartTimer);
+      voiceRestartTimer = setTimeout(() => {
+        voiceRestartTimer = null;
+        if (state.voiceEnabled && !voiceStarted) startVoiceRecognition();
+      }, delayMs);
+    }
+
     function startVoiceRecognition() {
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRec) {
@@ -417,6 +426,10 @@ export const VISOR_HTML = `<!DOCTYPE html>
         return;
       }
       if (!state.voiceEnabled || voiceStarted) return;
+      if (voiceRestartTimer) {
+        clearTimeout(voiceRestartTimer);
+        voiceRestartTimer = null;
+      }
 
       try {
         recognition = new SpeechRec();
@@ -465,15 +478,15 @@ export const VISOR_HTML = `<!DOCTYPE html>
           voiceStarted = false;
           if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
             postToRN({ type: 'VOICE_STATUS', available: false, active: false, phrase: ev.error });
+          } else if (state.voiceEnabled) {
+            scheduleVoiceRestart(250);
           }
         };
 
         recognition.onend = () => {
           voiceStarted = false;
           if (state.voiceEnabled) {
-            setTimeout(() => {
-              if (state.voiceEnabled && !voiceStarted) startVoiceRecognition();
-            }, 350);
+            scheduleVoiceRestart(250);
           } else {
             postToRN({ type: 'VOICE_STATUS', available: true, active: false });
           }
@@ -482,11 +495,19 @@ export const VISOR_HTML = `<!DOCTYPE html>
         recognition.start();
       } catch (_err) {
         voiceStarted = false;
-        postToRN({ type: 'VOICE_STATUS', available: false, active: false });
+        if (state.voiceEnabled) {
+          scheduleVoiceRestart(250);
+        } else {
+          postToRN({ type: 'VOICE_STATUS', available: false, active: false });
+        }
       }
     }
 
     function stopVoiceRecognition() {
+      if (voiceRestartTimer) {
+        clearTimeout(voiceRestartTimer);
+        voiceRestartTimer = null;
+      }
       if (recognition) {
         try { recognition.stop(); } catch (_e) {}
       }
