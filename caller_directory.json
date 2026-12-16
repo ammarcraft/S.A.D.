@@ -75,40 +75,5 @@
     "source": "NOTI_WHATSAPP",
     "manual": false,
     "updatedAt": "2026-12-16 17:31:52"
-  },
-  "9822055443": {
-    "number": "+91 98220 55443",
-    "name": "Dialed Client",
-    "source": "SIM_CALL",
-    "manual": false,
-    "updatedAt": "2026-12-16 18:23:24"
-  },
-  "9811223344": {
-    "number": "+91 98112 23344",
-    "name": "Amit Electrician Saved",
-    "source": "MANUAL_SAVE",
-    "manual": true,
-    "updatedAt": "2026-12-16 18:23:24"
-  },
-  "9000011111": {
-    "number": "+91 90000 11111",
-    "name": "Zaid WA",
-    "source": "WHATSAPP_CALL",
-    "manual": true,
-    "updatedAt": "2026-12-16 18:23:24"
-  },
-  "9898912345": {
-    "number": "+91 98989 12345",
-    "name": "Mummy",
-    "source": "SIM_CALL",
-    "manual": true,
-    "updatedAt": "2026-12-16 18:23:24"
-  },
-  "9911002233": {
-    "number": "+91 99110 02233",
-    "name": "BlueDart Courier",
-    "source": "SIM_CALL_ID",
-    "manual": false,
-    "updatedAt": "2026-12-16 18:23:25"
   }
 }

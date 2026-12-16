@@ -1,314 +1,543 @@
 {
-  "+919876543210": {
-    "key": "+919876543210",
-    "savedName": "+919876543210",
-    "callerName": "+919876543210",
+  "Private Number": {
+    "key": "Private Number",
+    "savedName": "Private Number",
+    "callerName": "Private Number",
     "registeredName": "",
-    "number": "+919876543210",
+    "number": "",
     "isUnsaved": true,
     "callSource": "SIM_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797425604218,
-    "lastCallTime": "06:23 PM",
+    "lastCallAt": 1797425234169,
+    "lastCallTime": "06:17 PM",
     "logs": [
       {
-        "id": "evt_call_1",
-        "callId": "evt_call_1",
+        "id": "call_1797425094580_4mnri",
+        "callId": "call_1797425094580_4mnri",
         "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "06:23 PM",
-        "timestamp": 1797425604218,
-        "duration": "02m 15s",
-        "callState": "CALL_EVENT",
-        "callType": "INCOMING",
-        "callSource": "SIM_CALL",
-        "callMedia": "VOICE",
-        "number": "+919876543210",
-        "savedName": "+919876543210",
-        "registeredName": "",
-        "isUnsaved": true,
-        "turns": [
-          {
-            "id": "t1",
-            "sender": "CALLER",
-            "speaker": "Mummy",
-            "text": "Buy milk on the way home at 6 PM",
-            "ts": "14:10:12"
-          },
-          {
-            "id": "t2",
-            "sender": "ME",
-            "speaker": "YOU",
-            "text": "Okay will do, confirmed",
-            "ts": "14:10:25"
-          }
-        ],
-        "callChat": [
-          {
-            "id": "t1",
-            "sender": "CALLER",
-            "speaker": "Mummy",
-            "text": "Buy milk on the way home at 6 PM",
-            "ts": "14:10:12"
-          },
-          {
-            "id": "t2",
-            "sender": "ME",
-            "speaker": "YOU",
-            "text": "Okay will do, confirmed",
-            "ts": "14:10:25"
-          }
-        ],
-        "callSummary": {
-          "tldr": "Mummy (02m 15s): Buy milk on the way home at 6 PM — Replied: Okay will do, confirmed",
-          "highlights": [
-            "Mummy: Buy milk on the way home at 6 PM",
-            "You: Okay will do, confirmed"
-          ]
-        },
-        "offlineSynced": true
-      }
-    ]
-  },
-  "+91 98220 55443": {
-    "key": "+91 98220 55443",
-    "savedName": "Dialed Client",
-    "callerName": "Dialed Client",
-    "registeredName": "Dialed Client",
-    "number": "+91 98220 55443",
-    "isUnsaved": true,
-    "callSource": "SIM_CALL",
-    "callMedia": "VOICE",
-    "lastCallAt": 1797300001000,
-    "lastCallTime": "07:30 AM",
-    "logs": [
-      {
-        "id": "evt_out_4",
-        "callId": "evt_out_4",
-        "dateLabel": "TODAY • 15 DEC 2026",
-        "time": "07:30 AM",
-        "timestamp": 1797300001000,
-        "duration": "00m 42s",
+        "time": "06:17 PM",
+        "timestamp": 1797425234169,
+        "duration": "02m 20s",
         "callState": "IDLE",
         "callType": "OUTGOING",
         "callSource": "SIM_CALL",
         "callMedia": "VOICE",
-        "number": "+91 98220 55443",
-        "savedName": "Dialed Client",
-        "registeredName": "Dialed Client",
+        "number": "",
+        "savedName": "Private Number",
+        "registeredName": "",
+        "isUnsaved": true,
+        "turns": [
+          {
+            "id": "sapi_1797425112627",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "PC_DESK_MIC",
+            "text": "It has",
+            "timestamp": 1797425112627,
+            "time": "06:15 PM"
+          },
+          {
+            "id": "wsp_1797425138676_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I don't see any of them.",
+            "timestamp": 1797425138676,
+            "time": "06:15 PM"
+          },
+          {
+            "id": "wsp_1797425138676_1",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Yeah, I don't see any of them.",
+            "timestamp": 1797425138686,
+            "time": "06:15 PM"
+          },
+          {
+            "id": "wsp_1797425150890_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Ah, that's it.",
+            "timestamp": 1797425150890,
+            "time": "06:15 PM"
+          },
+          {
+            "id": "wsp_1797425156993_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Right.",
+            "timestamp": 1797425156993,
+            "time": "06:15 PM"
+          },
+          {
+            "id": "wsp_1797425163049_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Ready?",
+            "timestamp": 1797425163049,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425169105_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Yeah",
+            "timestamp": 1797425169105,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425179263_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I'm going to have to go to bed.",
+            "timestamp": 1797425179263,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425187522_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I don't know.",
+            "timestamp": 1797425187522,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425194132_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I'm not going to be sharing taboo with you.",
+            "timestamp": 1797425194132,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "sapi_1797425200758",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "PC_DESK_MIC",
+            "text": "are",
+            "timestamp": 1797425200758,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425209104_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "if any doubt or the courses missed in them, it is a good one, better.",
+            "timestamp": 1797425209104,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425232301_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Go!",
+            "timestamp": 1797425232301,
+            "time": "06:17 PM"
+          }
+        ],
+        "callChat": [
+          {
+            "id": "sapi_1797425112627",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "PC_DESK_MIC",
+            "text": "It has",
+            "timestamp": 1797425112627,
+            "time": "06:15 PM"
+          },
+          {
+            "id": "wsp_1797425138676_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I don't see any of them.",
+            "timestamp": 1797425138676,
+            "time": "06:15 PM"
+          },
+          {
+            "id": "wsp_1797425138676_1",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Yeah, I don't see any of them.",
+            "timestamp": 1797425138686,
+            "time": "06:15 PM"
+          },
+          {
+            "id": "wsp_1797425150890_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Ah, that's it.",
+            "timestamp": 1797425150890,
+            "time": "06:15 PM"
+          },
+          {
+            "id": "wsp_1797425156993_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Right.",
+            "timestamp": 1797425156993,
+            "time": "06:15 PM"
+          },
+          {
+            "id": "wsp_1797425163049_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Ready?",
+            "timestamp": 1797425163049,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425169105_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Yeah",
+            "timestamp": 1797425169105,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425179263_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I'm going to have to go to bed.",
+            "timestamp": 1797425179263,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425187522_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I don't know.",
+            "timestamp": 1797425187522,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425194132_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "I'm not going to be sharing taboo with you.",
+            "timestamp": 1797425194132,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "sapi_1797425200758",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "PC_DESK_MIC",
+            "text": "are",
+            "timestamp": 1797425200758,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425209104_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "if any doubt or the courses missed in them, it is a good one, better.",
+            "timestamp": 1797425209104,
+            "time": "06:16 PM"
+          },
+          {
+            "id": "wsp_1797425232301_0",
+            "sender": "CALLER",
+            "speaker": "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": "Go!",
+            "timestamp": 1797425232301,
+            "time": "06:17 PM"
+          }
+        ],
+        "callSummary": {
+          "tldr": "Call with Private Number (02m 20s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 02m 20s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
+          ]
+        },
+        "offlineSynced": false
+      },
+      {
+        "id": "call_1797422906112_bk4by_IDLE",
+        "callId": "call_1797422906112_bk4by",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:40 PM",
+        "timestamp": 1797423044911,
+        "duration": "02m 18s",
+        "callState": "IDLE",
+        "callType": "OUTGOING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Private Number",
+        "registeredName": "",
         "isUnsaved": true,
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Dialed Client (00m 42s). No speech transcript captured.",
+          "tldr": "Call with Private Number (02m 18s). No speech transcript captured.",
           "highlights": [
-            "Duration: 00m 42s"
+            "Duration: 02m 18s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
         "offlineSynced": true
       }
     ]
   },
-  "Zaid WA": {
-    "key": "Zaid WA",
-    "savedName": "Zaid WA",
-    "callerName": "Zaid WA",
-    "registeredName": "Zaid WA",
-    "number": "+91 90000 11111",
+  "Muskan": {
+    "key": "Muskan",
+    "savedName": "Muskan",
+    "callerName": "Muskan",
+    "registeredName": "Muskan",
+    "number": "+918329996844",
     "isUnsaved": false,
     "callSource": "WHATSAPP_CALL",
-    "callMedia": "VIDEO",
-    "lastCallAt": 1797425604438,
-    "lastCallTime": "06:23 PM",
-    "logs": [
-      {
-        "id": "wa_vid_99",
-        "callId": "wa_vid_99",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "06:23 PM",
-        "timestamp": 1797425604438,
-        "duration": "01m 05s",
-        "callState": "IDLE",
-        "callType": "INCOMING",
-        "callSource": "WHATSAPP_CALL",
-        "callMedia": "VIDEO",
-        "number": "+91 90000 11111",
-        "savedName": "Zaid WA",
-        "registeredName": "Zaid WA",
-        "isUnsaved": false,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Zaid WA (01m 05s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 01m 05s"
-          ]
-        },
-        "offlineSynced": false
-      }
-    ]
-  },
-  "Mummy": {
-    "key": "Mummy",
-    "savedName": "Mummy",
-    "callerName": "Mummy",
-    "registeredName": "Mummy",
-    "number": "+91 98989 12345",
-    "isUnsaved": false,
-    "callSource": "SIM_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797425604519,
-    "lastCallTime": "06:23 PM",
+    "lastCallAt": 1797420307152,
+    "lastCallTime": "04:55 PM",
     "logs": [
       {
-        "id": "mummy_wa_1",
-        "callId": "mummy_wa_1",
+        "id": "call_1797420307152_yxh6d_IDLE",
+        "callId": "call_1797420307152_yxh6d",
         "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "06:23 PM",
-        "timestamp": 1797425604519,
-        "duration": "03m 45s",
+        "time": "04:55 PM",
+        "timestamp": 1797420307152,
+        "duration": "11m 32s",
         "callState": "IDLE",
         "callType": "INCOMING",
         "callSource": "WHATSAPP_CALL",
-        "callMedia": "VIDEO",
+        "callMedia": "VOICE",
         "number": "",
-        "savedName": "Mummy",
+        "savedName": "Muskan",
         "registeredName": "",
         "isUnsaved": false,
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Mummy (03m 45s). No speech transcript captured.",
+          "tldr": "Call with Muskan (00m 00s). No speech transcript captured.",
           "highlights": [
-            "Duration: 03m 45s"
+            "Duration: 00m 00s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
-        "offlineSynced": false
-      },
+        "offlineSynced": true
+      }
+    ]
+  },
+  "+918043672964": {
+    "key": "+918043672964",
+    "savedName": "+918043672964",
+    "callerName": "+918043672964",
+    "registeredName": "",
+    "number": "+918043672964",
+    "isUnsaved": true,
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797421668517,
+    "lastCallTime": "05:17 PM",
+    "logs": [
       {
-        "id": "mummy_sim_1",
-        "callId": "mummy_sim_1",
+        "id": "call_1797421611402_migfc_IDLE",
+        "callId": "call_1797421611402_migfc",
         "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "06:23 PM",
-        "timestamp": 1797425604479,
-        "duration": "01m 20s",
-        "callState": "IDLE",
-        "callType": "INCOMING",
-        "callSource": "SIM_CALL",
-        "callMedia": "VOICE",
-        "number": "+91 98989 12345",
-        "savedName": "Mummy",
-        "registeredName": "Mummy",
-        "isUnsaved": false,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Mummy (01m 20s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 01m 20s"
-          ]
-        },
-        "offlineSynced": false
-      },
-      {
-        "id": "out_live_77_IDLE",
-        "callId": "out_live_77",
-        "dateLabel": "TODAY • 15 DEC 2026",
-        "time": "07:30 AM",
-        "timestamp": 1797300038000,
-        "duration": "00m 28s",
+        "time": "05:17 PM",
+        "timestamp": 1797421668517,
+        "duration": "00m 57s",
         "callState": "IDLE",
         "callType": "OUTGOING",
         "callSource": "SIM_CALL",
         "callMedia": "VOICE",
-        "number": "+91 98989 12345",
-        "savedName": "Mummy",
-        "registeredName": "Mummy",
-        "isUnsaved": false,
-        "turns": [
-          {
-            "sender": "ME",
-            "speaker": "YOU",
-            "text": "Heading home now"
-          },
-          {
-            "sender": "CALLER",
-            "speaker": "Mummy",
-            "text": "Okay pick up vegetables"
-          }
-        ],
-        "callChat": [
-          {
-            "sender": "ME",
-            "speaker": "YOU",
-            "text": "Heading home now"
-          },
-          {
-            "sender": "CALLER",
-            "speaker": "Mummy",
-            "text": "Okay pick up vegetables"
-          }
-        ],
+        "number": "+918043672964",
+        "savedName": "+918043672964",
+        "registeredName": "",
+        "isUnsaved": true,
+        "turns": [],
+        "callChat": [],
         "callSummary": {
-          "tldr": "Mummy (00m 28s): Okay pick up vegetables — You: Heading home now",
+          "tldr": "Call with +918043672964 (00m 57s). No speech transcript captured.",
           "highlights": [
-            "You: Heading home now",
-            "Mummy: Okay pick up vegetables"
+            "Duration: 00m 57s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
-        "offlineSynced": false
+        "offlineSynced": true
       }
     ]
   },
-  "+91 99110 02233": {
-    "key": "+91 99110 02233",
-    "savedName": "BlueDart Courier",
-    "callerName": "BlueDart Courier",
-    "registeredName": "BlueDart Courier",
-    "number": "+91 99110 02233",
-    "isUnsaved": true,
-    "callSource": "SIM_CALL",
+  "Aryan (IT)": {
+    "key": "Aryan (IT)",
+    "savedName": "Aryan (IT)",
+    "callerName": "Aryan (IT)",
+    "registeredName": "Aryan (IT)",
+    "number": "+918806929459",
+    "isUnsaved": false,
+    "callSource": "WHATSAPP_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797300045000,
-    "lastCallTime": "07:30 AM",
+    "lastCallAt": 1797421940047,
+    "lastCallTime": "05:22 PM",
     "logs": [
       {
-        "id": "recap_upd_88",
-        "callId": "recap_upd_88",
-        "dateLabel": "TODAY • 15 DEC 2026",
-        "time": "07:30 AM",
-        "timestamp": 1797300045000,
-        "duration": "00m 15s",
+        "id": "call_1797420337576_jqxtx_IDLE",
+        "callId": "call_1797420337576_jqxtx",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:16 PM",
+        "timestamp": 1797421599449,
+        "duration": "00m 07s",
         "callState": "IDLE",
         "callType": "INCOMING",
         "callSource": "SIM_CALL",
         "callMedia": "VOICE",
-        "number": "+91 99110 02233",
-        "savedName": "BlueDart Courier",
-        "registeredName": "BlueDart Courier",
-        "isUnsaved": true,
-        "turns": [
-          {
-            "id": "recap_1",
-            "sender": "ME",
-            "speaker": "YOU",
-            "text": "Gate security will collect parcel"
-          }
-        ],
-        "callChat": [
-          {
-            "id": "recap_1",
-            "sender": "ME",
-            "speaker": "YOU",
-            "text": "Gate security will collect parcel"
-          }
-        ],
+        "number": "+918806929459",
+        "savedName": "Aryan (IT)",
+        "registeredName": "Aryan (IT)",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
         "callSummary": {
-          "tldr": "Call with BlueDart Courier (00m 15s) — You: Gate security will collect parcel",
+          "tldr": "Call with Aryan (IT) (00m 07s). No speech transcript captured.",
           "highlights": [
-            "You: Gate security will collect parcel"
+            "Duration: 00m 07s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
-        "offlineSynced": false
+        "offlineSynced": true
+      }
+    ]
+  },
+  "Aryan & Aniket(IT)": {
+    "key": "Aryan & Aniket(IT)",
+    "savedName": "Aryan & Aniket(IT)",
+    "callerName": "Aryan & Aniket(IT)",
+    "registeredName": "",
+    "number": "",
+    "isUnsaved": false,
+    "callSource": "WHATSAPP_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797422166193,
+    "lastCallTime": "05:26 PM",
+    "logs": [
+      {
+        "id": "call_1797422166193_341sz_IDLE",
+        "callId": "call_1797422166193_341sz",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:26 PM",
+        "timestamp": 1797422166193,
+        "duration": "03m 53s",
+        "callState": "IDLE",
+        "callType": "INCOMING",
+        "callSource": "WHATSAPP_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Aryan & Aniket(IT)",
+        "registeredName": "",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
+  },
+  "Abhishek Thakre (IT) raisoni": {
+    "key": "Abhishek Thakre (IT) raisoni",
+    "savedName": "Abhishek Thakre (IT) raisoni",
+    "callerName": "Abhishek Thakre (IT) raisoni",
+    "registeredName": "",
+    "number": "",
+    "isUnsaved": false,
+    "callSource": "WHATSAPP_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797422303797,
+    "lastCallTime": "05:28 PM",
+    "logs": [
+      {
+        "id": "call_1797422303797_271d0_IDLE",
+        "callId": "call_1797422303797_271d0",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:28 PM",
+        "timestamp": 1797422303797,
+        "duration": "02m 02s",
+        "callState": "IDLE",
+        "callType": "INCOMING",
+        "callSource": "WHATSAPP_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Abhishek Thakre (IT) raisoni",
+        "registeredName": "",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Abhishek Thakre (IT) raisoni (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
+  },
+  "Aquif Bhaiya": {
+    "key": "Aquif Bhaiya",
+    "savedName": "Aquif Bhaiya",
+    "callerName": "Aquif Bhaiya",
+    "registeredName": "",
+    "number": "",
+    "isUnsaved": false,
+    "callSource": "WHATSAPP_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797423215785,
+    "lastCallTime": "05:43 PM",
+    "logs": [
+      {
+        "id": "call_1797423215785_awhpg_IDLE",
+        "callId": "call_1797423215785_awhpg",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:43 PM",
+        "timestamp": 1797423215785,
+        "duration": "00m 34s",
+        "callState": "IDLE",
+        "callType": "INCOMING",
+        "callSource": "WHATSAPP_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Aquif Bhaiya",
+        "registeredName": "",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Aquif Bhaiya (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
+          ]
+        },
+        "offlineSynced": true
       }
     ]
   }
