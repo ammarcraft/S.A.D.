@@ -1169,7 +1169,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:1px solid #1E2738; padding-bottom:10px; gap:10px;">
         <div style="flex:1;">
           <div id="modalSavedName" style="font-size:18px; font-weight:900; color:#E6E8EC;">Caller</div>
-          <div id="modalRegName" style="font-size:12px; color:var(--faint); margin-top:2px;">Registered Caller ID</div>
+          <div id="modalRegName" style="font-size:12px; color:var(--faint); margin-top:2px;"></div>
           <div id="modalSaveBar" style="display:none; margin-top:8px; gap:6px; align-items:center;">
             <input id="modalSaveInput" placeholder="Save custom caller name..." style="background:#111622; border:1px solid #29354B; color:var(--text); border-radius:6px; padding:5px 8px; font-size:11px; font-family:monospace; width:220px;" />
             <button id="modalSaveBtn" class="btn small">[SAVE NAME]</button>
@@ -1474,7 +1474,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           return `
             <div class="bubble-row ${isMe ? 'right' : 'left'}">
               <div class="bubble ${isMe ? 'ammar' : 'caller'}">
-                <strong>${isMe ? 'YOU' : escHtml(contact.savedName || "Caller")}:</strong> ${escHtml(t.text)}
+                <strong>${isMe ? 'YOU' : escHtml(formatCallerDisplay(contact).title || "Caller")}:</strong> ${escHtml(t.text)}
               </div>
             </div>
           `;
