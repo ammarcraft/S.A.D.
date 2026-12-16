@@ -1667,6 +1667,33 @@
           "deletedOnPhone": false
         }
       ]
+    },
+    "Uplift X Events Pune 2": {
+      "compartmentTitle": "Uplift X Events Pune 2",
+      "isGroup": true,
+      "groupName": "Uplift X Events Pune 2",
+      "senderEmail": "",
+      "avatarUri": "",
+      "items": [
+        {
+          "id": "msg_1797422254275_bf39d",
+          "sender": "Councelling",
+          "senderEmail": "",
+          "to": "",
+          "time": "05:27 PM",
+          "dateTime": "16 Dec 2026, 5:27 pm",
+          "timestamp": 1797422254273,
+          "sourceTimestamp": 1797422254273,
+          "fingerprint": "whatsapp|uplift x events pune 2|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai mills , pune job role - registration, guest engagement and photo op dress code - black formals with blazer pay - 1000 3 girls & 1 boy it’s ‘reno run event’ for oppo in the morning. basically, one girl will be at the registration, two girls will be carrying the new smartphone so that people can engage with it and use its features and one boy will be at a photo op christmas tree. contact-9685954663|1797422254273",
+          "subject": "Uplift X Events Pune 2",
+          "summary": "Event Name - Reno Run Event Event Date - 25th December Event Time - 6am to 12pm Location - ACAI M...",
+          "fullBody": "",
+          "imapSynced": false,
+          "otp": "1000",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
     }
   },
   "gmail": {
