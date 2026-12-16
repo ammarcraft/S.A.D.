@@ -26,33 +26,5 @@
     "source": "NOTI_WHATSAPP",
     "manual": false,
     "updatedAt": "2026-12-16 15:50:22"
-  },
-  "9822055443": {
-    "number": "+91 98220 55443",
-    "name": "Dialed Client",
-    "source": "SIM_CALL",
-    "manual": false,
-    "updatedAt": "2026-12-16 15:57:42"
-  },
-  "9811223344": {
-    "number": "+91 98112 23344",
-    "name": "Amit Electrician Saved",
-    "source": "MANUAL_SAVE",
-    "manual": true,
-    "updatedAt": "2026-12-16 15:57:42"
-  },
-  "9000011111": {
-    "number": "+91 90000 11111",
-    "name": "Zaid WA",
-    "source": "WHATSAPP_CALL",
-    "manual": true,
-    "updatedAt": "2026-12-16 15:57:42"
-  },
-  "9898912345": {
-    "number": "+91 98989 12345",
-    "name": "Mummy",
-    "source": "SIM_CALL",
-    "manual": true,
-    "updatedAt": "2026-12-16 15:57:42"
   }
 }

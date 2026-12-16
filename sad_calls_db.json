@@ -1,252 +1,111 @@
 {
-  "+919876543210": {
-    "key": "+919876543210",
-    "savedName": "+919876543210",
-    "callerName": "+919876543210",
-    "registeredName": "",
-    "number": "+919876543210",
+  "Unsaved Caller ID": {
+    "key": "Unsaved Caller ID",
+    "savedName": "Unsaved Caller ID",
+    "registeredName": "Unsaved Caller ID",
+    "number": "Unsaved Caller ID",
     "isUnsaved": true,
     "callSource": "SIM_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797416862210,
-    "lastCallTime": "03:57 PM",
+    "lastCallAt": 1797415663824,
+    "lastCallTime": "03:37 PM",
     "logs": [
       {
-        "id": "evt_call_1",
-        "callId": "evt_call_1",
+        "id": "call_1797415600186_gv5eq_IDLE",
+        "callId": "call_1797415600186_gv5eq",
         "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "03:57 PM",
-        "timestamp": 1797416862210,
-        "duration": "02m 15s",
-        "callState": "CALL_EVENT",
-        "callType": "INCOMING",
-        "callSource": "SIM_CALL",
-        "callMedia": "VOICE",
-        "number": "+919876543210",
-        "savedName": "+919876543210",
-        "registeredName": "",
-        "isUnsaved": true,
-        "turns": [
-          {
-            "id": "t1",
-            "sender": "CALLER",
-            "speaker": "Mummy",
-            "text": "Buy milk on the way home at 6 PM",
-            "ts": "14:10:12"
-          },
-          {
-            "id": "t2",
-            "sender": "ME",
-            "speaker": "YOU",
-            "text": "Okay will do, confirmed",
-            "ts": "14:10:25"
-          }
-        ],
-        "callChat": [
-          {
-            "id": "t1",
-            "sender": "CALLER",
-            "speaker": "Mummy",
-            "text": "Buy milk on the way home at 6 PM",
-            "ts": "14:10:12"
-          },
-          {
-            "id": "t2",
-            "sender": "ME",
-            "speaker": "YOU",
-            "text": "Okay will do, confirmed",
-            "ts": "14:10:25"
-          }
-        ],
-        "callSummary": {
-          "tldr": "Mummy (02m 15s): Buy milk on the way home at 6 PM — Replied: Okay will do, confirmed",
-          "highlights": [
-            "Mummy: Buy milk on the way home at 6 PM",
-            "You: Okay will do, confirmed"
-          ]
-        },
-        "offlineSynced": true
-      }
-    ]
-  },
-  "+91 98220 55443": {
-    "key": "+91 98220 55443",
-    "savedName": "Dialed Client",
-    "callerName": "Dialed Client",
-    "registeredName": "Dialed Client",
-    "number": "+91 98220 55443",
-    "isUnsaved": true,
-    "callSource": "SIM_CALL",
-    "callMedia": "VOICE",
-    "lastCallAt": 1797300001000,
-    "lastCallTime": "07:30 AM",
-    "logs": [
-      {
-        "id": "evt_out_4",
-        "callId": "evt_out_4",
-        "dateLabel": "TODAY • 15 DEC 2026",
-        "time": "07:30 AM",
-        "timestamp": 1797300001000,
-        "duration": "00m 42s",
+        "time": "03:37 PM",
+        "timestamp": 1797415663824,
+        "duration": "01m 03s",
         "callState": "IDLE",
         "callType": "OUTGOING",
         "callSource": "SIM_CALL",
         "callMedia": "VOICE",
-        "number": "+91 98220 55443",
-        "savedName": "Dialed Client",
-        "registeredName": "Dialed Client",
+        "number": "Unsaved Caller ID",
         "isUnsaved": true,
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Dialed Client (00m 42s). No speech transcript captured.",
+          "tldr": "Call with Unsaved Caller ID (01m 03s). No speech transcript captured.",
           "highlights": [
-            "Duration: 00m 42s"
+            "Duration: 01m 03s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
         "offlineSynced": true
-      }
-    ]
-  },
-  "+91 98112 23344": {
-    "key": "+91 98112 23344",
-    "savedName": "Amit Electrician Saved",
-    "callerName": "Amit Electrician",
-    "registeredName": "Amit Electrician",
-    "number": "+91 98112 23344",
-    "isUnsaved": false,
-    "callSource": "SIM_CALL",
-    "callMedia": "VOICE",
-    "lastCallAt": 1797416862273,
-    "lastCallTime": "03:57 PM",
-    "logs": [
-      {
-        "id": "sim_unsaved_1",
-        "callId": "sim_unsaved_1",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "03:57 PM",
-        "timestamp": 1797416862273,
-        "duration": "00m 00s",
-        "callState": "RINGING",
-        "callType": "INCOMING",
-        "callSource": "SIM_CALL",
-        "callMedia": "VOICE",
-        "number": "+91 98112 23344",
-        "savedName": "Amit Electrician",
-        "registeredName": "Amit Electrician",
-        "isUnsaved": true,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Amit Electrician (00m 00s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 00s"
-          ]
-        },
-        "offlineSynced": false
-      }
-    ]
-  },
-  "Zaid WA": {
-    "key": "Zaid WA",
-    "savedName": "Zaid WA",
-    "callerName": "Zaid WA",
-    "registeredName": "Zaid WA",
-    "number": "+91 90000 11111",
-    "isUnsaved": false,
-    "callSource": "WHATSAPP_CALL",
-    "callMedia": "VIDEO",
-    "lastCallAt": 1797416862431,
-    "lastCallTime": "03:57 PM",
-    "logs": [
-      {
-        "id": "wa_vid_99",
-        "callId": "wa_vid_99",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "03:57 PM",
-        "timestamp": 1797416862431,
-        "duration": "01m 05s",
-        "callState": "IDLE",
-        "callType": "INCOMING",
-        "callSource": "WHATSAPP_CALL",
-        "callMedia": "VIDEO",
-        "number": "+91 90000 11111",
-        "savedName": "Zaid WA",
-        "registeredName": "Zaid WA",
-        "isUnsaved": false,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Zaid WA (00m 00s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 00s"
-          ]
-        },
-        "offlineSynced": false
       }
     ]
   },
   "Mummy": {
     "key": "Mummy",
     "savedName": "Mummy",
-    "callerName": "Mummy",
     "registeredName": "Mummy",
-    "number": "+91 98989 12345",
+    "number": "+917558717637",
     "isUnsaved": false,
-    "callSource": "WHATSAPP_CALL",
-    "callMedia": "VIDEO",
-    "lastCallAt": 1797416862538,
-    "lastCallTime": "03:57 PM",
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797416190846,
+    "lastCallTime": "03:46 PM",
     "logs": [
       {
-        "id": "mummy_wa_1",
-        "callId": "mummy_wa_1",
+        "id": "call_1797416190846_kajed_RINGING",
+        "callId": "call_1797416190846_kajed",
         "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "03:57 PM",
-        "timestamp": 1797416862538,
-        "duration": "03m 45s",
-        "callState": "IDLE",
+        "time": "03:46 PM",
+        "timestamp": 1797416190846,
+        "duration": "00m 00s",
+        "callState": "RINGING",
         "callType": "INCOMING",
-        "callSource": "WHATSAPP_CALL",
-        "callMedia": "VIDEO",
-        "number": "",
-        "savedName": "Mummy",
-        "registeredName": "",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "+917558717637",
         "isUnsaved": false,
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Mummy (03m 45s). No speech transcript captured.",
+          "tldr": "Call with Mummy (00m 00s). No speech transcript captured.",
           "highlights": [
-            "Duration: 03m 45s"
+            "Duration: 00m 00s"
           ]
         },
-        "offlineSynced": false
-      },
+        "offlineSynced": true
+      }
+    ]
+  },
+  "Rohan Bhaiya Councelling": {
+    "key": "Rohan Bhaiya Councelling",
+    "savedName": "Rohan Bhaiya Councelling",
+    "registeredName": "Rohan Bhaiya Councelling",
+    "number": "+919356993758",
+    "isUnsaved": false,
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797416242649,
+    "lastCallTime": "03:47 PM",
+    "logs": [
       {
-        "id": "mummy_sim_1",
-        "callId": "mummy_sim_1",
+        "id": "call_1797416190846_kajed_IDLE",
+        "callId": "call_1797416190846_kajed",
         "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "03:57 PM",
-        "timestamp": 1797416862485,
-        "duration": "01m 20s",
+        "time": "03:47 PM",
+        "timestamp": 1797416242649,
+        "duration": "00m 39s",
         "callState": "IDLE",
         "callType": "INCOMING",
         "callSource": "SIM_CALL",
         "callMedia": "VOICE",
-        "number": "+91 98989 12345",
-        "savedName": "Mummy",
-        "registeredName": "Mummy",
+        "number": "+919356993758",
         "isUnsaved": false,
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Mummy (01m 20s). No speech transcript captured.",
+          "tldr": "Call with Rohan Bhaiya Councelling (00m 39s). No speech transcript captured.",
           "highlights": [
-            "Duration: 01m 20s"
+            "Duration: 00m 39s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
-        "offlineSynced": false
+        "offlineSynced": true
       }
     ]
   }
