@@ -84,6 +84,15 @@
             "text": "Hello, hello, what's up?",
             "timestamp": 1797433814015,
             "time": "08:40 PM"
+          },
+          {
+            "id": "recap_1797433823906",
+            "sender": "ME",
+            "speaker": "YOU",
+            "source": "WHISPER_RECAP",
+            "text": "I don't know what to say. I don't know what to say. I don't know what to say.",
+            "timestamp": 1797433823906,
+            "time": "08:40 PM"
           }
         ],
         "callChat": [
@@ -104,13 +113,23 @@
             "text": "Hello, hello, what's up?",
             "timestamp": 1797433814015,
             "time": "08:40 PM"
+          },
+          {
+            "id": "recap_1797433823906",
+            "sender": "ME",
+            "speaker": "YOU",
+            "source": "WHISPER_RECAP",
+            "text": "I don't know what to say. I don't know what to say. I don't know what to say.",
+            "timestamp": 1797433823906,
+            "time": "08:40 PM"
           }
         ],
         "callSummary": {
-          "tldr": "Call with +918043672964 (00m 57s) — You: Hello, hello, what's up?",
+          "tldr": "Call with +918043672964 (00m 57s) — You: I don't know what to say. I don't know what to say. I don't know what to say.",
           "highlights": [
             "You: It has",
-            "You: Hello, hello, what's up?"
+            "You: Hello, hello, what's up?",
+            "You: I don't know what to say. I don't know what to say. I don't know what to say."
           ]
         },
         "offlineSynced": true
