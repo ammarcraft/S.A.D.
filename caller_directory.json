@@ -86,9 +86,9 @@
   "8177924523": {
     "number": "+918177924523",
     "name": "Darshan Jalgaon",
-    "source": "SIM_CALL",
-    "manual": false,
-    "updatedAt": "2026-12-16 18:51:18"
+    "source": "MANUAL_SAVE",
+    "manual": true,
+    "updatedAt": "2026-12-16 18:54:53"
   },
   "8530367589": {
     "number": "+918530367589",
