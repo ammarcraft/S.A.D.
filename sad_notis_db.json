@@ -1419,6 +1419,34 @@
           "dedupKey": "whatsapp|aquif bhaiya||calling…"
         }
       ]
+    },
+    "General": {
+      "compartmentTitle": "General",
+      "isGroup": true,
+      "groupName": "General",
+      "senderEmail": "",
+      "avatarUri": "",
+      "items": [
+        {
+          "id": "msg_1797425582124_5hmsm",
+          "sender": "~ Sudhansu Kumar Jha",
+          "senderEmail": "",
+          "to": "",
+          "time": "06:23 PM",
+          "dateTime": "16 Dec 2026, 6:23 pm",
+          "timestamp": 1797425582095,
+          "sourceTimestamp": 1797425582095,
+          "fingerprint": "whatsapp|general|📊 poll: excited for the result guys?|1797425582095",
+          "dedupKey": "whatsapp|general|~ sudhansu kumar jha|📊 poll: excited for the result guys?",
+          "subject": "General",
+          "summary": "📊 Poll: Excited for THE RESULT guys?",
+          "fullBody": "",
+          "imapSynced": false,
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": true
+        }
+      ]
     }
   },
   "gmail": {
