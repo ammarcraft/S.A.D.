@@ -1,6 +1,9 @@
 import asyncio
 import base64
 import ctypes
+import email as email_stdlib
+import html as html_stdlib
+import imaplib
 import ipaddress
 import json
 import os
@@ -11,8 +14,12 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
+from email.header import decode_header as mime_decode_header
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import websockets
 
@@ -237,6 +244,7 @@ OTPS_DB_FILE = os.path.join(BASE_DIR, "sad_otps_db.json")
 EVENT_HISTORY_FILE = os.path.join(BASE_DIR, "sad_event_history.json")
 CALLER_DIRECTORY_FILE = os.path.join(BASE_DIR, "caller_directory.json")
 AVATAR_CACHE_FILE = os.path.join(BASE_DIR, "avatar_cache.json")
+GMAIL_IMAP_CONFIG_FILE = os.path.join(BASE_DIR, "gmail_imap_config.json")
 MAX_SEEN_FINGERPRINTS = 1500
 USER_OWN_EMAIL = "ammarkhan6211@gmail.com"
 BIO_DIR = os.path.join(BASE_DIR, "sad_biometrics")
@@ -714,14 +722,239 @@ def append_event_history(entry: dict):
     events.sort(key=lambda x: _parse_ts_ms(x.get("timestamp"), default_now=False))
     save_event_history(events[-500:])
 
-def parse_gmail_fields_py(sender: str, email_or_id: str, title: str, body: str, subject: str = ""):
+def load_gmail_imap_config() -> dict:
+    raw = load_json(GMAIL_IMAP_CONFIG_FILE, {})
+    if not isinstance(raw, dict):
+        raw = {}
+    email_addr = str(raw.get("email") or USER_OWN_EMAIL).strip() or USER_OWN_EMAIL
+    app_pw = re.sub(r"\s+", "", str(raw.get("app_password") or ""))
+    return {"email": email_addr, "app_password": app_pw}
+
+def save_gmail_imap_config(email_addr: str, app_password: str) -> dict:
+    clean_email = str(email_addr or USER_OWN_EMAIL).strip() or USER_OWN_EMAIL
+    clean_pw = re.sub(r"\s+", "", str(app_password or ""))
+    cfg = {"email": clean_email, "app_password": clean_pw}
+    save_json(GMAIL_IMAP_CONFIG_FILE, cfg)
+    return {"email": clean_email, "configured": bool(clean_pw)}
+
+class _HtmlEmailExtractor(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self._skip = 0
+        self._parts = []
+        self._block_tags = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article"}
+        self._link_href = ""
+        self._link_text = []
+
+    def handle_starttag(self, tag, attrs):
+        t = tag.lower()
+        if t in ("script", "style", "head"):
+            self._skip += 1
+            return
+        if self._skip > 0:
+            return
+        if t in self._block_tags:
+            self._parts.append("\n")
+        if t == "a":
+            href = ""
+            for k, v in attrs:
+                if k.lower() == "href" and v:
+                    href = v.strip()
+                    break
+            self._link_href = href
+            self._link_text = []
+
+    def handle_endtag(self, tag):
+        t = tag.lower()
+        if t in ("script", "style", "head"):
+            self._skip = max(0, self._skip - 1)
+            return
+        if self._skip > 0:
+            return
+        if t == "a" and self._link_href:
+            label = "".join(self._link_text).strip()
+            if self._link_href.startswith(("http://", "https://")) and self._link_href not in label:
+                self._parts.append(f" ({self._link_href})")
+            self._link_href = ""
+            self._link_text = []
+        if t in ("p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"):
+            self._parts.append("\n")
+
+    def handle_data(self, data):
+        if self._skip > 0 or not data:
+            return
+        self._parts.append(data)
+        if self._link_href:
+            self._link_text.append(data)
+
+def clean_email_html(raw_html: str) -> str:
+    if not raw_html:
+        return ""
+    parser = _HtmlEmailExtractor()
+    try:
+        parser.feed(raw_html)
+        parser.close()
+    except Exception:
+        pass
+    joined = html_stdlib.unescape("".join(parser._parts))
+    lines = [re.sub(r"[ \t]+", " ", l).strip() for l in joined.splitlines()]
+    out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return out
+
+def decode_mime_header_str(raw_val: str) -> str:
+    if not raw_val:
+        return ""
+    chunks = []
+    for part, enc in mime_decode_header(str(raw_val)):
+        if isinstance(part, bytes):
+            chunks.append(part.decode(enc or "utf-8", errors="replace"))
+        else:
+            chunks.append(str(part))
+    return "".join(chunks).strip()
+
+def _extract_email_body_parts(msg) -> tuple:
+    plain_parts = []
+    html_parts = []
+    if msg.is_multipart():
+        for part in msg.walk():
+            ctype = (part.get_content_type() or "").lower()
+            disp = str(part.get("Content-Disposition") or "").lower()
+            if "attachment" in disp:
+                continue
+            payload = part.get_payload(decode=True)
+            if payload is None:
+                continue
+            charset = part.get_content_charset() or "utf-8"
+            decoded = payload.decode(charset, errors="replace")
+            if ctype == "text/plain":
+                plain_parts.append(decoded)
+            elif ctype == "text/html":
+                html_parts.append(decoded)
+    else:
+        payload = msg.get_payload(decode=True)
+        if payload is not None:
+            charset = msg.get_content_charset() or "utf-8"
+            decoded = payload.decode(charset, errors="replace")
+            if (msg.get_content_type() or "").lower() == "text/html":
+                html_parts.append(decoded)
+            else:
+                plain_parts.append(decoded)
+    plain_txt = "\n\n".join(p.strip() for p in plain_parts if p and p.strip()).strip()
+    if plain_txt:
+        return plain_txt, plain_txt
+    html_txt = clean_email_html("\n".join(html_parts))
+    return html_txt, html_txt
+
+def fetch_full_email_imap(sender_name: str = "", sender_email: str = "", subject: str = "") -> dict:
+    cfg = load_gmail_imap_config()
+    if not cfg.get("app_password"):
+        return {
+            "ok": False,
+            "needsConfig": True,
+            "error": "Gmail App Password not configured yet. Enter it in [GMAIL FULL-SYNC SETUP].",
+        }
+    mail = None
+    try:
+        mail = imaplib.IMAP4_SSL("imap.gmail.com", 993, timeout=12)
+        mail.login(cfg["email"], cfg["app_password"])
+        mail.select("INBOX", readonly=True)
+
+        msg_ids = []
+        clean_em = str(sender_email or "").strip()
+        clean_name = str(sender_name or "").strip()
+        clean_subj = str(subject or "").strip()
+
+        for query in (
+            (f'(FROM "{clean_em}")' if clean_em and clean_em != USER_OWN_EMAIL else ""),
+            (f'(FROM "{clean_name}")' if clean_name and '"' not in clean_name else ""),
+            (f'(SUBJECT "{clean_subj[:60]}")' if clean_subj and '"' not in clean_subj else ""),
+            "ALL",
+        ):
+            if not query:
+                continue
+            try:
+                typ, data = mail.search(None, query)
+                if typ == "OK" and data and data[0]:
+                    ids = data[0].split()
+                    if ids:
+                        msg_ids = ids[-25:]
+                        break
+            except Exception:
+                continue
+
+        if not msg_ids:
+            return {"ok": False, "error": "No matching emails found in Gmail INBOX."}
+
+        best_msg = None
+        best_score = -1
+        for mid in reversed(msg_ids[-15:]):
+            typ, msg_data = mail.fetch(mid, "(RFC822)")
+            if typ != "OK" or not msg_data or not isinstance(msg_data[0], tuple):
+                continue
+            parsed_msg = email_stdlib.message_from_bytes(msg_data[0][1])
+            f_hdr = decode_mime_header_str(parsed_msg.get("From", ""))
+            s_hdr = decode_mime_header_str(parsed_msg.get("Subject", ""))
+            score = 0
+            if clean_em and clean_em.lower() in f_hdr.lower():
+                score += 10
+            if clean_name and clean_name.lower() in f_hdr.lower():
+                score += 6
+            if clean_subj and clean_subj.lower() in s_hdr.lower():
+                score += 8
+            if score > best_score:
+                best_score = score
+                best_msg = parsed_msg
+            if score >= 10:
+                break
+
+        if best_msg is None:
+            return {"ok": False, "error": "Unable to parse matching Gmail message."}
+
+        from_hdr = decode_mime_header_str(best_msg.get("From", ""))
+        subj_hdr = decode_mime_header_str(best_msg.get("Subject", "")) or clean_subj
+        to_hdr = decode_mime_header_str(best_msg.get("To", "")) or cfg["email"]
+        date_hdr = decode_mime_header_str(best_msg.get("Date", ""))
+        email_match = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", from_hdr)
+        resolved_em = email_match.group(0).lower() if email_match else clean_em
+        resolved_name = re.sub(r"<[^>]+>", "", from_hdr).strip(" \"'") or clean_name or resolved_em or "Gmail Sender"
+        full_body, _ = _extract_email_body_parts(best_msg)
+        ts_ms = int(time.time() * 1000)
+        try:
+            if date_hdr:
+                ts_ms = int(parsedate_to_datetime(date_hdr).timestamp() * 1000)
+        except Exception:
+            pass
+
+        return {
+            "ok": True,
+            "senderName": resolved_name,
+            "senderEmail": resolved_em,
+            "to": to_hdr,
+            "subject": subj_hdr,
+            "fullBody": full_body or "(Empty email body)",
+            "preview": (full_body or "").splitlines()[0][:240] if full_body else "",
+            "date": date_hdr or format_noti_datetime_py(ts_ms / 1000.0),
+            "timestamp": ts_ms,
+        }
+    except imaplib.IMAP4.error as imap_err:
+        return {"ok": False, "error": f"IMAP login/fetch error: {imap_err}"}
+    except Exception as exc:
+        return {"ok": False, "error": f"Gmail IMAP error: {exc}"}
+    finally:
+        if mail is not None:
+            try:
+                mail.logout()
+            except Exception:
+                pass
+
+def parse_gmail_fields_py(sender: str, email_or_id: str, title: str, body: str, subject: str = "", big_text: str = "", text_lines: str = "", summary_text: str = ""):
     email_re = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
     clean_sender = str(sender or "").strip()
     raw_email = str(email_or_id or "").strip().lower()
     raw_matches = [m.lower() for m in email_re.findall(raw_email) if m.lower() != USER_OWN_EMAIL]
     clean_email = raw_matches[0] if raw_matches else ""
 
-    for chunk in (clean_sender, title, body):
+    for chunk in (clean_sender, title, big_text, text_lines, body):
         for em in email_re.findall(str(chunk or "")):
             low = em.lower()
             if low != USER_OWN_EMAIL:
@@ -736,7 +969,40 @@ def parse_gmail_fields_py(sender: str, email_or_id: str, title: str, body: str, 
         clean_sender = clean_email or "Gmail Sender"
     elif "<" in clean_sender:
         clean_sender = re.sub(r"<[^>]+>", "", clean_sender).strip() or clean_email or "Gmail Sender"
-    clean_subj = str(subject or title or "New Email").strip()
+
+    def _bad_subj(cand: str) -> bool:
+        c = str(cand or "").strip()
+        if not c:
+            return True
+        low = c.lower()
+        return low in (USER_OWN_EMAIL, clean_sender.lower(), "new email") or bool(re.match(r"^\d+\s+(?:unread\s+)?messages?$", low))
+
+    clean_subj = str(subject or "").strip()
+    if _bad_subj(clean_subj):
+        clean_subj = ""
+    b_lines = [l.strip() for l in str(big_text or "").splitlines() if l.strip()]
+    t_lines = [l.strip() for l in str(text_lines or "").splitlines() if l.strip()]
+    body_lines = [l.strip() for l in str(body or "").splitlines() if l.strip()]
+
+    if not clean_subj:
+        if len(b_lines) >= 2 and not _bad_subj(b_lines[0]):
+            clean_subj = b_lines[0]
+        elif t_lines:
+            for l in t_lines:
+                c_l = re.sub(r"[<>]", "", email_re.sub("", l)).strip()
+                if not _bad_subj(c_l) and not l.lower().startswith("from:"):
+                    clean_subj = c_l
+                    break
+        if not clean_subj and len(body_lines) >= 2 and not _bad_subj(body_lines[0]):
+            clean_subj = body_lines[0]
+        if not clean_subj and not _bad_subj(summary_text):
+            clean_subj = str(summary_text).strip()
+        if not clean_subj and not _bad_subj(title):
+            clean_subj = str(title).strip()
+        if not clean_subj and body_lines:
+            clean_subj = body_lines[0][:96]
+        if not clean_subj:
+            clean_subj = clean_sender or "Gmail Message"
     return clean_sender, clean_email, clean_subj
 
 def summarize_call_session(turns: list, saved_name: str, duration: str) -> dict:
@@ -839,7 +1105,10 @@ def extract_otp(text: str, allow_standalone: bool = False):
     return None
 
 def summarize_notification(app: str, sender: str, title: str, body: str) -> str:
-    clean = re.sub(r"\s+", " ", (body or title or "")).strip()
+    raw = str(body or title or "").strip()
+    if app == "gmail":
+        return raw if raw else "New email received"
+    clean = re.sub(r"\s+", " ", raw).strip()
     if not clean:
         return "New alert received"
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
@@ -1045,8 +1314,24 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     border-radius: 9px; padding: 10px 12px; display: flex; flex-direction: column; gap: 5px;
   }
   .noti-msg-split { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-  .noti-msg-text { flex: 1; font-size: 12px; color: #E6E8EC; line-height: 1.45; }
+  .noti-msg-text { flex: 1; font-size: 12px; color: #E6E8EC; line-height: 1.45; white-space: pre-wrap; }
   .noti-msg-time { flex-shrink: 0; font-size: 10.5px; color: var(--muted); font-family: monospace; text-align: right; white-space: nowrap; }
+  .gmail-setup-banner {
+    background: #131926; border: 1.5px solid rgba(245, 158, 11, 0.55); border-radius: 8px;
+    padding: 9px 11px; margin-bottom: 10px; display: none; flex-direction: column; gap: 7px;
+  }
+  .inbox-reader-card { display: flex; flex-direction: column; gap: 8px; }
+  .inbox-subj { font-size: 16px; font-weight: 900; color: #FFFFFF; line-height: 1.3; }
+  .inbox-meta-box {
+    background: #0B0F17; border: 1px solid #1E2738; border-radius: 6px; padding: 7px 10px;
+    font-size: 11px; font-family: monospace; color: #C9D1DC; line-height: 1.55;
+  }
+  .inbox-body-pane {
+    background: #0B0F17; border: 1px solid #1E2738; border-radius: 7px; padding: 11px 12px;
+    max-height: 260px; overflow-y: auto; white-space: pre-wrap; font-size: 12.5px;
+    color: #E6E8EC; line-height: 1.6; word-break: break-word;
+  }
+  .inbox-body-pane a { color: #38BDF8; text-decoration: underline; }
   .noti-group-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 8px; }
   .noti-sender { font-size: 13px; font-weight: 900; color: var(--text); }
   .noti-summary { font-size: 11.5px; color: #C9D1DC; line-height: 1.4; }
@@ -1279,6 +1564,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         </div>
       </div>
 
+      <div id="gmailImapSetupBanner" class="gmail-setup-banner">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <span style="font-size:11px; font-weight:900; color:#F59E0B;">[GMAIL FULL-SYNC SETUP]</span>
+          <span id="gmailImapSetupHint" class="kpi-sub">IMAP read-only full email body loader</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+          <input id="gmailImapEmailInp" class="search-input" style="max-width:210px; font-size:11px; padding:5px 8px;" value="ammarkhan6211@gmail.com" placeholder="Gmail address" />
+          <input id="gmailImapPwdInp" type="password" class="search-input" style="flex:1; min-width:150px; font-size:11px; padding:5px 8px;" placeholder="16-char Google App Password..." />
+          <button class="btn amber small" onclick="saveGmailImapSetup()">[SAVE APP PASSWORD]</button>
+        </div>
+      </div>
+
       <div id="notiCompartments" class="noti-compartments">
         <div class="kpi-sub">Instant notification summaries appear here (preserved even if deleted on phone).</div>
       </div>
@@ -1350,6 +1647,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   let callSortAsc = true;
   let notisData = { whatsapp: {}, gmail: {}, messages: {} };
   let avatarsData = {};
+  let gmailImapConfigured = false;
+  let gmailImapEmail = "ammarkhan6211@gmail.com";
+  let gmailFetchingId = "";
   let activeNotiApp = "whatsapp";
   let activeOtps = [];
   let historyData = [];
@@ -1359,6 +1659,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     callsData = state.calls || {};
     notisData = state.notis || { whatsapp: {}, gmail: {}, messages: {} };
     avatarsData = state.avatars || {};
+    gmailImapConfigured = Boolean(state.gmailImapConfigured);
+    gmailImapEmail = state.gmailImapEmail || "ammarkhan6211@gmail.com";
     activeOtps = state.otps || [];
     renderCallsGrid();
     renderNotiCompartments();
