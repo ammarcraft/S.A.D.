@@ -1418,8 +1418,8 @@ export function useRealCommsBridge({
           status: 'OFFHOOK',
           callType: 'OUTGOING',
           callSource: 'SIM_CALL',
-          savedName: savedFromContacts || hintNumber || hintName || 'Private Number',
-          number: hintNumber,
+          savedName: savedFromContacts || hintName || resolvedHintNumber || 'Private Number',
+          number: resolvedHintNumber,
           registeredName: savedFromContacts ? '' : hintName,
           isUnsaved: !savedFromContacts,
         });

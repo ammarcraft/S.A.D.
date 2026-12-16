@@ -207,13 +207,32 @@ class WhisperCallTranscriber:
         return (transcript, turns) if speaker_split else transcript
 
 
-WHISPER_TRANSCRIBER = WhisperCallTranscriber("base")
+WHISPER_TRANSCRIBER = WhisperCallTranscriber("tiny")
 _WHISPER_MODEL = None
 _WHISPER_LOCK = threading.Lock()
+WHISPER_READY = False
 
 
 def get_whisper_model():
     return WHISPER_TRANSCRIBER.get_model()
+
+
+def prewarm_whisper_engine():
+    global WHISPER_READY
+    if os.environ.get("SAD_DISABLE_WHISPER_PREWARM") == "1":
+        WHISPER_READY = True
+        print("[WHISPER] Engine Ready")
+        return True
+    try:
+        model = WHISPER_TRANSCRIBER.get_model()
+        WHISPER_READY = True
+        mode = "tiny/int8" if model is not None else "fallback"
+        print(f"[WHISPER] Engine Ready ({mode})")
+        return True
+    except Exception as exc:
+        WHISPER_READY = False
+        print(f"[WHISPER] Fallback Ready ({exc})")
+        return False
 
 
 def match_voice_command(text: str) -> str:
@@ -382,7 +401,23 @@ ACTIVE_DESK_CALLS_LOCK = threading.Lock()
 ACTIVE_RECAP_SESSIONS = {}
 ACTIVE_RECAP_LOCK = threading.Lock()
 WHISPER_SAMPLE_RATE = 16000
-WHISPER_CHUNK_SEC = 6.0
+WHISPER_CHUNK_SEC = 5.0
+
+
+def _emit_whisper_status_threadsafe(active: bool, call_id: str = "", live_text: str = ""):
+    if MAIN_EVENT_LOOP is not None and MAIN_EVENT_LOOP.is_running():
+        try:
+            asyncio.run_coroutine_threadsafe(
+                broadcast({
+                    "type": "WHISPER_STATUS",
+                    "active": bool(active),
+                    "callId": str(call_id or ""),
+                    "liveText": str(live_text or ""),
+                }),
+                MAIN_EVENT_LOOP,
+            )
+        except Exception:
+            pass
 
 
 def _format_duration_sec(total_sec: int) -> str:
@@ -464,6 +499,7 @@ def _transcribe_ram_audio_chunks(chunks: list, call_id: str, speaker_hint_idx: l
             sess = ACTIVE_DESK_CALLS.get(call_id)
             if sess is not None:
                 sess["desk_turns"].extend(turns)
+        _emit_whisper_status_threadsafe(True, call_id, text or turns[-1].get("text", ""))
 
 
 def _desk_call_capture_worker(call_id: str, stop_event: threading.Event):
@@ -1947,11 +1983,37 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     gap: 10px; max-height: 310px; overflow-y: auto; padding-right: 4px;
   }
   .contact-card {
-    background: #161A22; border: 2px solid var(--border); border-radius: 8px;
-    padding: 11px; cursor: pointer; box-shadow: 3px 3px 0px #0B0D11;
+    position: relative; background: #161A22; border: 2px solid var(--border); border-radius: 8px;
+    padding: 11px; padding-right: 28px; cursor: pointer; box-shadow: 3px 3px 0px #0B0D11;
     transition: transform 0.12s ease, border-color 0.12s ease;
   }
   .contact-card:hover { border-color: var(--teal); transform: translate(-1px, -1px); }
+  .contact-del-btn {
+    position: absolute; top: 8px; right: 8px;
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 1px solid #323A48; background: rgba(19, 22, 28, 0.92);
+    color: #8E95A2; font-size: 14px; font-weight: 900; line-height: 1;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; opacity: 0; pointer-events: none;
+    transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  }
+  .contact-card:hover .contact-del-btn { opacity: 1; pointer-events: auto; }
+  .contact-del-btn:hover {
+    color: #E57373; border-color: #E57373;
+    background: rgba(229, 115, 115, 0.18);
+    box-shadow: 0 0 10px rgba(229, 115, 115, 0.45);
+  }
+  .whisper-live-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 8px;
+    background: rgba(245, 158, 11, 0.14); border: 1.5px solid #F59E0B;
+    border-radius: 7px; padding: 7px 10px; margin-bottom: 10px;
+    color: #F59E0B; font-size: 11px; font-weight: 900; letter-spacing: 0.4px;
+    animation: whisperPulse 1.4s ease-in-out infinite;
+  }
+  @keyframes whisperPulse {
+    0%, 100% { box-shadow: 0 0 0px rgba(245, 158, 11, 0.18); }
+    50% { box-shadow: 0 0 14px rgba(245, 158, 11, 0.55); }
+  }
   .contact-saved { font-size: 14px; font-weight: 900; color: var(--text); margin-bottom: 3px; }
   .contact-reg { font-size: 11px; color: var(--faint); margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .contact-meta { display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--amber); }
@@ -2253,6 +2315,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="block-header">
         <span>[06 // CALLS & TWO-SIDED SUMMARIES]</span>
         <span id="callsCountBadge" class="kpi-sub">0 CONTACTS STORED</span>
+      </div>
+      <div id="whisperLiveBanner" class="whisper-live-banner">
+        <span>[🎙️ WHISPER LISTENING — SPEAKERPHONE]</span>
+        <span id="whisperLivePreview" style="color:var(--text); font-weight:normal; font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:52%;"></span>
       </div>
       <div class="calls-toolbar">
         <input id="callSearch" class="search-input" placeholder="Search saved or registered caller..." oninput="renderCallsGrid()" />
@@ -2589,6 +2655,30 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     }
   }
 
+  async function deleteCallContact(encodedKey, btnEl) {
+    const contactKey = decodeURIComponent(encodedKey || "");
+    if (!contactKey) return;
+    if (btnEl) btnEl.disabled = true;
+    delete callsData[contactKey];
+    if (activeModalContactKey === contactKey) {
+      activeModalContactKey = null;
+      closeCallModal();
+    }
+    renderCallsGrid();
+    try {
+      const res = await fetch("/api/delete-call-contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contactKey })
+      });
+      if (!res || !res.ok) throw new Error("HTTP delete failed");
+    } catch (_e) {
+      if (ws && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: "DELETE_CALL_CONTACT", contactKey }));
+      }
+    }
+  }
+
   function formatCallerDisplay(c) {
     if (!c) return { title: "Private Number", subtitle: "" };
     const num = String(c.number || "").trim();
@@ -2645,6 +2735,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       ` : "";
       return `
         <div class="contact-card" style="background:rgba(11,15,23,0.92); border-color:#243044;" onclick="openCallModal('${encKey}')">
+          <button class="contact-del-btn" title="Delete Contact Calls" aria-label="Delete Contact Calls" onclick="event.stopPropagation(); deleteCallContact('${encKey}', this)">×</button>
           <div class="contact-saved">${escHtml(disp.title)}</div>
           ${subHtml}
           ${saveRow}
@@ -3223,6 +3314,16 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       }
       if (msg.type === "STATE_CLEARED") {
         applyClearedUiState();
+      }
+      if (msg.type === "WHISPER_STATUS") {
+        const banner = document.getElementById("whisperLiveBanner");
+        const preview = document.getElementById("whisperLivePreview");
+        if (banner) {
+          banner.style.display = msg.active ? "flex" : "none";
+        }
+        if (preview) {
+          preview.textContent = msg.active && msg.liveText ? String(msg.liveText) : "";
+        }
       }
       if (msg.type === "COMMS_STATE" || msg.type === "STATE_UPDATED") {
         callsData = msg.calls || {};
