@@ -1585,6 +1585,35 @@
           "deletedOnPhone": true
         }
       ]
+    },
+    "JAY MAHAKAL BHOJNALAY": {
+      "compartmentTitle": "JAY MAHAKAL BHOJNALAY",
+      "isGroup": true,
+      "groupName": "JAY MAHAKAL BHOJNALAY",
+      "senderEmail": "",
+      "avatarUri": "",
+      "items": [
+        {
+          "id": "msg_1797427364329_k8506",
+          "sender": "Mahakali Mess",
+          "senderEmail": "",
+          "to": "",
+          "time": "06:52 PM",
+          "dateTime": "16 Dec 2026, 6:52 pm",
+          "timestamp": 1797427364328,
+          "sourceTimestamp": 1797427364328,
+          "fingerprint": "whatsapp|jay mahakal bhojnalay|baki payment jama kara e|1797427364328",
+          "dedupKey": "whatsapp|jay mahakal bhojnalay|mahakali mess|baki payment jama kara e",
+          "subject": "JAY MAHAKAL BHOJNALAY",
+          "summary": "Baki payment jama kara e",
+          "fullBody": "",
+          "imapSynced": false,
+          "isRead": false,
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
     }
   },
   "gmail": {

@@ -2816,6 +2816,28 @@
       },
       "offlineSynced": false,
       "timestamp": 1797427277840
+    },
+    {
+      "id": "msg_1797427364329_k8506",
+      "type": "NOTI_EVENT",
+      "app": "whatsapp",
+      "sender": "Mahakali Mess",
+      "senderName": "Mahakali Mess",
+      "compartmentTitle": "JAY MAHAKAL BHOJNALAY",
+      "isGroup": true,
+      "groupName": "JAY MAHAKAL BHOJNALAY",
+      "senderEmail": "",
+      "to": "",
+      "subject": "JAY MAHAKAL BHOJNALAY",
+      "body": "Baki payment jama kara e",
+      "fullBody": "Baki payment jama kara e",
+      "dedupKey": "whatsapp|jay mahakal bhojnalay|mahakali mess|baki payment jama kara e",
+      "isRead": false,
+      "otp": "",
+      "date": "16 Dec 2026, 6:52 pm",
+      "dateTime": "16 Dec 2026, 6:52 pm",
+      "offlineSynced": false,
+      "timestamp": 1797427364328
     }
   ],
   "seen_fingerprints": [
@@ -2904,7 +2926,8 @@
     "whatsapp|events pune &mumbai ✨|mujhe manpower chahiye veer|1797426499774",
     "whatsapp|events pune &mumbai ✨|urgent requirement 🚨🚨🚨🛑🚨 exam city navi mumbai and and thane .... exam date ....20 dec ...... exam name ...upsc... exam work ...chill work payment..... clearance only 3 day .... work ... types....govt work ... intrested person call msg......7241160335|1797426499819",
     "whatsapp|events pune &mumbai ✨|payment 600 rupaye|1797426500340",
-    "whatsapp|events pune &mumbai ✨|📄 sent a pdf: ⁨navi mumbai deployment⁩ (1 page)|1797426503363"
+    "whatsapp|events pune &mumbai ✨|📄 sent a pdf: ⁨navi mumbai deployment⁩ (1 page)|1797426503363",
+    "whatsapp|jay mahakal bhojnalay|baki payment jama kara e|1797427364328"
   ],
   "seen_dedup_keys": {
     "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|location: the leela hotel, mumbai work: boys: promoter / helping hand (lifting boxes, masking, an...": 1797416876052,
@@ -2994,6 +3017,7 @@
     "whatsapp|events pune &mumbai ✨|~ 🙈🙊🙊🌅🌅🌅🌅🌅|mujhe manpower chahiye veer": 1797426499774,
     "whatsapp|events pune &mumbai ✨|~ 🙈🙊🙊🌅🌅🌅🌅🌅|urgent requirement 🚨🚨🚨🛑🚨 exam city navi mumbai and and thane .... exam date ....20 dec ...... exam name ...upsc... exam work ...chill work payment..... clearance only 3 day .... work ... types....govt work ... intrested person call msg......7241160335": 1797426499819,
     "whatsapp|events pune &mumbai ✨|~ 🙈🙊🙊🌅🌅🌅🌅🌅|payment 600 rupaye": 1797426500340,
-    "whatsapp|events pune &mumbai ✨|~ 🙈🙊🙊🌅🌅🌅🌅🌅|📄 sent a pdf: ⁨navi mumbai deployment⁩ (1 page)": 1797426503363
+    "whatsapp|events pune &mumbai ✨|~ 🙈🙊🙊🌅🌅🌅🌅🌅|📄 sent a pdf: ⁨navi mumbai deployment⁩ (1 page)": 1797426503363,
+    "whatsapp|jay mahakal bhojnalay|mahakali mess|baki payment jama kara e": 1797427364328
   }
 }
