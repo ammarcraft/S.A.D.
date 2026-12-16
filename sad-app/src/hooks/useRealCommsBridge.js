@@ -12,12 +12,13 @@ import * as Contacts from 'expo-contacts';
 import * as ContactsLegacy from 'expo-contacts/legacy';
 import * as Notifications from 'expo-notifications';
 import {
+  computeNotiFingerprint,
   extractPhoneNumber,
   formatFullNotiDateTime,
   normalizePhone10,
   parseCallerIdNotification,
   parseGmailNotification,
-  parseMessagingNotification,
+  parseMessagingNotificationLines,
   parseWhatsAppCallNotification,
   renameCallContactGroup,
   summarizeCallTranscript,
@@ -28,8 +29,12 @@ import {
 export const OFFLINE_EVENT_QUEUE_KEY = '@sad_offline_event_queue';
 export const CALL_CONTACTS_STORAGE_KEY = '@sad_call_contacts_v1';
 export const NOTI_GROUPS_STORAGE_KEY = '@sad_noti_groups_v1';
+export const SEEN_NOTI_FINGERPRINTS_KEY = '@sad_seen_noti_fingerprints';
+export const AVATAR_CACHE_STORAGE_KEY = '@sad_avatar_cache_v1';
 export const RESET_V1_FLAG_KEY = '@sad_reset_v1';
 const MAX_OFFLINE_QUEUE = 500;
+const MAX_SEEN_FINGERPRINTS = 1500;
+const MAX_AVATAR_CACHE = 200;
 const NOTI_DEDUP_WINDOW_MS = 5000;
 
 const TARGET_PACKAGES = {
@@ -133,105 +138,142 @@ function buildStructuredOfflineEvent(payload) {
     body: payload.body || '',
     otp: payload.otp || '',
     dateTime: payload.dateTime || formatFullNotiDateTime(now),
+    sourceTimestamp: payload.sourceTimestamp || now,
+    fingerprint: payload.fingerprint || '',
+    avatarBase64: payload.avatarBase64 || '',
     callChat: null,
     callSummary: null,
     timestamp: now,
   };
 }
 
-function mapRawNotificationToPayload(ev, isRemoved = false) {
-  if (!ev) return null;
+function mapRawNotificationToPayloads(ev, isRemoved = false) {
+  if (!ev) return [];
   const pkg = String(ev.packageName || ev.app || '').toLowerCase();
   const appKey = TARGET_PACKAGES[pkg];
-  if (!appKey) return null;
+  if (!appKey) return [];
 
   if (appKey === 'live_caption') {
-    if (isRemoved) return null;
+    if (isRemoved) return [];
     const captionText = String(ev.bigText || ev.body || ev.text || ev.textLines || ev.title || '').trim();
-    if (!captionText) return null;
-    return { action: 'LIVE_CAPTION_TEXT', text: captionText, timestamp: Date.now() };
+    if (!captionText) return [];
+    return [{ action: 'LIVE_CAPTION_TEXT', text: captionText, timestamp: Date.now() }];
   }
 
   if (appKey === 'dialer') {
-    if (isRemoved) return null;
+    if (isRemoved) return [];
     const parsedCallerId = parseCallerIdNotification(ev);
     const dialerBlob = `${ev.title || ''} ${ev.body || ''} ${ev.bigText || ''}`;
     const isOutgoingHint = /\b(?:dialing|calling|outgoing\s+call)\b/i.test(dialerBlob);
-    if (!parsedCallerId && !isOutgoingHint) return null;
-    return {
-      action: 'CALLER_ID_HINT',
-      packageName: pkg,
-      number: parsedCallerId?.number || '',
-      registeredName: parsedCallerId?.registeredName || '',
-      callTypeHint: isOutgoingHint ? 'OUTGOING' : '',
-      timestamp: Number(ev.timestamp) || Date.now(),
-    };
+    if (!parsedCallerId && !isOutgoingHint) return [];
+    return [
+      {
+        action: 'CALLER_ID_HINT',
+        packageName: pkg,
+        number: parsedCallerId?.number || '',
+        registeredName: parsedCallerId?.registeredName || '',
+        callTypeHint: isOutgoingHint ? 'OUTGOING' : '',
+        timestamp: Number(ev.sourceTimestamp) || Number(ev.timestamp) || Date.now(),
+      },
+    ];
   }
 
   if (appKey === 'whatsapp') {
     const waCall = parseWhatsAppCallNotification(ev, isRemoved);
     if (waCall) {
-      return { action: 'WA_CALL_STATE', ...waCall };
+      return [{ action: 'WA_CALL_STATE', ...waCall }];
     }
   }
 
   if (isRemoved) {
     const fallbackSender = String(ev.sender || ev.title || '').trim() || 'Unknown';
-    if (!ev.antiDelete) return null;
-    return {
-      id: makeEventId('del'),
-      action: 'NOTI_DELETED_ON_PHONE',
-      app: appKey,
-      sender: fallbackSender,
-      compartmentTitle: ev.conversationTitle || fallbackSender,
-      timestamp: Date.now(),
-    };
+    if (!ev.antiDelete) return [];
+    return [
+      {
+        id: makeEventId('del'),
+        action: 'NOTI_DELETED_ON_PHONE',
+        app: appKey,
+        sender: fallbackSender,
+        compartmentTitle: ev.conversationTitle || fallbackSender,
+        timestamp: Date.now(),
+      },
+    ];
   }
 
-  const notiTs = Number(ev.timestamp) || Date.now();
+  const notiTs =
+    Number(ev.sourceTimestamp) ||
+    Number(ev.when) ||
+    Number(ev.postTime) ||
+    Number(ev.timestamp) ||
+    Date.now();
   const notiDateTime = formatFullNotiDateTime(notiTs);
+  const avatarBase64 = String(ev.avatarBase64 || '').trim();
 
   if (appKey === 'gmail') {
     const parsed = parseGmailNotification(ev);
-    return {
-      id: makeEventId('mail'),
-      action: 'NOTI_EVENT',
-      app: 'gmail',
-      sender: parsed.sender,
-      senderEmail: parsed.senderEmail,
-      emailOrId: parsed.senderEmail || parsed.sender,
-      compartmentTitle: parsed.sender,
-      isGroup: false,
-      groupName: '',
-      subject: parsed.subject,
-      title: parsed.subject || parsed.sender,
-      body: parsed.body,
-      otp: parsed.otp || '',
-      dateTime: notiDateTime,
-      timestamp: notiTs,
-    };
+    const fpInfo = computeNotiFingerprint(
+      'gmail',
+      parsed.sender,
+      `${parsed.subject || ''} ${parsed.body || ''}`.trim() || parsed.body,
+      notiTs
+    );
+    return [
+      {
+        id: makeEventId('mail'),
+        action: 'NOTI_EVENT',
+        app: 'gmail',
+        sender: parsed.sender,
+        senderEmail: parsed.senderEmail,
+        emailOrId: parsed.senderEmail || parsed.sender,
+        compartmentTitle: parsed.sender,
+        isGroup: false,
+        groupName: '',
+        subject: parsed.subject,
+        title: parsed.subject || parsed.sender,
+        body: parsed.body,
+        otp: parsed.otp || '',
+        avatarBase64,
+        dateTime: notiDateTime,
+        sourceTimestamp: notiTs,
+        fingerprint: fpInfo.fp,
+        baseKey: fpInfo.baseKey,
+        timestamp: notiTs,
+      },
+    ];
   }
 
-  const parsedMsg = parseMessagingNotification(ev, appKey);
-  if (!parsedMsg) return null;
+  const parsedLines = parseMessagingNotificationLines(ev, appKey);
+  if (!parsedLines || parsedLines.length === 0) return [];
 
-  return {
-    id: makeEventId('msg'),
-    action: 'NOTI_EVENT',
-    app: appKey,
-    sender: parsedMsg.sender,
-    senderEmail: '',
-    emailOrId: parsedMsg.sender,
-    compartmentTitle: parsedMsg.compartmentTitle || parsedMsg.groupName || parsedMsg.sender,
-    isGroup: Boolean(parsedMsg.isGroup),
-    groupName: parsedMsg.groupName || '',
-    subject: parsedMsg.subject,
-    title: parsedMsg.subject || parsedMsg.sender,
-    body: parsedMsg.body,
-    otp: parsedMsg.otp || '',
-    dateTime: notiDateTime,
-    timestamp: notiTs,
-  };
+  return parsedLines.map((parsedMsg) => {
+    const lineTs = Number(parsedMsg.sourceTimestamp) || notiTs;
+    return {
+      id: makeEventId('msg'),
+      action: 'NOTI_EVENT',
+      app: appKey,
+      sender: parsedMsg.sender,
+      senderEmail: '',
+      emailOrId: parsedMsg.sender,
+      compartmentTitle: parsedMsg.compartmentTitle || parsedMsg.groupName || parsedMsg.sender,
+      isGroup: Boolean(parsedMsg.isGroup),
+      groupName: parsedMsg.groupName || '',
+      subject: parsedMsg.subject,
+      title: parsedMsg.subject || parsedMsg.sender,
+      body: parsedMsg.body,
+      otp: parsedMsg.otp || '',
+      avatarBase64,
+      dateTime: formatFullNotiDateTime(lineTs),
+      sourceTimestamp: lineTs,
+      fingerprint: parsedMsg.fingerprint,
+      baseKey: parsedMsg.baseKey,
+      timestamp: lineTs,
+    };
+  });
+}
+
+function mapRawNotificationToPayload(ev, isRemoved = false) {
+  const list = mapRawNotificationToPayloads(ev, isRemoved);
+  return list.length > 0 ? list[list.length - 1] : null;
 }
 
 function mapExpoNotificationToPayload(notification) {
@@ -332,6 +374,9 @@ export function useRealCommsBridge({
   const flushingRef = useRef(false);
   const inFlightBatchIdsRef = useRef([]);
   const lastNotiDedupRef = useRef(new Map());
+  const seenFingerprintsRef = useRef(new Set());
+  const seenBaseTsRef = useRef(new Map());
+  const avatarCacheRef = useRef(new Map());
   const lastCaptionTextRef = useRef({ text: '', ts: 0 });
 
   useEffect(() => {
@@ -344,9 +389,12 @@ export function useRealCommsBridge({
             OFFLINE_EVENT_QUEUE_KEY,
             CALL_CONTACTS_STORAGE_KEY,
             NOTI_GROUPS_STORAGE_KEY,
+            SEEN_NOTI_FINGERPRINTS_KEY,
           ]);
           await AsyncStorage.setItem(RESET_V1_FLAG_KEY, 'true');
           if (mounted) {
+            seenFingerprintsRef.current.clear();
+            seenBaseTsRef.current.clear();
             setOfflineQueueCount(0);
             setCallContacts([]);
             setNotiGroups({ whatsapp: {}, gmail: {}, messages: {} });
@@ -359,6 +407,45 @@ export function useRealCommsBridge({
       readOfflineQueue().then((list) => {
         if (mounted) setOfflineQueueCount(list.length);
       });
+      AsyncStorage.getItem(SEEN_NOTI_FINGERPRINTS_KEY)
+        .then((raw) => {
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const nextSet = new Set();
+            const nextBase = new Map();
+            for (const fp of parsed.slice(-MAX_SEEN_FINGERPRINTS)) {
+              const s = String(fp || '').trim();
+              if (!s) continue;
+              nextSet.add(s);
+              const lastPipe = s.lastIndexOf('|');
+              if (lastPipe > 0) {
+                const baseKey = s.slice(0, lastPipe);
+                const ts = Number(s.slice(lastPipe + 1)) || 0;
+                const prev = nextBase.get(baseKey) || 0;
+                if (ts > prev) nextBase.set(baseKey, ts);
+              }
+            }
+            seenFingerprintsRef.current = nextSet;
+            seenBaseTsRef.current = nextBase;
+          }
+        })
+        .catch(() => {});
+      AsyncStorage.getItem(AVATAR_CACHE_STORAGE_KEY)
+        .then((raw) => {
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            const nextAv = new Map();
+            for (const [k, v] of Object.entries(parsed)) {
+              if (v && typeof v === 'object' && v.uri) {
+                nextAv.set(k, { uri: String(v.uri), sentToPc: Boolean(v.sentToPc) });
+              }
+            }
+            avatarCacheRef.current = nextAv;
+          }
+        })
+        .catch(() => {});
       AsyncStorage.getItem(CALL_CONTACTS_STORAGE_KEY)
         .then((raw) => {
           if (!raw || !mounted) return;
@@ -505,17 +592,92 @@ export function useRealCommsBridge({
     }
   }, []);
 
+  const checkAndRecordNotiFingerprint = useCallback((payload) => {
+    const appKey = String(payload.app || 'messages').toLowerCase();
+    const comp =
+      payload.compartmentTitle || payload.groupName || payload.sender || payload.senderEmail || '';
+    const msgText =
+      appKey === 'gmail'
+        ? `${payload.subject || ''} ${payload.body || ''}`.trim() || payload.body || ''
+        : payload.body || payload.subject || '';
+    const sourceTs = Number(payload.sourceTimestamp) || Number(payload.timestamp) || Date.now();
+    const computed = computeNotiFingerprint(appKey, comp, msgText, sourceTs);
+    const fp = payload.fingerprint || computed.fp;
+    const baseKey = payload.baseKey || computed.baseKey;
+
+    if (seenFingerprintsRef.current.has(fp)) {
+      return { accepted: false, fp, baseKey, sourceTs };
+    }
+    if (seenBaseTsRef.current.has(baseKey)) {
+      const prevTs = seenBaseTsRef.current.get(baseKey) || 0;
+      if (sourceTs <= prevTs) {
+        return { accepted: false, fp, baseKey, sourceTs };
+      }
+    }
+
+    seenFingerprintsRef.current.add(fp);
+    if (seenFingerprintsRef.current.size > MAX_SEEN_FINGERPRINTS) {
+      const trimmed = Array.from(seenFingerprintsRef.current).slice(-MAX_SEEN_FINGERPRINTS);
+      seenFingerprintsRef.current = new Set(trimmed);
+    }
+    seenBaseTsRef.current.set(baseKey, Math.max(sourceTs, seenBaseTsRef.current.get(baseKey) || 0));
+    AsyncStorage.setItem(
+      SEEN_NOTI_FINGERPRINTS_KEY,
+      JSON.stringify(Array.from(seenFingerprintsRef.current).slice(-MAX_SEEN_FINGERPRINTS))
+    ).catch(() => {});
+
+    return { accepted: true, fp, baseKey, sourceTs };
+  }, []);
+
+  const prepareAvatarForPayload = useCallback((payload) => {
+    const appKey = String(payload.app || 'messages').toLowerCase();
+    const comp = String(
+      payload.compartmentTitle || payload.groupName || payload.sender || payload.senderEmail || ''
+    )
+      .trim()
+      .toLowerCase();
+    if (!comp) return { avatarUri: '', outboundAvatar: '' };
+    const cacheKey = `${appKey}|${comp}`;
+    const prev = avatarCacheRef.current.get(cacheKey);
+    const incoming = String(payload.avatarBase64 || payload.avatarUri || '').trim();
+
+    if (incoming && (!prev || prev.uri !== incoming)) {
+      avatarCacheRef.current.set(cacheKey, { uri: incoming, sentToPc: true });
+      if (avatarCacheRef.current.size > MAX_AVATAR_CACHE) {
+        const firstKey = avatarCacheRef.current.keys().next().value;
+        if (firstKey) avatarCacheRef.current.delete(firstKey);
+      }
+      const obj = {};
+      for (const [k, v] of avatarCacheRef.current.entries()) obj[k] = v;
+      AsyncStorage.setItem(AVATAR_CACHE_STORAGE_KEY, JSON.stringify(obj)).catch(() => {});
+      return { avatarUri: incoming, outboundAvatar: incoming };
+    }
+
+    if (prev && prev.uri) {
+      if (!prev.sentToPc) {
+        avatarCacheRef.current.set(cacheKey, { uri: prev.uri, sentToPc: true });
+        const obj = {};
+        for (const [k, v] of avatarCacheRef.current.entries()) obj[k] = v;
+        AsyncStorage.setItem(AVATAR_CACHE_STORAGE_KEY, JSON.stringify(obj)).catch(() => {});
+        return { avatarUri: prev.uri, outboundAvatar: prev.uri };
+      }
+      return { avatarUri: prev.uri, outboundAvatar: '' };
+    }
+    return { avatarUri: '', outboundAvatar: '' };
+  }, []);
+
   const dispatchPayload = useCallback(
     async (payload) => {
       if (!payload || !isAccessEnabledRef.current) return false;
       const now = Date.now();
+      let outboundPayload = payload;
 
       if (payload.action === 'NOTI_EVENT') {
-        const dedupKey = `${payload.app}|${String(payload.sender || '').toLowerCase()}|${String(payload.body || '').trim()}`;
-        const prevTs = lastNotiDedupRef.current.get(dedupKey) || 0;
-        if (now - prevTs < NOTI_DEDUP_WINDOW_MS) {
+        const dedupRes = checkAndRecordNotiFingerprint(payload);
+        if (!dedupRes.accepted) {
           return true;
         }
+        const dedupKey = `${payload.app}|${String(payload.sender || '').toLowerCase()}|${String(payload.body || '').trim()}`;
         lastNotiDedupRef.current.set(dedupKey, now);
         if (lastNotiDedupRef.current.size > 60) {
           for (const [k, ts] of lastNotiDedupRef.current.entries()) {
@@ -523,7 +685,22 @@ export function useRealCommsBridge({
           }
         }
 
-        persistNotificationItem(payload);
+        const { avatarUri, outboundAvatar } = prepareAvatarForPayload(payload);
+        const enrichedForUi = {
+          ...payload,
+          fingerprint: dedupRes.fp,
+          baseKey: dedupRes.baseKey,
+          sourceTimestamp: dedupRes.sourceTs,
+          avatarUri,
+        };
+        outboundPayload = {
+          ...payload,
+          fingerprint: dedupRes.fp,
+          sourceTimestamp: dedupRes.sourceTs,
+          avatarBase64: outboundAvatar,
+        };
+
+        persistNotificationItem(enrichedForUi);
         const senderBadge = payload.senderEmail
           ? `${payload.sender} <${payload.senderEmail}>`
           : payload.compartmentTitle || payload.sender || 'Alert';
@@ -566,23 +743,23 @@ export function useRealCommsBridge({
       // Background / locked-screen guarantee: persist immediately to @sad_offline_event_queue without waiting for React UI renders
       const isBg = AppState.currentState !== 'active';
       if (isBg) {
-        await enqueueOfflineStructuredEvent(payload);
+        await enqueueOfflineStructuredEvent(outboundPayload);
         if (isConnectedRef.current && sendActionRef.current) {
-          sendActionRef.current(payload);
+          sendActionRef.current(outboundPayload);
         }
         return true;
       }
 
       if (isConnectedRef.current && sendActionRef.current) {
-        const ok = sendActionRef.current(payload);
+        const ok = sendActionRef.current(outboundPayload);
         if (ok) return true;
       }
 
       // Queue full structured event into @sad_offline_event_queue while disconnected
-      await enqueueOfflineStructuredEvent(payload);
+      await enqueueOfflineStructuredEvent(outboundPayload);
       return false;
     },
-    [enqueueOfflineStructuredEvent, persistContactCall, persistNotificationItem]
+    [checkAndRecordNotiFingerprint, enqueueOfflineStructuredEvent, persistContactCall, persistNotificationItem, prepareAvatarForPayload]
   );
 
   useEffect(() => {
@@ -1167,14 +1344,20 @@ export function useRealCommsBridge({
       nativeSubs.push(
         emitter.addListener('SAD_NATIVE_NOTI', (ev) => {
           if (!mounted || !isAccessEnabledRef.current || Date.now() < discardUntilRef.current) return;
-          routeMappedPayload(mapRawNotificationToPayload(ev, false));
+          const items = mapRawNotificationToPayloads(ev, false);
+          for (const item of items) {
+            routeMappedPayload(item);
+          }
         })
       );
 
       nativeSubs.push(
         emitter.addListener('SAD_NATIVE_NOTI_REMOVED', (ev) => {
           if (!mounted || !isAccessEnabledRef.current || Date.now() < discardUntilRef.current) return;
-          routeMappedPayload(mapRawNotificationToPayload(ev, true));
+          const items = mapRawNotificationToPayloads(ev, true);
+          for (const item of items) {
+            routeMappedPayload(item);
+          }
         })
       );
 
@@ -1234,9 +1417,11 @@ export function useRealCommsBridge({
       if (!mounted || !ev) return;
       if (ev.type === 'NATIVE_CALL_SIM') {
         handleCallNativeOrSynthetic(ev);
+      } else if (ev.packageName) {
+        const items = mapRawNotificationToPayloads(ev, false);
+        for (const item of items) routeMappedPayload(item);
       } else {
-        const mapped = ev.packageName ? mapRawNotificationToPayload(ev, false) : ev;
-        routeMappedPayload(mapped);
+        routeMappedPayload(ev);
       }
     });
 
@@ -1300,6 +1485,8 @@ export function useRealCommsBridge({
   const clearLocalCommsState = useCallback(async () => {
     inFlightBatchIdsRef.current = [];
     lastNotiDedupRef.current.clear();
+    seenFingerprintsRef.current.clear();
+    seenBaseTsRef.current.clear();
     setOfflineQueueCount(0);
     setCallContacts([]);
     setNotiGroups({ whatsapp: {}, gmail: {}, messages: {} });
@@ -1328,6 +1515,7 @@ export function useRealCommsBridge({
         OFFLINE_EVENT_QUEUE_KEY,
         CALL_CONTACTS_STORAGE_KEY,
         NOTI_GROUPS_STORAGE_KEY,
+        SEEN_NOTI_FINGERPRINTS_KEY,
       ]);
     } catch (_e) {}
   }, []);
