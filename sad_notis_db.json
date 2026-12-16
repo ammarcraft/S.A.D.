@@ -1,5 +1,86 @@
 {
-  "whatsapp": {},
+  "whatsapp": {
+    "BIS 11th 2026-27🎓 (3 messages)": {
+      "compartmentTitle": "BIS 11th 2026-27🎓 (3 messages)",
+      "isGroup": true,
+      "groupName": "BIS 11th 2026-27🎓 (3 messages)",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797414896692_y1xgv",
+          "sender": "~ Sima Varma",
+          "time": "03:24 PM",
+          "dateTime": "16 Dec 2026, 03:24 PM",
+          "timestamp": 1797414896683,
+          "subject": "BIS 11th 2026-27🎓 (3 messages): ~ Sima Varma",
+          "summary": "📢 महत्त्वाची पूर्वसूचना आदरणीय पालकहो, आपणास कळविण्यात येते की, इयत्ता दहावी व बारावीच्या बोर्ड प...",
+          "otp": "",
+          "offlineSynced": true,
+          "deletedOnPhone": false
+        }
+      ]
+    },
+    "OpenDive India (31 messages)": {
+      "compartmentTitle": "OpenDive India (31 messages)",
+      "isGroup": true,
+      "groupName": "OpenDive India (31 messages)",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797415149162_6uipv",
+          "sender": "~ ~Harsh",
+          "time": "03:29 PM",
+          "dateTime": "16 Dec 2026, 03:29 PM",
+          "timestamp": 1797415149122,
+          "subject": "OpenDive India (31 messages): ~ ~Harsh",
+          "summary": "🔗 GitHub - harshbopaliya/opendive: Open-source voice… | I built Opendive, an open-source app that...",
+          "otp": "",
+          "offlineSynced": true,
+          "deletedOnPhone": false
+        }
+      ]
+    },
+    "WhatsApp": {
+      "compartmentTitle": "WhatsApp",
+      "isGroup": false,
+      "groupName": "",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797415262210_pw8rs",
+          "sender": "WhatsApp",
+          "time": "03:31 PM",
+          "dateTime": "16 Dec 2026, 03:31 PM",
+          "timestamp": 1797415262208,
+          "subject": "WhatsApp",
+          "summary": "Checking for new messages",
+          "otp": "",
+          "offlineSynced": true,
+          "deletedOnPhone": false
+        }
+      ]
+    },
+    "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼. (40 messages)": {
+      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼. (40 messages)",
+      "isGroup": true,
+      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼. (40 messages)",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797415263807_dtpp5",
+          "sender": "~ Abhishek Choudhary",
+          "time": "03:31 PM",
+          "dateTime": "16 Dec 2026, 03:31 PM",
+          "timestamp": 1797415263803,
+          "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼. (40 messages): ~ Abhishek Choudhary",
+          "summary": "1.",
+          "otp": "",
+          "offlineSynced": true,
+          "deletedOnPhone": false
+        }
+      ]
+    }
+  },
   "gmail": {},
   "messages": {}
 }
