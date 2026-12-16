@@ -33,5 +33,40 @@
     "source": "NOTI_WHATSAPP",
     "manual": false,
     "updatedAt": "2026-12-16 16:13:25"
+  },
+  "6332537015": {
+    "number": "806332537015",
+    "name": "JD-BOIIND-S",
+    "source": "NOTI_MESSAGES",
+    "manual": false,
+    "updatedAt": "2026-12-16 17:20:50"
+  },
+  "2226000021": {
+    "number": "2226000021",
+    "name": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+    "source": "NOTI_WHATSAPP",
+    "manual": false,
+    "updatedAt": "2026-12-16 17:20:51"
+  },
+  "8329996844": {
+    "number": "+918329996844",
+    "name": "Muskan",
+    "source": "SIM_CALL",
+    "manual": true,
+    "updatedAt": "2026-12-16 17:20:51"
+  },
+  "8450070778": {
+    "number": "+91 84500 70778",
+    "name": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+    "source": "NOTI_WHATSAPP",
+    "manual": false,
+    "updatedAt": "2026-12-16 17:20:51"
+  },
+  "8806929459": {
+    "number": "+918806929459",
+    "name": "Aryan (IT)",
+    "source": "SIM_CALL",
+    "manual": true,
+    "updatedAt": "2026-12-16 17:20:51"
   }
 }

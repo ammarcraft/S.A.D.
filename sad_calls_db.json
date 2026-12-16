@@ -1,1 +1,236 @@
-{}
+{
+  "Private Number": {
+    "key": "Private Number",
+    "savedName": "Private Number",
+    "callerName": "Private Number",
+    "registeredName": "",
+    "number": "",
+    "isUnsaved": true,
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797420337576,
+    "lastCallTime": "04:55 PM",
+    "logs": [
+      {
+        "id": "call_1797420337576_jqxtx_RINGING",
+        "callId": "call_1797420337576_jqxtx",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "04:55 PM",
+        "timestamp": 1797420337576,
+        "duration": "00m 00s",
+        "callState": "RINGING",
+        "callType": "INCOMING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Private Number",
+        "registeredName": "",
+        "isUnsaved": true,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Private Number (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      },
+      {
+        "id": "call_1797419614227_usvsj_OFFHOOK",
+        "callId": "call_1797419614227_usvsj",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "04:43 PM",
+        "timestamp": 1797419614228,
+        "duration": "00m 00s",
+        "callState": "OFFHOOK",
+        "callType": "OUTGOING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Private Number",
+        "registeredName": "",
+        "isUnsaved": true,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Private Number (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
+  },
+  "Muskan": {
+    "key": "Muskan",
+    "savedName": "Muskan",
+    "callerName": "Muskan",
+    "registeredName": "Muskan",
+    "number": "+918329996844",
+    "isUnsaved": false,
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797421069805,
+    "lastCallTime": "05:07 PM",
+    "logs": [
+      {
+        "id": "call_1797420337576_jqxtx_RINGING",
+        "callId": "call_1797420337576_jqxtx",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:07 PM",
+        "timestamp": 1797421069805,
+        "duration": "00m 00s",
+        "callState": "RINGING",
+        "callType": "INCOMING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "+918329996844",
+        "savedName": "Muskan",
+        "registeredName": "Muskan",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Muskan (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      },
+      {
+        "id": "call_1797420307152_yxh6d_IDLE",
+        "callId": "call_1797420307152_yxh6d",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "04:55 PM",
+        "timestamp": 1797420307152,
+        "duration": "00m 00s",
+        "callState": "IDLE",
+        "callType": "INCOMING",
+        "callSource": "WHATSAPP_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Muskan",
+        "registeredName": "",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Muskan (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
+  },
+  "+918043672964": {
+    "key": "+918043672964",
+    "savedName": "+918043672964",
+    "callerName": "+918043672964",
+    "registeredName": "",
+    "number": "+918043672964",
+    "isUnsaved": true,
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797421668517,
+    "lastCallTime": "05:17 PM",
+    "logs": [
+      {
+        "id": "call_1797421611402_migfc_IDLE",
+        "callId": "call_1797421611402_migfc",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:17 PM",
+        "timestamp": 1797421668517,
+        "duration": "00m 57s",
+        "callState": "IDLE",
+        "callType": "OUTGOING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "+918043672964",
+        "savedName": "+918043672964",
+        "registeredName": "",
+        "isUnsaved": true,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with +918043672964 (00m 57s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 57s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
+          ]
+        },
+        "offlineSynced": true
+      },
+      {
+        "id": "call_1797420337576_jqxtx_RINGING",
+        "callId": "call_1797420337576_jqxtx",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:16 PM",
+        "timestamp": 1797421584780,
+        "duration": "00m 00s",
+        "callState": "RINGING",
+        "callType": "INCOMING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "+918043672964",
+        "savedName": "+918043672964",
+        "registeredName": "",
+        "isUnsaved": true,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with +918043672964 (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
+  },
+  "Aryan (IT)": {
+    "key": "Aryan (IT)",
+    "savedName": "Aryan (IT)",
+    "callerName": "Aryan (IT)",
+    "registeredName": "Aryan (IT)",
+    "number": "+918806929459",
+    "isUnsaved": false,
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797421599449,
+    "lastCallTime": "05:16 PM",
+    "logs": [
+      {
+        "id": "call_1797420337576_jqxtx_IDLE",
+        "callId": "call_1797420337576_jqxtx",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:16 PM",
+        "timestamp": 1797421599449,
+        "duration": "00m 07s",
+        "callState": "IDLE",
+        "callType": "INCOMING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "+918806929459",
+        "savedName": "Aryan (IT)",
+        "registeredName": "Aryan (IT)",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Aryan (IT) (00m 07s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 07s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
+  }
+}
