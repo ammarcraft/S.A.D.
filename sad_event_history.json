@@ -2959,6 +2959,26 @@
       "dateTime": "16 Dec 2026, 5:36 pm",
       "offlineSynced": false,
       "timestamp": 1797422765403
+    },
+    {
+      "id": "msg_1797422898720_2lbdm",
+      "type": "NOTI_EVENT",
+      "app": "whatsapp",
+      "sender": "~ Mushira Khan",
+      "senderName": "~ Mushira Khan",
+      "compartmentTitle": "Events pune &mumbai ✨",
+      "isGroup": true,
+      "groupName": "Events pune &mumbai ✨",
+      "senderEmail": "",
+      "to": "",
+      "subject": "Events pune &mumbai ✨",
+      "body": "For 27th event India vs Sri Lanka match at MCA Stadium Timing: 1 PM to midnight until Match ends...",
+      "fullBody": "For 27th event India vs Sri Lanka match at MCA Stadium Timing: 1 PM to midnight until Match ends...",
+      "otp": "",
+      "date": "16 Dec 2026, 5:38 pm",
+      "dateTime": "16 Dec 2026, 5:38 pm",
+      "offlineSynced": false,
+      "timestamp": 1797422898718
     }
   ],
   "seen_fingerprints": [
@@ -3075,6 +3095,7 @@
     "whatsapp|whatsapp|checking for new messages|1797422646318",
     "whatsapp|uplift x events pune 2|please dont call!!!!!|1797422646898",
     "whatsapp|uplift x events pune|please dont call!!!!!|1797422651198",
-    "whatsapp|events pune &mumbai ✨|urgent hiring requirement we are hiring 5 boys and 5 girls for a monthly job. work: pre-sales calling location: kohinoor pride portal, s.b. road salary: ₹20,000 per month working hours: 10:00 am to 7:00 pm job type: full-time / monthly job interview: tomorrow at 10:00 am. interested candidates are requested to share their updated resume and photo urgently. please confirm your availability as soon as possible.|1797422765403"
+    "whatsapp|events pune &mumbai ✨|urgent hiring requirement we are hiring 5 boys and 5 girls for a monthly job. work: pre-sales calling location: kohinoor pride portal, s.b. road salary: ₹20,000 per month working hours: 10:00 am to 7:00 pm job type: full-time / monthly job interview: tomorrow at 10:00 am. interested candidates are requested to share their updated resume and photo urgently. please confirm your availability as soon as possible.|1797422765403",
+    "whatsapp|events pune &mumbai ✨|for 27th event india vs sri lanka match at mca stadium timing: 1 pm to midnight until match ends you will have to attend the brief one day prior formals with trousers pay:1700/- (dinner provided) revert asap need 10 female hostess revert asap with profiles. no calls travel provided from shivaji nagar|1797422898718"
   ]
 }
