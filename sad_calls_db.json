@@ -413,5 +413,84 @@
         "offlineSynced": true
       }
     ]
+  },
+  "Rohan Bhaiya Councelling": {
+    "key": "Rohan Bhaiya Councelling",
+    "savedName": "Rohan Bhaiya Councelling",
+    "callerName": "Rohan Bhaiya Councelling",
+    "registeredName": "Rohan Bhaiya Councelling",
+    "number": "+919356993758",
+    "isUnsaved": false,
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797423181170,
+    "lastCallTime": "05:43 PM",
+    "logs": [
+      {
+        "id": "call_1797423181170_33dd1_OFFHOOK",
+        "callId": "call_1797423181170_33dd1",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:43 PM",
+        "timestamp": 1797423181170,
+        "duration": "00m 00s",
+        "callState": "OFFHOOK",
+        "callType": "OUTGOING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "+919356993758",
+        "savedName": "Rohan Bhaiya Councelling",
+        "registeredName": "Rohan Bhaiya Councelling",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Rohan Bhaiya Councelling (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
+  },
+  "Aquif Bhaiya": {
+    "key": "Aquif Bhaiya",
+    "savedName": "Aquif Bhaiya",
+    "callerName": "Aquif Bhaiya",
+    "registeredName": "",
+    "number": "",
+    "isUnsaved": false,
+    "callSource": "WHATSAPP_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797423215785,
+    "lastCallTime": "05:43 PM",
+    "logs": [
+      {
+        "id": "call_1797423215785_awhpg_IDLE",
+        "callId": "call_1797423215785_awhpg",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:43 PM",
+        "timestamp": 1797423215785,
+        "duration": "00m 34s",
+        "callState": "IDLE",
+        "callType": "INCOMING",
+        "callSource": "WHATSAPP_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Aquif Bhaiya",
+        "registeredName": "",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Aquif Bhaiya (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
   }
 }
