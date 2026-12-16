@@ -18,7 +18,10 @@ import {
   createNotiDedupCache,
   extractPhoneNumber,
   formatFullNotiDateTime,
+  isGenericCallLabel,
+  lookupSavedContactMatch,
   normalizeAvatarDataUri,
+  normalizeContactNameKey,
   normalizePhone10,
   NOTI_CONTENT_CACHE_KEY,
   NOTI_DEDUP_TTL_MS,
@@ -417,6 +420,7 @@ export function useRealCommsBridge({
   const lastToggleSeqRef = useRef(0);
   const discardUntilRef = useRef(0);
   const contactsMapRef = useRef(new Map());
+  const contactsByNameMapRef = useRef(new Map());
   const contactsPhotoMapRef = useRef(new Map());
   const callerIdCacheRef = useRef(new Map());
   const latestDialerHintRef = useRef(null);
@@ -918,10 +922,52 @@ export function useRealCommsBridge({
       const perm = await Contacts.requestPermissionsAsync();
       if (!perm?.granted) return;
       const map = new Map();
+      const nameMap = new Map();
       const photoMap = new Map();
 
-      // Primary Expo Contacts lookup via getContactsAsync (last-10-digit normalized phone match + Image fallback)
-      if (typeof ContactsLegacy?.getContactsAsync === 'function') {
+      const indexContactEntry = (displayName, phones = [], photoVal = '') => {
+        const cleanName = String(displayName || '').trim();
+        if (!cleanName) return;
+        const nameKey = normalizeContactNameKey(cleanName);
+        if (photoVal) {
+          photoMap.set(cleanName.toLowerCase(), photoVal);
+        }
+        let firstPhone = '';
+        for (const p of Array.isArray(phones) ? phones : []) {
+          const rawNum = String(p?.number || p?.digits || p || '').trim();
+          const norm = normalizePhone10(rawNum);
+          if (norm.length >= 7) {
+            if (!firstPhone) firstPhone = rawNum;
+            map.set(norm, cleanName);
+            if (photoVal) photoMap.set(norm, photoVal);
+          }
+        }
+        if (nameKey && !nameMap.has(nameKey)) {
+          nameMap.set(nameKey, { displayName: cleanName, number: firstPhone });
+        } else if (nameKey && firstPhone && !nameMap.get(nameKey)?.number) {
+          nameMap.set(nameKey, { displayName: cleanName, number: firstPhone });
+        }
+      };
+
+      // Primary Expo Contacts lookup via Contacts.getContactsAsync (Name + PhoneNumbers)
+      if (typeof Contacts?.getContactsAsync === 'function') {
+        try {
+          const modernRes = await Contacts.getContactsAsync({
+            fields: [Contacts.Fields.Name, Contacts.Fields.PhoneNumbers, Contacts.Fields.Image],
+            pageSize: 1000,
+          });
+          for (const c of modernRes?.data || []) {
+            const displayName = String(
+              c.name || [c.firstName, c.lastName].filter(Boolean).join(' ')
+            ).trim();
+            const photoVal = c?.image?.base64 || c?.image?.uri || '';
+            indexContactEntry(displayName, c.phoneNumbers, photoVal);
+          }
+        } catch (_modernErr) {}
+      }
+
+      // Secondary Expo Contacts Legacy lookup via getContactsAsync
+      if (map.size === 0 && typeof ContactsLegacy?.getContactsAsync === 'function') {
         try {
           const legacyRes = await ContactsLegacy.getContactsAsync({
             fields: [ContactsLegacy.Fields.Image, ContactsLegacy.Fields.PhoneNumbers, ContactsLegacy.Fields.Name],
@@ -932,22 +978,12 @@ export function useRealCommsBridge({
               c.name || [c.firstName, c.lastName].filter(Boolean).join(' ')
             ).trim();
             const photoVal = c?.image?.base64 || c?.image?.uri || '';
-            if (photoVal && displayName) {
-              photoMap.set(displayName.toLowerCase(), photoVal);
-            }
-            if (!displayName || !Array.isArray(c.phoneNumbers)) continue;
-            for (const p of c.phoneNumbers) {
-              const norm = normalizePhone10(p.number);
-              if (norm.length >= 7) {
-                map.set(norm, displayName);
-                if (photoVal) photoMap.set(norm, photoVal);
-              }
-            }
+            indexContactEntry(displayName, c.phoneNumbers, photoVal);
           }
         } catch (_legacyErr) {}
       }
 
-      // Secondary Expo Contacts v58 Contact.getAllDetails lookup
+      // Tertiary Expo Contacts v58 Contact.getAllDetails lookup
       if (map.size === 0 && Contacts.Contact && typeof Contacts.Contact.getAllDetails === 'function') {
         const fields = [
           Contacts.ContactField.FULL_NAME,
@@ -961,22 +997,15 @@ export function useRealCommsBridge({
           const displayName =
             c.fullName || [c.givenName, c.familyName].filter(Boolean).join(' ').trim();
           const photoVal = typeof c.image === 'string' ? c.image : '';
-          if (photoVal && displayName) {
-            photoMap.set(displayName.toLowerCase(), photoVal);
-          }
-          if (!displayName || !Array.isArray(c.phones)) continue;
-          for (const p of c.phones) {
-            const norm = normalizePhone10(p.number);
-            if (norm.length >= 7) {
-              map.set(norm, displayName);
-              if (photoVal) photoMap.set(norm, photoVal);
-            }
-          }
+          indexContactEntry(displayName, c.phones, photoVal);
         }
       }
 
       if (map.size > 0) {
         contactsMapRef.current = map;
+      }
+      if (nameMap.size > 0) {
+        contactsByNameMapRef.current = nameMap;
       }
       if (photoMap.size > 0) {
         contactsPhotoMapRef.current = photoMap;
@@ -985,72 +1014,77 @@ export function useRealCommsBridge({
   }, []);
 
   const resolveCallIdentity = useCallback((ev = {}) => {
-    const rawNumber = String(
+    const recentDialerHint =
+      latestDialerHintRef.current && Date.now() - latestDialerHintRef.current.ts < 45000
+        ? latestDialerHintRef.current
+        : null;
+
+    let rawNumber = String(
       ev.number ||
         ev.phoneNumber ||
         extractPhoneNumber(ev.registeredName || '') ||
         extractPhoneNumber(ev.savedName || '') ||
+        recentDialerHint?.number ||
         ''
     ).trim();
     const norm10 = normalizePhone10(rawNumber);
-    const contactName = norm10 && contactsMapRef.current.has(norm10)
-      ? contactsMapRef.current.get(norm10)
-      : '';
 
-    const rawSaved = String(ev.savedName || '').trim();
-    const genericNames = new Set([
-      '',
-      'unknown',
-      'incoming caller',
-      'active call',
-      'unsaved caller',
-      'private number',
-      'private / unsaved number',
-      'unknown id',
-      'active line',
-      'active voice line',
-    ]);
+    const rawSaved = String(ev.savedName || ev.callerName || '').trim();
     const cleanRegCandidate = String(ev.registeredName || '').trim();
     const validRegFromEv =
-      !genericNames.has(cleanRegCandidate.toLowerCase()) &&
+      !isGenericCallLabel(cleanRegCandidate) &&
       normalizePhone10(cleanRegCandidate) !== norm10
         ? cleanRegCandidate
         : '';
 
     const cachedHint =
       (norm10 && callerIdCacheRef.current.get(norm10)) ||
-      (latestDialerHintRef.current && Date.now() - latestDialerHintRef.current.ts < 45000
-        ? latestDialerHintRef.current
-        : null);
+      recentDialerHint;
 
-    const registeredName =
-      (cachedHint?.registeredName && normalizePhone10(cachedHint.registeredName) !== norm10
+    const hintReg =
+      cachedHint?.registeredName &&
+      !isGenericCallLabel(cachedHint.registeredName) &&
+      normalizePhone10(cachedHint.registeredName) !== norm10
         ? cachedHint.registeredName
-        : '') ||
-      validRegFromEv ||
-      '';
+        : '';
 
-    const effectiveNumber = rawNumber || cachedHint?.number || '';
+    const phonebookMatch = lookupSavedContactMatch(
+      contactsMapRef.current,
+      contactsByNameMapRef.current,
+      {
+        number: rawNumber,
+        nameCandidates: [rawSaved, validRegFromEv, hintReg, cachedHint?.savedName || ''],
+      }
+    );
+
+    const contactName = phonebookMatch?.displayName || '';
+    const effectiveNumber = rawNumber || phonebookMatch?.number || cachedHint?.number || '';
+    const registeredName = hintReg || validRegFromEv || '';
     const isWhatsAppNamed = ev.callSource === 'WHATSAPP_CALL' && Boolean(ev.isDetectedByName);
+    const nonGenericRawSaved = !isGenericCallLabel(rawSaved) ? rawSaved : '';
+
     const isUnsaved = contactName
       ? false
       : isWhatsAppNamed
-      ? Boolean(norm10 && (!rawSaved || normalizePhone10(rawSaved) === norm10))
+      ? Boolean(norm10 && (!nonGenericRawSaved || normalizePhone10(nonGenericRawSaved) === norm10))
       : ev.isUnsaved !== false;
 
-    // Saved -> Saved Contact Name ("Mummy"); Unsaved -> Actual Phone Number ("+91 98XXXXXXXX")
+    // Resolve saved contact name ("Mummy") -> dialer/WhatsApp name -> actual phone number -> "Private Number" ONLY when both missing
     let savedName = contactName;
-    if (!savedName && isWhatsAppNamed && !genericNames.has(rawSaved.toLowerCase())) {
-      savedName = rawSaved;
+    if (!savedName && nonGenericRawSaved && normalizePhone10(nonGenericRawSaved) !== norm10) {
+      savedName = nonGenericRawSaved;
+    }
+    if (!savedName && registeredName) {
+      savedName = registeredName;
     }
     if (!savedName && effectiveNumber) {
       savedName = effectiveNumber;
     }
-    if (!savedName && !genericNames.has(rawSaved.toLowerCase())) {
-      savedName = rawSaved;
+    if (!savedName && nonGenericRawSaved) {
+      savedName = nonGenericRawSaved;
     }
     if (!savedName) {
-      savedName = registeredName || 'Private Number';
+      savedName = 'Private Number';
     }
 
     return {
@@ -1320,32 +1354,37 @@ export function useRealCommsBridge({
       const hintCallType = String(hint.callTypeHint || '').trim();
       if (!hintNumber && !hintName && !hintCallType) return;
 
-      const norm = normalizePhone10(hintNumber);
-      const savedFromContacts = norm && contactsMapRef.current.has(norm)
-        ? contactsMapRef.current.get(norm)
-        : '';
+      const hintMatch = lookupSavedContactMatch(
+        contactsMapRef.current,
+        contactsByNameMapRef.current,
+        { number: hintNumber, nameCandidates: [hintName] }
+      );
+      const savedFromContacts = hintMatch?.displayName || '';
+      const resolvedHintNumber = hintNumber || hintMatch?.number || '';
 
       const entry = {
-        number: hintNumber,
+        number: resolvedHintNumber,
         registeredName: hintName || savedFromContacts,
+        savedName: savedFromContacts || hintName,
         callTypeHint: hintCallType,
         ts: Date.now(),
       };
-      if (norm) {
-        callerIdCacheRef.current.set(norm, entry);
+      const resolvedNorm = normalizePhone10(resolvedHintNumber);
+      if (resolvedNorm) {
+        callerIdCacheRef.current.set(resolvedNorm, entry);
       }
       latestDialerHintRef.current = entry;
 
       const cur = activeCallBgRef.current.active ? activeCallBgRef.current : callSessionRef.current;
       if (cur.active) {
         const resolvedUnsaved = savedFromContacts ? false : cur.isUnsaved;
-        const nextNumber = cur.number || hintNumber;
+        const nextNumber = cur.number || resolvedHintNumber;
         const nextSaved = savedFromContacts
           ? savedFromContacts
           : resolvedUnsaved
           ? (nextNumber || hintName || cur.savedName)
-          : cur.savedName;
-        const nextReg = (hintName && normalizePhone10(hintName) !== normalizePhone10(nextNumber))
+          : (cur.savedName && cur.savedName !== 'Private Number' ? cur.savedName : hintName || nextNumber || cur.savedName);
+        const nextReg = (hintName && !isGenericCallLabel(hintName) && normalizePhone10(hintName) !== normalizePhone10(nextNumber))
           ? hintName
           : cur.registeredName;
         const nextType = hintCallType || cur.callType || 'INCOMING';

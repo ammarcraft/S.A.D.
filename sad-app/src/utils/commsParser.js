@@ -669,6 +669,74 @@ function cleanCallerLabelCandidate(text, numberStr) {
   return s;
 }
 
+export const DIALER_STATUS_WORDS_RE = DIALER_BOILERPLATE_RE;
+
+export function normalizeContactNameKey(raw) {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+export function isGenericCallLabel(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s.length < 2) return true;
+  if (DIALER_BOILERPLATE_RE.test(s)) return true;
+  if (/^(?:unknown|unknown id|private|blocked|no caller id|withheld|restricted|anonymous|active call|calling|dialing|ongoing call)$/i.test(s)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Resolves a saved contact by normalized phone number FIRST, or by normalized display name
+ * (for carrier-masked / outgoing calls where Android telephony passes empty number).
+ * Returns { displayName, number, matchedByName } or null if not found.
+ */
+export function lookupSavedContactMatch(
+  contactsByNumber,
+  contactsByName,
+  { number = '', nameCandidates = [] } = {}
+) {
+  const norm10 = normalizePhone10(number);
+  if (norm10 && contactsByNumber && typeof contactsByNumber.get === 'function') {
+    const foundByNum = contactsByNumber.get(norm10);
+    if (foundByNum) {
+      return { displayName: foundByNum, number: number || norm10, matchedByName: false };
+    }
+  }
+  if (contactsByName && typeof contactsByName.get === 'function') {
+    for (const cand of Array.isArray(nameCandidates) ? nameCandidates : [nameCandidates]) {
+      if (isGenericCallLabel(cand)) continue;
+      const key = normalizeContactNameKey(cand);
+      if (!key || (normalizePhone10(key) && key.replace(/\D/g, '').length >= 7)) continue;
+      const exact = contactsByName.get(key);
+      if (exact) {
+        return {
+          displayName: exact.displayName || String(cand).trim(),
+          number: exact.number || number || '',
+          matchedByName: true,
+        };
+      }
+      // Fallback: unambiguous whole-word / prefix match when full contact entry includes last name
+      const prefixMatches = [];
+      for (const [k, entry] of contactsByName.entries()) {
+        if (k === key || k.startsWith(`${key} `) || key.startsWith(`${k} `)) {
+          prefixMatches.push(entry);
+        }
+      }
+      if (prefixMatches.length === 1) {
+        return {
+          displayName: prefixMatches[0].displayName,
+          number: prefixMatches[0].number || number || '',
+          matchedByName: true,
+        };
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Extracts registered Caller ID name + phone number from Google Dialer / Android InCallUI / Truecaller notifications.
  */
