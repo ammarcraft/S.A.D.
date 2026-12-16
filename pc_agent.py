@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import ctypes
 import ipaddress
 import json
 import os
@@ -27,8 +28,30 @@ except Exception:
 
 try:
     import pyautogui
+    pyautogui.PAUSE = 0
+    pyautogui.FAILSAFE = False
 except Exception:
     pyautogui = None
+
+IS_WINDOWS = os.name == "nt"
+_WIN_USER32 = ctypes.windll.user32 if (IS_WINDOWS and hasattr(ctypes, "windll")) else None
+MOUSEEVENTF_MOVE = 0x0001
+
+def move_mouse_relative_win(dx: int, dy: int):
+    idx, idy = int(round(dx)), int(round(dy))
+    if idx == 0 and idy == 0:
+        return
+    if _WIN_USER32 is not None:
+        try:
+            _WIN_USER32.mouse_event(MOUSEEVENTF_MOVE, idx, idy, 0, 0)
+            return
+        except Exception:
+            pass
+    try:
+        cx, cy = mouse.position
+        mouse.position = (max(0, min(SCREEN_W - 1, cx + idx)), max(0, min(SCREEN_H - 1, cy + idy)))
+    except Exception:
+        pass
 
 try:
     from screeninfo import get_monitors
@@ -854,21 +877,37 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .otp-code { font-size: 15px; font-weight: 900; color: var(--amber); letter-spacing: 1.5px; }
   .otp-timer { font-size: 10px; color: var(--coral); font-weight: bold; }
 
-  .noti-subtabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .noti-subtabs { display: flex; gap: 8px; margin-bottom: 10px; }
   .noti-tab {
-    flex: 1; text-align: center; padding: 6px 8px; border-radius: 6px; font-size: 11px; font-weight: bold;
-    background: #161A22; border: 2px solid var(--border); color: var(--muted); cursor: pointer;
+    flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 8px 10px; border-radius: 9px; font-size: 11px; font-weight: bold;
+    background: #161A22; border: 1.5px solid #243044; color: var(--muted); cursor: pointer;
+    transition: all 0.16s ease;
   }
-  .noti-tab.active { border-color: var(--amber); color: var(--amber); background: #231F1B; }
-  .noti-compartments { max-height: 225px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+  .noti-tab:hover { border-color: #36455E; }
+  .noti-tab.active {
+    background: #05070B; border-color: #2E3A50; color: #FFFFFF;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.9); transform: translateY(-1px);
+  }
+  .noti-count-pill {
+    background: #1E2636; border: 1px solid #2F3D57; border-radius: 999px;
+    padding: 1px 7px; font-size: 10px; font-weight: 900; color: var(--text);
+  }
+  .noti-tab.active .noti-count-pill { background: #141B29; border-color: #3B4C6B; }
+  .noti-compartments { max-height: 245px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
   .noti-group {
-    background: #161A22; border: 2px solid var(--border); border-left: 4px solid var(--teal);
-    border-radius: 7px; padding: 9px 11px;
-    animation: popIn 0.3s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+    background: #0B0F17; border: 1.5px solid #243044; border-radius: 9px; padding: 10px 12px;
+    cursor: pointer; transition: border-color 0.15s ease, transform 0.15s ease;
+    animation: popIn 0.28s cubic-bezier(0.18, 0.89, 0.32, 1.28);
   }
-  .noti-group-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
-  .noti-sender { font-size: 13px; font-weight: bold; color: var(--text); }
-  .noti-summary { font-size: 12px; color: #C9D1DC; line-height: 1.4; }
+  .noti-group:hover { border-color: #00F0FF; transform: translateY(-1px); }
+  .noti-group-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 8px; }
+  .noti-sender { font-size: 13px; font-weight: 900; color: var(--text); }
+  .noti-summary { font-size: 11.5px; color: #C9D1DC; line-height: 1.4; }
+  .noti-group-badge {
+    font-size: 9px; font-weight: 900; color: #00F0FF; border: 1px solid rgba(0,240,255,0.5);
+    background: rgba(0,240,255,0.10); border-radius: 4px; padding: 1px 5px; margin-left: 6px;
+  }
   .anti-del-badge {
     background: rgba(229,115,115,0.16); border: 1px solid var(--coral); color: var(--coral);
     font-size: 9px; font-weight: bold; padding: 2px 5px; border-radius: 4px; margin-left: 6px;
