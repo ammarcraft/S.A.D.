@@ -213,6 +213,7 @@ export function usePcBridge({
   onSensitivityUpdate,
   onVoiceResult,
   onSyncAck,
+  onStateCleared,
 } = {}) {
   const [address, setAddress] = useState(PERMANENT_TAILSCALE_WSS);
   const [status, setStatus] = useState('disconnected'); // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
@@ -264,6 +265,8 @@ export function usePcBridge({
   onVoiceResultRef.current = onVoiceResult;
   const onSyncAckRef = useRef(onSyncAck);
   onSyncAckRef.current = onSyncAck;
+  const onStateClearedRef = useRef(onStateCleared);
+  onStateClearedRef.current = onStateCleared;
 
   const handleServerEvent = useCallback((msg) => {
     if (!msg || typeof msg !== 'object') return;
@@ -281,6 +284,8 @@ export function usePcBridge({
       if (onVoiceResultRef.current) onVoiceResultRef.current(msg);
     } else if (msg.type === 'SYNC_ACK') {
       if (onSyncAckRef.current) onSyncAckRef.current(msg);
+    } else if (msg.type === 'STATE_CLEARED') {
+      if (onStateClearedRef.current) onStateClearedRef.current(msg);
     }
   }, []);
 
@@ -948,6 +953,30 @@ export function usePcBridge({
     };
   }, []);
 
+  const clearAllOnPc = useCallback(async () => {
+    pendingQueueRef.current = [];
+    const payload = { type: 'CLEAR_ALL', action: 'CLEAR_ALL', ts: Date.now() };
+    let sentWs = false;
+    if (transportModeRef.current === 'WS' && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      try {
+        wsRef.current.send(JSON.stringify(payload));
+        sentWs = true;
+      } catch (_e) {}
+    }
+    const baseHttps = httpsBaseUrlRef.current || PERMANENT_TAILSCALE_HTTPS;
+    try {
+      const res = await fetchWithTimeout(`${baseHttps}/api/clear`, { method: 'POST' }, 4500);
+      if (res && res.ok) return true;
+    } catch (_e) {}
+    if (!sentWs && baseHttps !== PERMANENT_TAILSCALE_HTTPS) {
+      try {
+        const res = await fetchWithTimeout(`${PERMANENT_TAILSCALE_HTTPS}/api/clear`, { method: 'POST' }, 4500);
+        if (res && res.ok) return true;
+      } catch (_e) {}
+    }
+    return sentWs;
+  }, [fetchWithTimeout]);
+
   return {
     address,
     setAddress: updateAddress,
@@ -962,6 +991,7 @@ export function usePcBridge({
     toggleConnection,
     send: sendAction,
     sendAction,
+    clearAllOnPc,
     syncUserToPc,
   };
 }
