@@ -335,13 +335,33 @@ export function createNotiDedupCache({
     return checkAndRecordSync(payload, nowMs);
   };
 
-  const filterBatchEventsSync = (events = [], nowMs = Date.now()) => {
+  const filterBatchEventsSync = (events = [], _nowMs = Date.now()) => {
     const list = Array.isArray(events) ? events : [];
     const seenInBatch = new Set();
+    const callsById = new Map();
     const out = [];
     for (const ev of list) {
       if (!ev || typeof ev !== 'object') continue;
       const evType = String(ev.type || ev.action || '').toUpperCase();
+      const isCall =
+        ev.app === 'phone' ||
+        Boolean(ev.callSource) ||
+        ['RINGING', 'OFFHOOK', 'IDLE', 'MISSED', 'INCOMING', 'OUTGOING', 'ENDED', 'CALL_EVENT', 'CALL_STARTED', 'CALL_ENDED'].includes(evType);
+      if (isCall) {
+        if (evType === 'CALL_STARTED' || ev.callState === 'RINGING' || ev.callState === 'OFFHOOK') {
+          continue;
+        }
+        const cid = String(ev.callId || ev.id || '').trim();
+        if (cid) {
+          const prev = callsById.get(cid);
+          if (prev && (prev.durationSec || 0) >= (ev.durationSec || 0) && prev.duration && prev.duration !== '00m 00s') {
+            continue;
+          }
+          callsById.set(cid, ev);
+        }
+        out.push(ev);
+        continue;
+      }
       const isNoti = evType === 'NOTI_EVENT' || evType === 'NOTIF_SYNC';
       if (!isNoti) {
         out.push(ev);
@@ -352,7 +372,15 @@ export function createNotiDedupCache({
       seenInBatch.add(key);
       out.push({ ...ev, dedupKey: key });
     }
-    return out;
+    if (callsById.size === 0) return out;
+    const emittedCalls = new Set();
+    return out.filter((ev) => {
+      const cid = String(ev.callId || ev.id || '').trim();
+      if (!cid || !callsById.has(cid)) return true;
+      if (ev !== callsById.get(cid) || emittedCalls.has(cid)) return false;
+      emittedCalls.add(cid);
+      return true;
+    });
   };
 
   const clear = async () => {
