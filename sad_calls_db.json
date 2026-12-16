@@ -282,5 +282,44 @@
         "offlineSynced": true
       }
     ]
+  },
+  "Aryan & Aniket(IT)": {
+    "key": "Aryan & Aniket(IT)",
+    "savedName": "Aryan & Aniket(IT)",
+    "callerName": "Aryan & Aniket(IT)",
+    "registeredName": "",
+    "number": "",
+    "isUnsaved": false,
+    "callSource": "WHATSAPP_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797422094910,
+    "lastCallTime": "05:24 PM",
+    "logs": [
+      {
+        "id": "call_1797421932655_i6uex_OFFHOOK",
+        "callId": "call_1797421932655_i6uex",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "05:24 PM",
+        "timestamp": 1797422094910,
+        "duration": "00m 00s",
+        "callState": "OFFHOOK",
+        "callType": "INCOMING",
+        "callSource": "WHATSAPP_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "savedName": "Aryan & Aniket(IT)",
+        "registeredName": "",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
   }
 }

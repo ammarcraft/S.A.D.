@@ -2434,35 +2434,6 @@
       "timestamp": 1797421934409
     },
     {
-      "id": "call_1797421932655_i6uex_OFFHOOK",
-      "callId": "call_1797421932655_i6uex",
-      "type": "OFFHOOK",
-      "callType": "INCOMING",
-      "callState": "OFFHOOK",
-      "app": "whatsapp",
-      "callSource": "WHATSAPP_CALL",
-      "callMedia": "VOICE",
-      "number": "",
-      "savedName": "Aryan (IT)",
-      "registeredName": "",
-      "isUnsaved": false,
-      "sender": "Aryan (IT)",
-      "senderEmail": "",
-      "subject": "OFFHOOK (00m 00s)",
-      "body": "Call with Aryan (IT) (00m 00s). No speech transcript captured.",
-      "otp": "",
-      "duration": "00m 00s",
-      "callChat": [],
-      "callSummary": {
-        "tldr": "Call with Aryan (IT) (00m 00s). No speech transcript captured.",
-        "highlights": [
-          "Duration: 00m 00s"
-        ]
-      },
-      "offlineSynced": true,
-      "timestamp": 1797421940047
-    },
-    {
       "id": "msg_1797422040593_c1y6h",
       "type": "NOTI_EVENT",
       "app": "whatsapp",
@@ -2481,6 +2452,35 @@
       "dateTime": "16 Dec 2026, 5:24 pm",
       "offlineSynced": false,
       "timestamp": 1797422040589
+    },
+    {
+      "id": "call_1797421932655_i6uex_OFFHOOK",
+      "callId": "call_1797421932655_i6uex",
+      "type": "OFFHOOK",
+      "callType": "INCOMING",
+      "callState": "OFFHOOK",
+      "app": "whatsapp",
+      "callSource": "WHATSAPP_CALL",
+      "callMedia": "VOICE",
+      "number": "",
+      "savedName": "Aryan & Aniket(IT)",
+      "registeredName": "",
+      "isUnsaved": false,
+      "sender": "Aryan & Aniket(IT)",
+      "senderEmail": "",
+      "subject": "OFFHOOK (00m 00s)",
+      "body": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
+      "otp": "",
+      "duration": "00m 00s",
+      "callChat": [],
+      "callSummary": {
+        "tldr": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
+        "highlights": [
+          "Duration: 00m 00s"
+        ]
+      },
+      "offlineSynced": true,
+      "timestamp": 1797422094910
     }
   ],
   "seen_fingerprints": [
