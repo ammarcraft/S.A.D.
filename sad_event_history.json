@@ -154,5 +154,17 @@
     "otp": "",
     "offlineSynced": false,
     "timestamp": 1797413782387
+  },
+  {
+    "id": "msg_1797413793835_iyxqc",
+    "type": "NOTI_EVENT",
+    "app": "messages",
+    "sender": "Contact",
+    "senderEmail": "",
+    "subject": "",
+    "body": "Messages is doing work in the background",
+    "otp": "",
+    "offlineSynced": false,
+    "timestamp": 1797413793833
   }
 ]

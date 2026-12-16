@@ -1442,6 +1442,21 @@
           "deletedOnPhone": false
         }
       ]
+    },
+    "Contact": {
+      "compartmentTitle": "Contact",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797413793835_iyxqc",
+          "time": "03:06 PM",
+          "subject": "",
+          "summary": "Messages is doing work in the background",
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
     }
   }
 }
