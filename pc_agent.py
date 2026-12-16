@@ -855,8 +855,7 @@ def fetch_full_email_imap(sender_name: str = "", sender_email: str = "", subject
     if not cfg.get("app_password"):
         return {
             "ok": False,
-            "needsConfig": True,
-            "error": "Gmail App Password not configured yet. Enter it in [GMAIL FULL-SYNC SETUP].",
+            "error": "Unable to fetch email right now.",
         }
     mail = None
     try:
