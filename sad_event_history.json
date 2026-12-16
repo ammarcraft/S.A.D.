@@ -3208,6 +3208,28 @@
       "callSummary": null,
       "timestamp": 1797433263640,
       "offlineSynced": true
+    },
+    {
+      "id": "msg_1797433365047_7477a",
+      "type": "NOTI_EVENT",
+      "app": "whatsapp",
+      "sender": "~ Gleam Events",
+      "senderName": "~ Gleam Events",
+      "compartmentTitle": "Events pune &mumbai ✨",
+      "isGroup": true,
+      "groupName": "Events pune &mumbai ✨",
+      "senderEmail": "",
+      "to": "",
+      "subject": "Events pune &mumbai ✨",
+      "body": "need 1 boy tomorrow fc collage pay - tikit clunter pr bas beth k coupen dene hai 9:30-10:30 from...",
+      "fullBody": "need 1 boy tomorrow fc collage pay - tikit clunter pr bas beth k coupen dene hai 9:30-10:30 from...",
+      "dedupKey": "whatsapp|events pune &mumbai ✨|~ gleam events|need 1 boy tomorrow fc collage pay - tikit clunter pr bas beth k coupen dene hai 9:30-10:30 from tomorrow till 20 dec pay 800 dc - white shirt black pants and shoes compulsory",
+      "isRead": false,
+      "otp": "",
+      "date": "16 Dec 2026, 8:32 pm",
+      "dateTime": "16 Dec 2026, 8:32 pm",
+      "offlineSynced": false,
+      "timestamp": 1797433365046
     }
   ],
   "seen_fingerprints": [
@@ -3301,7 +3323,8 @@
     "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|need 1 boy work profile - registration and award show date: 17 dec location: novotel's marol time: 7:30am to 10:00pm pay: ₹ 1300 food is not provided don't forget to carry your tiffin payment 3,4 days dress code: white formal shirt, black formal pant, black blazer , black formal shoes. contact :9082346721|1797427471790",
     "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|🎾 indian tennis league – volunteer requirement 👥 total requirement: 60 volunteers 🗓️ event dates: 17th to 20th december 2026 ⏰ reporting time: 10:00 am ⏰ logout time: 10:00 pm 📍 venue: sm krishna tennis stadium 📌 location: https://maps.app.goo.gl/d8ygibfyjraaqmhe8?g_st=ac 👕 dress code: - white shirt - blue jeans - shoes 💰 payment: ₹700 🍱 food: lunch provided ⚠️ important instructions: 1. attendance is mandatory for all 4 days. 2. gps login and logout photos are compulsory from the event location. 3. late reporting may lead to payment deductions. 4. please be punctual and follow the dress code. 📞 contact / registration: please do not call directly. send a whatsapp message to: 8088866834 limited slots – only 60 volunteers required!|1797427575346",
     "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|🔗 jairaj sports & convention centre · pune, maharash… | 🛑urgent requirement 1 male shadow 2 female shadow location: jairaj convention pune https://maps.app.goo.gl/xsbkln4xnp6r3fqf9?g_st=ac date: 18 dec male payment: 1300/- female payment: 1600/- time: 6am to 10pm payment clearance in one week. ||company details|| company name: || mk workindia solution || sayaliyadav@mkworkindia.com share profile on 8055941127 hr mk workindia solution contact: 8055941127 payment clearness in 1 week accountant: 95274 81127 gmail- akshay@mkworkindia.com client supprot: gmail: sanikakatkar@mkworkindia.com contact no: 8806931127 company website- www.mkworkindia.com|1797433256768",
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|🛑urgent requirement 1 porter location: jairaj convention pune https://maps.app.goo.gl/xsbkln4xnp6r3fqf9?g_st=ac date: 18 dec payment: 1000/- time: 6am to 10 pm payment clearance in one week. ||company details|| company name: || mk workindia solution || sayaliyadav@mkworkindia.com share profile on 8055941127 hr mk workindia solution contact: 8055941127 payment clearness in 1 week accountant: 95274 81127 gmail- akshay@mkworkindia.com client supprot: gmail: sanikakatkar@mkworkindia.com contact no: 8806931127 company website- www.mkworkindia.com|1797433258642"
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|🛑urgent requirement 1 porter location: jairaj convention pune https://maps.app.goo.gl/xsbkln4xnp6r3fqf9?g_st=ac date: 18 dec payment: 1000/- time: 6am to 10 pm payment clearance in one week. ||company details|| company name: || mk workindia solution || sayaliyadav@mkworkindia.com share profile on 8055941127 hr mk workindia solution contact: 8055941127 payment clearness in 1 week accountant: 95274 81127 gmail- akshay@mkworkindia.com client supprot: gmail: sanikakatkar@mkworkindia.com contact no: 8806931127 company website- www.mkworkindia.com|1797433258642",
+    "whatsapp|events pune &mumbai ✨|need 1 boy tomorrow fc collage pay - tikit clunter pr bas beth k coupen dene hai 9:30-10:30 from tomorrow till 20 dec pay 800 dc - white shirt black pants and shoes compulsory|1797433365046"
   ],
   "seen_dedup_keys": {
     "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|location: the leela hotel, mumbai work: boys: promoter / helping hand (lifting boxes, masking, an...": 1797416876052,
@@ -3396,6 +3419,7 @@
     "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|need 1 boy work profile - registration and award show date: 17 dec location: novotel's marol time: 7:30am to 10:00pm pay: ₹ 1300 food is not provided don't forget to carry your tiffin payment 3,4 days dress code: white formal shirt, black formal pant, black blazer , black formal shoes. contact :9082346721": 1797427471790,
     "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ samad|🎾 indian tennis league – volunteer requirement 👥 total requirement: 60 volunteers 🗓️ event dates: 17th to 20th december 2026 ⏰ reporting time: 10:00 am ⏰ logout time: 10:00 pm 📍 venue: sm krishna tennis stadium 📌 location: https://maps.app.goo.gl/d8ygibfyjraaqmhe8?g_st=ac 👕 dress code: - white shirt - blue jeans - shoes 💰 payment: ₹700 🍱 food: lunch provided ⚠️ important instructions: 1. attendance is mandatory for all 4 days. 2. gps login and logout photos are compulsory from the event location. 3. late reporting may lead to payment deductions. 4. please be punctual and follow the dress code. 📞 contact / registration: please do not call directly. send a whatsapp message to: 8088866834 limited slots – only 60 volunteers required!": 1797427575346,
     "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ mk.workindia.solution|🔗 jairaj sports & convention centre · pune, maharash… | 🛑urgent requirement 1 male shadow 2 female shadow location: jairaj convention pune https://maps.app.goo.gl/xsbkln4xnp6r3fqf9?g_st=ac date: 18 dec male payment: 1300/- female payment: 1600/- time: 6am to 10pm payment clearance in one week. ||company details|| company name: || mk workindia solution || sayaliyadav@mkworkindia.com share profile on 8055941127 hr mk workindia solution contact: 8055941127 payment clearness in 1 week accountant: 95274 81127 gmail- akshay@mkworkindia.com client supprot: gmail: sanikakatkar@mkworkindia.com contact no: 8806931127 company website- www.mkworkindia.com": 1797433256768,
-    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ mk.workindia.solution|🛑urgent requirement 1 porter location: jairaj convention pune https://maps.app.goo.gl/xsbkln4xnp6r3fqf9?g_st=ac date: 18 dec payment: 1000/- time: 6am to 10 pm payment clearance in one week. ||company details|| company name: || mk workindia solution || sayaliyadav@mkworkindia.com share profile on 8055941127 hr mk workindia solution contact: 8055941127 payment clearness in 1 week accountant: 95274 81127 gmail- akshay@mkworkindia.com client supprot: gmail: sanikakatkar@mkworkindia.com contact no: 8806931127 company website- www.mkworkindia.com": 1797433258642
+    "whatsapp|⚜️𝐏𝐂𝐌𝐂 /🅿️𝐔𝐍𝐄 𝐄𝐯𝐞𝐧𝐭'𝐬〽️|~ mk.workindia.solution|🛑urgent requirement 1 porter location: jairaj convention pune https://maps.app.goo.gl/xsbkln4xnp6r3fqf9?g_st=ac date: 18 dec payment: 1000/- time: 6am to 10 pm payment clearance in one week. ||company details|| company name: || mk workindia solution || sayaliyadav@mkworkindia.com share profile on 8055941127 hr mk workindia solution contact: 8055941127 payment clearness in 1 week accountant: 95274 81127 gmail- akshay@mkworkindia.com client supprot: gmail: sanikakatkar@mkworkindia.com contact no: 8806931127 company website- www.mkworkindia.com": 1797433258642,
+    "whatsapp|events pune &mumbai ✨|~ gleam events|need 1 boy tomorrow fc collage pay - tikit clunter pr bas beth k coupen dene hai 9:30-10:30 from tomorrow till 20 dec pay 800 dc - white shirt black pants and shoes compulsory": 1797433365046
   }
 }
