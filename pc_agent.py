@@ -2226,6 +2226,7 @@ async def ingest_call_record(
     call_time: str = None,
     call_summary: dict = None,
     call_state: str = "IDLE",
+    call_type: str = "INCOMING",
     call_source: str = "SIM_CALL",
     call_media: str = "VOICE",
     number: str = "",
@@ -2320,13 +2321,17 @@ async def ingest_call_record(
     entry["lastCallTime"] = t_label
 
     sess_id = event_id or call_id or f"call_{int(ts_sec * 1000)}"
+    ts_ms_val = int(ts_sec * 1000)
+    dir_norm = str(call_type or "INCOMING").upper()
     sess_payload = {
         "id": sess_id,
         "callId": call_id or sess_id,
         "dateLabel": d_label,
         "time": t_label,
+        "timestamp": ts_ms_val,
         "duration": duration,
         "callState": call_state,
+        "callType": dir_norm,
         "callSource": src_norm,
         "callMedia": media_norm,
         "number": phone_num,
@@ -2337,33 +2342,51 @@ async def ingest_call_record(
         "offlineSynced": offline_synced,
     }
     existing_idx = next(
-        (i for i, item in enumerate(entry["logs"]) if call_id and item.get("callId") == call_id),
+        (
+            i for i, item in enumerate(entry["logs"])
+            if (call_id and item.get("callId") == call_id)
+            or (sess_id and item.get("id") == sess_id)
+            or (
+                abs((item.get("timestamp") or 0) - ts_ms_val) <= 3000
+                and item.get("callState") == call_state
+                and item.get("callSource") == src_norm
+            )
+        ),
         None,
     )
     if existing_idx is not None:
         entry["logs"][existing_idx] = sess_payload
     else:
         entry["logs"].insert(0, sess_payload)
+    entry["logs"].sort(key=lambda x: float(x.get("timestamp") or 0), reverse=True)
+    if entry["logs"]:
+        entry["lastCallAt"] = entry["logs"][0].get("timestamp", ts_ms_val)
+        entry["lastCallTime"] = entry["logs"][0].get("time", t_label)
     save_calls(calls)
 
     append_event_history({
         "id": sess_id,
         "callId": call_id or sess_id,
         "type": call_state or "CALL_EVENT",
+        "callType": dir_norm,
+        "callState": call_state,
         "app": "whatsapp" if src_norm == "WHATSAPP_CALL" else "phone",
         "callSource": src_norm,
         "callMedia": media_norm,
         "number": phone_num,
+        "savedName": resolved_saved or key,
+        "registeredName": clean_reg or phone_num or "",
         "isUnsaved": resolved_unsaved,
         "sender": resolved_saved or key,
         "senderEmail": clean_reg or phone_num or "",
-        "subject": f"{'WHATSAPP ' + media_norm if src_norm == 'WHATSAPP_CALL' else 'SIM CALL'} • {call_state} ({duration})",
+        "subject": f"{call_state} ({duration})",
         "body": summary_obj.get("tldr", f"Call with {resolved_saved}"),
         "otp": "",
+        "duration": duration,
         "callChat": chat_turns,
         "callSummary": summary_obj,
         "offlineSynced": offline_synced,
-        "timestamp": int(ts_sec * 1000),
+        "timestamp": ts_ms_val,
     })
     if not silent:
         await push_comms_state()
@@ -2382,15 +2405,35 @@ async def ingest_notification(
     sender_email: str = "",
     subject: str = "",
     otp_hint: str = "",
+    is_group: bool = False,
+    group_name: str = "",
+    compartment_title: str = "",
+    date_time: str = "",
     offline_synced: bool = False,
     event_id: str = None,
     timestamp_ms: int = None,
     silent: bool = False,
 ):
     app_key = (app or "messages").lower()
+    raw_sender = str(sender or "").strip()
+    raw_group = str(group_name or "").strip()
+    resolved_is_group = bool(is_group or raw_group)
+
     if "whatsapp" in app_key:
         bucket_name = "whatsapp"
-        comp_title = sender or email_or_id or "WhatsApp Contact"
+        if not resolved_is_group and ":" in raw_sender:
+            parts = raw_sender.split(":", 1)
+            if parts[0].strip() and parts[1].strip():
+                resolved_is_group = True
+                raw_group = parts[0].strip()
+                raw_sender = parts[1].strip()
+        item_sender = raw_sender or email_or_id or "WhatsApp Contact"
+        comp_title = (
+            raw_group
+            or str(compartment_title or "").strip()
+            or (raw_sender if not resolved_is_group else "Group Chat")
+            or "WhatsApp Contact"
+        )
         resolved_email = ""
         resolved_subject = subject or ""
     elif "gmail" in app_key or "mail" in app_key:
@@ -2398,45 +2441,90 @@ async def ingest_notification(
         comp_title, resolved_email, resolved_subject = parse_gmail_fields_py(
             sender, sender_email or email_or_id, title, body, subject
         )
+        item_sender = comp_title
+        resolved_is_group = False
+        raw_group = ""
     else:
         bucket_name = "messages"
-        comp_title = sender or email_or_id or "SMS Sender"
+        if not resolved_is_group and ":" in raw_sender:
+            parts = raw_sender.split(":", 1)
+            if parts[0].strip() and parts[1].strip():
+                resolved_is_group = True
+                raw_group = parts[0].strip()
+                raw_sender = parts[1].strip()
+        item_sender = raw_sender or email_or_id or "SMS Sender"
+        comp_title = raw_group or str(compartment_title or "").strip() or item_sender
         resolved_email = ""
         resolved_subject = subject or ""
 
     summary = summarize_notification(bucket_name, comp_title, resolved_subject or title, body)
     ts_sec = (_parse_ts_ms(timestamp_ms) / 1000.0) if timestamp_ms else time.time()
-    ts_str = datetime.fromtimestamp(ts_sec).strftime("%I:%M %p")
+    ts_ms_val = int(ts_sec * 1000)
+    now_dt = datetime.fromtimestamp(ts_sec)
+    ts_str = now_dt.strftime("%I:%M %p")
+    full_dt = str(date_time or "").strip() or now_dt.strftime("%d %b %Y, %I:%M %p")
     otp_code = str(otp_hint or "").strip() or extract_otp(f"{resolved_subject} {title} {body}", allow_standalone=(bucket_name == "messages"))
 
     notis = load_notis()
     app_bucket = notis.setdefault(bucket_name, {})
-    group = app_bucket.setdefault(comp_title, {"compartmentTitle": comp_title, "senderEmail": resolved_email, "items": []})
+    group = app_bucket.setdefault(
+        comp_title,
+        {
+            "compartmentTitle": comp_title,
+            "isGroup": resolved_is_group,
+            "groupName": raw_group or (comp_title if resolved_is_group else ""),
+            "senderEmail": resolved_email,
+            "items": [],
+        },
+    )
+    if resolved_is_group:
+        group["isGroup"] = True
+        if raw_group or comp_title:
+            group["groupName"] = raw_group or comp_title
     if resolved_email:
         group["senderEmail"] = resolved_email
-    item_id = event_id or f"n_{int(ts_sec * 1000)}"
-    group["items"].insert(0, {
-        "id": item_id,
-        "time": ts_str,
-        "subject": resolved_subject,
-        "summary": summary,
-        "otp": otp_code or "",
-        "offlineSynced": offline_synced,
-        "deletedOnPhone": False
-    })
+
+    item_id = event_id or f"n_{ts_ms_val}"
+    already_exists = any(
+        (item_id and it.get("id") == item_id)
+        or (
+            abs((it.get("timestamp") or 0) - ts_ms_val) <= 5000
+            and str(it.get("summary") or "").strip() == summary
+            and str(it.get("sender") or comp_title).lower() == item_sender.lower()
+        )
+        for it in group["items"]
+    )
+    if not already_exists:
+        group["items"].insert(0, {
+            "id": item_id,
+            "sender": item_sender,
+            "time": ts_str,
+            "dateTime": full_dt,
+            "timestamp": ts_ms_val,
+            "subject": resolved_subject,
+            "summary": summary,
+            "otp": otp_code or "",
+            "offlineSynced": offline_synced,
+            "deletedOnPhone": False
+        })
+        group["items"].sort(key=lambda x: float(x.get("timestamp") or 0), reverse=True)
     save_notis(notis)
 
     append_event_history({
         "id": item_id,
         "type": "NOTI_EVENT",
         "app": bucket_name,
-        "sender": comp_title,
+        "sender": item_sender,
+        "compartmentTitle": comp_title,
+        "isGroup": resolved_is_group,
+        "groupName": raw_group or (comp_title if resolved_is_group else ""),
         "senderEmail": resolved_email,
         "subject": resolved_subject,
         "body": summary,
         "otp": otp_code or "",
+        "dateTime": full_dt,
         "offlineSynced": offline_synced,
-        "timestamp": int(ts_sec * 1000),
+        "timestamp": ts_ms_val,
     })
 
     if otp_code:
@@ -2480,10 +2568,12 @@ async def continuous_edge_glide_loop():
             edge_vy = ((last_raw_y - 0.76) / 0.24)
 
         if edge_vx != 0.0 or edge_vy != 0.0:
-            smooth_x = max(0.0, min(float(SCREEN_W - 1), smooth_x + edge_vx * 24.0 * cursor_sensitivity))
-            smooth_y = max(0.0, min(float(SCREEN_H - 1), smooth_y + edge_vy * 24.0 * cursor_sensitivity))
+            step_dx = int(round(edge_vx * 24.0 * cursor_sensitivity))
+            step_dy = int(round(edge_vy * 24.0 * cursor_sensitivity))
+            smooth_x = max(0.0, min(float(SCREEN_W - 1), smooth_x + step_dx))
+            smooth_y = max(0.0, min(float(SCREEN_H - 1), smooth_y + step_dy))
             px, py = int(smooth_x), int(smooth_y)
-            mouse.position = (px, py)
+            move_mouse_relative_win(step_dx, step_dy)
             await broadcast({"type": "CURSOR_PREVIEW", "nx": smooth_x / SCREEN_W, "ny": smooth_y / SCREEN_H, "px": px, "py": py})
 
 def build_self_test_report():
@@ -2618,6 +2708,7 @@ async def process_command(data: dict, reply_fn):
             call_time=data.get("time"),
             call_summary=data.get("callSummary"),
             call_state=data.get("callState", "IDLE"),
+            call_type=data.get("callType", "INCOMING"),
             call_source=data.get("callSource", "SIM_CALL"),
             call_media=data.get("callMedia", "VOICE"),
             number=data.get("number", "") or data.get("phoneNumber", ""),
@@ -2639,6 +2730,10 @@ async def process_command(data: dict, reply_fn):
             sender_email=data.get("senderEmail", ""),
             subject=data.get("subject", ""),
             otp_hint=data.get("otp", ""),
+            is_group=bool(data.get("isGroup", False)),
+            group_name=data.get("groupName", ""),
+            compartment_title=data.get("compartmentTitle", ""),
+            date_time=data.get("dateTime", ""),
             offline_synced=bool(data.get("offlineSynced", False)),
             event_id=data.get("id"),
             timestamp_ms=data.get("timestamp"),
@@ -2666,6 +2761,7 @@ async def process_command(data: dict, reply_fn):
                     turns=ev.get("callChat") or [],
                     call_summary=ev.get("callSummary"),
                     call_state=ev.get("callState") or ev_type or "IDLE",
+                    call_type=ev.get("callType") or (ev_type if ev_type in ("INCOMING", "OUTGOING", "MISSED") else "INCOMING"),
                     call_source=ev.get("callSource") or ("WHATSAPP_CALL" if ev_app == "whatsapp" else "SIM_CALL"),
                     call_media=ev.get("callMedia") or "VOICE",
                     number=ev.get("number") or ev.get("phoneNumber") or "",
@@ -2688,6 +2784,10 @@ async def process_command(data: dict, reply_fn):
                     sender_email=ev.get("senderEmail") or "",
                     subject=ev.get("subject") or "",
                     otp_hint=ev.get("otp") or "",
+                    is_group=bool(ev.get("isGroup", False)),
+                    group_name=ev.get("groupName", ""),
+                    compartment_title=ev.get("compartmentTitle", ""),
+                    date_time=ev.get("dateTime", ""),
                     offline_synced=True,
                     event_id=eid,
                     timestamp_ms=ev.get("timestamp"),
@@ -2772,31 +2872,43 @@ async def process_command(data: dict, reply_fn):
         await broadcast({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity})
         await reply_fn({"type": "SENSITIVITY_UPDATE", "value": cursor_sensitivity})
 
-    elif action in ("CURSOR", "AIR_MOUSE_MOVE"):
-        raw_x = max(0.0, min(1.0, float(data.get("x", 0.5))))
-        raw_y = max(0.0, min(1.0, float(data.get("y", 0.5))))
-        last_raw_x = raw_x
-        last_raw_y = raw_y
-        last_cursor_ts = time.time()
+    elif action in ("CURSOR", "AIR_MOUSE_MOVE", "MOUSE", "MOUSE_MOVE"):
+        now_ts = time.time()
+        last_cursor_ts = now_ts
+        if data.get("dx") is not None or data.get("dy") is not None:
+            raw_dx = float(data.get("dx") or 0) * max(0.5, cursor_sensitivity)
+            raw_dy = float(data.get("dy") or 0) * max(0.5, cursor_sensitivity)
+            if abs(raw_dx) >= 1.2 or abs(raw_dy) >= 1.2:
+                move_mouse_relative_win(int(round(raw_dx)), int(round(raw_dy)))
+                smooth_x = max(0.0, min(float(SCREEN_W - 1), smooth_x + raw_dx))
+                smooth_y = max(0.0, min(float(SCREEN_H - 1), smooth_y + raw_dy))
+            if "x" in data and "y" in data:
+                last_raw_x = max(0.0, min(1.0, float(data.get("x", 0.5))))
+                last_raw_y = max(0.0, min(1.0, float(data.get("y", 0.5))))
+            px, py = int(smooth_x), int(smooth_y)
+        else:
+            raw_x = max(0.0, min(1.0, float(data.get("x", 0.5))))
+            raw_y = max(0.0, min(1.0, float(data.get("y", 0.5))))
+            last_raw_x = raw_x
+            last_raw_y = raw_y
 
-        gain = cursor_sensitivity * 1.55
-        nx = max(0.0, min(1.0, 0.5 + (raw_x - 0.5) * gain))
-        ny = max(0.0, min(1.0, 0.5 + (raw_y - 0.5) * gain))
-        target_x = nx * SCREEN_W
-        target_y = ny * SCREEN_H
+            gain = cursor_sensitivity * 1.55
+            nx = max(0.0, min(1.0, 0.5 + (raw_x - 0.5) * gain))
+            ny = max(0.0, min(1.0, 0.5 + (raw_y - 0.5) * gain))
+            target_x = nx * SCREEN_W
+            target_y = ny * SCREEN_H
 
-        dist = ((target_x - smooth_x) ** 2 + (target_y - smooth_y) ** 2) ** 0.5
-        alpha = 0.36 if dist > 140 else (0.22 if dist > 35 else 0.12)
-        smooth_x = alpha * target_x + (1 - alpha) * smooth_x
-        smooth_y = alpha * target_y + (1 - alpha) * smooth_y
+            dist = ((target_x - smooth_x) ** 2 + (target_y - smooth_y) ** 2) ** 0.5
+            alpha = 0.65 if dist > 35 else 0.42
+            next_sx = max(0.0, min(float(SCREEN_W - 1), alpha * target_x + (1 - alpha) * smooth_x))
+            next_sy = max(0.0, min(float(SCREEN_H - 1), alpha * target_y + (1 - alpha) * smooth_y))
 
-        smooth_x = max(0.0, min(float(SCREEN_W - 1), smooth_x))
-        smooth_y = max(0.0, min(float(SCREEN_H - 1), smooth_y))
-        px, py = int(smooth_x), int(smooth_y)
-        try:
-            mouse.position = (px, py)
-        except Exception:
-            pass
+            move_dx = next_sx - smooth_x
+            move_dy = next_sy - smooth_y
+            smooth_x, smooth_y = next_sx, next_sy
+            if abs(move_dx) >= 1.2 or abs(move_dy) >= 1.2:
+                move_mouse_relative_win(int(round(move_dx)), int(round(move_dy)))
+            px, py = int(smooth_x), int(smooth_y)
 
         await reply_fn({"type": "CURSOR_PREVIEW", "nx": smooth_x / SCREEN_W, "ny": smooth_y / SCREEN_H, "px": px, "py": py})
 
@@ -2945,11 +3057,82 @@ async def handle_client(websocket):
                 pass
             is_dragging = False
 
+async def hydrate_vaults_from_history():
+    history = load_event_history()
+    if not history:
+        return
+    calls = load_calls()
+    notis = load_notis()
+    existing_call_ids = {
+        item.get("id")
+        for c in calls.values()
+        for item in (c.get("logs") or [])
+        if isinstance(item, dict) and item.get("id")
+    }
+    existing_noti_ids = {
+        it.get("id")
+        for bucket in notis.values()
+        if isinstance(bucket, dict)
+        for grp in bucket.values()
+        if isinstance(grp, dict)
+        for it in (grp.get("items") or [])
+        if isinstance(it, dict) and it.get("id")
+    }
+    for ev in sorted(history, key=lambda x: _parse_ts_ms(x.get("timestamp"), default_now=False)):
+        if not isinstance(ev, dict):
+            continue
+        eid = ev.get("id")
+        ev_type = str(ev.get("type") or "").upper()
+        ev_app = str(ev.get("app") or "").lower()
+        if ev_app == "phone" or ev.get("callSource") or ev_type in ("RINGING", "OFFHOOK", "IDLE", "MISSED", "INCOMING", "OUTGOING", "ENDED", "CALL_EVENT"):
+            if eid and eid in existing_call_ids:
+                continue
+            await ingest_call_record(
+                saved_name=ev.get("savedName") or ev.get("sender") or "",
+                registered_name=ev.get("registeredName") or ev.get("senderEmail") or "",
+                duration=ev.get("duration") or "00m 00s",
+                turns=ev.get("callChat") or [],
+                call_summary=ev.get("callSummary"),
+                call_state=ev.get("callState") or ev_type or "IDLE",
+                call_type=ev.get("callType") or "INCOMING",
+                call_source=ev.get("callSource") or ("WHATSAPP_CALL" if ev_app == "whatsapp" else "SIM_CALL"),
+                call_media=ev.get("callMedia") or "VOICE",
+                number=ev.get("number") or ev.get("phoneNumber") or "",
+                is_unsaved=ev.get("isUnsaved"),
+                call_id=ev.get("callId") or eid,
+                offline_synced=bool(ev.get("offlineSynced", False)),
+                event_id=eid,
+                timestamp_ms=ev.get("timestamp"),
+                silent=True,
+            )
+        elif ev_type == "NOTI_EVENT":
+            if eid and eid in existing_noti_ids:
+                continue
+            await ingest_notification(
+                app=ev.get("app") or "messages",
+                sender=ev.get("sender") or "",
+                email_or_id=ev.get("senderEmail") or ev.get("sender") or "",
+                title=ev.get("subject") or "",
+                body=ev.get("body") or "",
+                sender_email=ev.get("senderEmail") or "",
+                subject=ev.get("subject") or "",
+                otp_hint=ev.get("otp") or "",
+                is_group=bool(ev.get("isGroup", False)),
+                group_name=ev.get("groupName", ""),
+                compartment_title=ev.get("compartmentTitle", ""),
+                date_time=ev.get("dateTime", ""),
+                offline_synced=bool(ev.get("offlineSynced", False)),
+                event_id=eid,
+                timestamp_ms=ev.get("timestamp"),
+                silent=True,
+            )
+
 async def main():
     global WS_SERVER_ACTIVE, MAIN_EVENT_LOOP, SHUTTING_DOWN
     SHUTTING_DOWN = False
     MAIN_EVENT_LOOP = asyncio.get_running_loop()
     release_stale_ports((8765, 8080))
+    await hydrate_vaults_from_history()
     runner = None
     if aiohttp_web is not None:
         runner = await start_aiohttp_site()
