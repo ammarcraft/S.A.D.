@@ -36,106 +36,6 @@
           ]
         },
         "offlineSynced": true
-      },
-      {
-        "id": "call_1797422181265_fbe82_OFFHOOK",
-        "callId": "call_1797422181265_fbe82",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "05:26 PM",
-        "timestamp": 1797422181265,
-        "duration": "00m 00s",
-        "callState": "OFFHOOK",
-        "callType": "OUTGOING",
-        "callSource": "SIM_CALL",
-        "callMedia": "VOICE",
-        "number": "",
-        "savedName": "Private Number",
-        "registeredName": "",
-        "isUnsaved": true,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Private Number (00m 00s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 00s"
-          ]
-        },
-        "offlineSynced": true
-      },
-      {
-        "id": "call_1797421932655_i6uex_OFFHOOK",
-        "callId": "call_1797421932655_i6uex",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "05:22 PM",
-        "timestamp": 1797421932655,
-        "duration": "00m 00s",
-        "callState": "OFFHOOK",
-        "callType": "OUTGOING",
-        "callSource": "SIM_CALL",
-        "callMedia": "VOICE",
-        "number": "",
-        "savedName": "Private Number",
-        "registeredName": "",
-        "isUnsaved": true,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Private Number (00m 00s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 00s"
-          ]
-        },
-        "offlineSynced": true
-      },
-      {
-        "id": "call_1797420337576_jqxtx_RINGING",
-        "callId": "call_1797420337576_jqxtx",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "04:55 PM",
-        "timestamp": 1797420337576,
-        "duration": "00m 00s",
-        "callState": "RINGING",
-        "callType": "INCOMING",
-        "callSource": "SIM_CALL",
-        "callMedia": "VOICE",
-        "number": "",
-        "savedName": "Private Number",
-        "registeredName": "",
-        "isUnsaved": true,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Private Number (00m 00s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 00s"
-          ]
-        },
-        "offlineSynced": true
-      },
-      {
-        "id": "call_1797419614227_usvsj_OFFHOOK",
-        "callId": "call_1797419614227_usvsj",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "04:43 PM",
-        "timestamp": 1797419614228,
-        "duration": "00m 00s",
-        "callState": "OFFHOOK",
-        "callType": "OUTGOING",
-        "callSource": "SIM_CALL",
-        "callMedia": "VOICE",
-        "number": "",
-        "savedName": "Private Number",
-        "registeredName": "",
-        "isUnsaved": true,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Private Number (00m 00s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 00s"
-          ]
-        },
-        "offlineSynced": true
       }
     ]
   },
@@ -148,43 +48,18 @@
     "isUnsaved": false,
     "callSource": "WHATSAPP_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797421069805,
-    "lastCallTime": "05:07 PM",
+    "lastCallAt": 1797420307152,
+    "lastCallTime": "04:55 PM",
     "logs": [
       {
-        "id": "call_1797420337576_jqxtx_RINGING",
-        "callId": "call_1797420337576_jqxtx",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "05:07 PM",
-        "timestamp": 1797421069805,
-        "duration": "00m 00s",
-        "callState": "RINGING",
-        "callType": "INCOMING",
-        "callSource": "SIM_CALL",
-        "callMedia": "VOICE",
-        "number": "+918329996844",
-        "savedName": "Muskan",
-        "registeredName": "Muskan",
-        "isUnsaved": false,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Muskan (00m 00s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 00s"
-          ]
-        },
-        "offlineSynced": true
-      },
-      {
-        "id": "call_1797419614227_usvsj_IDLE",
-        "callId": "call_1797419614227_usvsj",
+        "id": "call_1797420307152_yxh6d_IDLE",
+        "callId": "call_1797420307152_yxh6d",
         "dateLabel": "TODAY • 16 DEC 2026",
         "time": "04:55 PM",
-        "timestamp": 1797420306900,
+        "timestamp": 1797420307152,
         "duration": "11m 32s",
         "callState": "IDLE",
-        "callType": "OUTGOING",
+        "callType": "INCOMING",
         "callSource": "WHATSAPP_CALL",
         "callMedia": "VOICE",
         "number": "",
@@ -194,9 +69,9 @@
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Muskan (11m 32s). No speech transcript captured.",
+          "tldr": "Call with Muskan (00m 00s). No speech transcript captured.",
           "highlights": [
-            "Duration: 11m 32s",
+            "Duration: 00m 00s",
             "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
@@ -241,31 +116,6 @@
           ]
         },
         "offlineSynced": true
-      },
-      {
-        "id": "call_1797420337576_jqxtx_RINGING",
-        "callId": "call_1797420337576_jqxtx",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "05:16 PM",
-        "timestamp": 1797421584780,
-        "duration": "00m 00s",
-        "callState": "RINGING",
-        "callType": "INCOMING",
-        "callSource": "SIM_CALL",
-        "callMedia": "VOICE",
-        "number": "+918043672964",
-        "savedName": "+918043672964",
-        "registeredName": "",
-        "isUnsaved": true,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with +918043672964 (00m 00s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 00s"
-          ]
-        },
-        "offlineSynced": true
       }
     ]
   },
@@ -281,31 +131,6 @@
     "lastCallAt": 1797421940047,
     "lastCallTime": "05:22 PM",
     "logs": [
-      {
-        "id": "call_1797421932655_i6uex_OFFHOOK",
-        "callId": "call_1797421932655_i6uex",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "05:22 PM",
-        "timestamp": 1797421940047,
-        "duration": "00m 00s",
-        "callState": "OFFHOOK",
-        "callType": "INCOMING",
-        "callSource": "WHATSAPP_CALL",
-        "callMedia": "VOICE",
-        "number": "",
-        "savedName": "Aryan (IT)",
-        "registeredName": "",
-        "isUnsaved": false,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Aryan (IT) (00m 00s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 00s"
-          ]
-        },
-        "offlineSynced": true
-      },
       {
         "id": "call_1797420337576_jqxtx_IDLE",
         "callId": "call_1797420337576_jqxtx",
@@ -414,45 +239,6 @@
       }
     ]
   },
-  "Rohan Bhaiya Councelling": {
-    "key": "Rohan Bhaiya Councelling",
-    "savedName": "Rohan Bhaiya Councelling",
-    "callerName": "Rohan Bhaiya Councelling",
-    "registeredName": "Rohan Bhaiya Councelling",
-    "number": "+919356993758",
-    "isUnsaved": false,
-    "callSource": "SIM_CALL",
-    "callMedia": "VOICE",
-    "lastCallAt": 1797423181170,
-    "lastCallTime": "05:43 PM",
-    "logs": [
-      {
-        "id": "call_1797423181170_33dd1_OFFHOOK",
-        "callId": "call_1797423181170_33dd1",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "05:43 PM",
-        "timestamp": 1797423181170,
-        "duration": "00m 00s",
-        "callState": "OFFHOOK",
-        "callType": "OUTGOING",
-        "callSource": "SIM_CALL",
-        "callMedia": "VOICE",
-        "number": "+919356993758",
-        "savedName": "Rohan Bhaiya Councelling",
-        "registeredName": "Rohan Bhaiya Councelling",
-        "isUnsaved": false,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Rohan Bhaiya Councelling (00m 00s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 00s"
-          ]
-        },
-        "offlineSynced": true
-      }
-    ]
-  },
   "Aquif Bhaiya": {
     "key": "Aquif Bhaiya",
     "savedName": "Aquif Bhaiya",
@@ -462,43 +248,17 @@
     "isUnsaved": false,
     "callSource": "WHATSAPP_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797423215537,
+    "lastCallAt": 1797423215785,
     "lastCallTime": "05:43 PM",
     "logs": [
       {
-        "id": "call_1797423181170_33dd1_IDLE",
-        "callId": "call_1797423181170_33dd1",
+        "id": "call_1797423215785_awhpg_IDLE",
+        "callId": "call_1797423215785_awhpg",
         "dateLabel": "TODAY • 16 DEC 2026",
         "time": "05:43 PM",
-        "timestamp": 1797423215537,
+        "timestamp": 1797423215785,
         "duration": "00m 34s",
         "callState": "IDLE",
-        "callType": "OUTGOING",
-        "callSource": "WHATSAPP_CALL",
-        "callMedia": "VOICE",
-        "number": "",
-        "savedName": "Aquif Bhaiya",
-        "registeredName": "",
-        "isUnsaved": false,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Aquif Bhaiya (00m 34s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 34s",
-            "Enable Speakerphone or Live Caption for automatic transcript capture."
-          ]
-        },
-        "offlineSynced": true
-      },
-      {
-        "id": "call_1797423181170_33dd1_OFFHOOK",
-        "callId": "call_1797423181170_33dd1",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "05:43 PM",
-        "timestamp": 1797423190830,
-        "duration": "00m 00s",
-        "callState": "OFFHOOK",
         "callType": "INCOMING",
         "callSource": "WHATSAPP_CALL",
         "callMedia": "VOICE",
@@ -511,7 +271,8 @@
         "callSummary": {
           "tldr": "Call with Aquif Bhaiya (00m 00s). No speech transcript captured.",
           "highlights": [
-            "Duration: 00m 00s"
+            "Duration: 00m 00s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
         "offlineSynced": true
