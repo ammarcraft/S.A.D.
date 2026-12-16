@@ -990,20 +990,23 @@ export function useRealCommsBridge({
 
       const cur = activeCallBgRef.current.active ? activeCallBgRef.current : callSessionRef.current;
       if (cur.active) {
-        const resolvedName = savedFromContacts || hintName;
         const resolvedUnsaved = savedFromContacts ? false : cur.isUnsaved;
-        const nextSaved = resolvedName && (cur.isUnsaved || savedFromContacts || !cur.savedName || cur.savedName === 'Unsaved Caller')
-          ? resolvedName
-          : cur.savedName;
         const nextNumber = cur.number || hintNumber;
-        const nextReg = hintName || savedFromContacts || cur.registeredName || nextNumber;
+        const nextSaved = savedFromContacts
+          ? savedFromContacts
+          : resolvedUnsaved
+          ? (nextNumber || hintName || cur.savedName)
+          : cur.savedName;
+        const nextReg = (hintName && normalizePhone10(hintName) !== normalizePhone10(nextNumber))
+          ? hintName
+          : cur.registeredName;
         const nextType = hintCallType || cur.callType || 'INCOMING';
         activeCallBgRef.current = {
           ...cur,
           callType: nextType,
           number: nextNumber,
           phoneNumber: nextNumber || cur.phoneNumber,
-          isUnsaved: savedFromContacts ? false : cur.isUnsaved,
+          isUnsaved: resolvedUnsaved,
           registeredName: nextReg,
           savedName: nextSaved || cur.savedName,
         };
@@ -1014,7 +1017,7 @@ export function useRealCommsBridge({
                 callType: nextType,
                 number: nextNumber,
                 phoneNumber: nextNumber || prev.phoneNumber,
-                isUnsaved: savedFromContacts ? false : prev.isUnsaved,
+                isUnsaved: resolvedUnsaved,
                 registeredName: nextReg,
                 savedName: nextSaved || prev.savedName,
               }
@@ -1026,13 +1029,16 @@ export function useRealCommsBridge({
           action: 'CALL_EVENT',
           callState: cur.callState || 'RINGING',
           callType: nextType,
+          direction: nextType,
           callSource: cur.callSource || 'SIM_CALL',
           callMedia: cur.callMedia || 'VOICE',
+          callerName: nextSaved,
           savedName: nextSaved,
           registeredName: nextReg,
           number: nextNumber,
           isUnsaved: resolvedUnsaved,
           duration: cur.duration || '00m 00s',
+          chatTranscript: cur.callChat || [],
           callChat: cur.callChat || [],
           timestamp: Date.now(),
         });
@@ -1041,9 +1047,9 @@ export function useRealCommsBridge({
           status: 'OFFHOOK',
           callType: 'OUTGOING',
           callSource: 'SIM_CALL',
-          savedName: savedFromContacts || hintName || hintNumber || 'Unsaved Caller',
+          savedName: savedFromContacts || hintNumber || hintName || 'Private Number',
           number: hintNumber,
-          registeredName: hintName || hintNumber || '',
+          registeredName: savedFromContacts ? '' : hintName,
           isUnsaved: !savedFromContacts,
         });
       }
@@ -1090,13 +1096,16 @@ export function useRealCommsBridge({
           action: 'CALL_EVENT',
           callState: status,
           callType: nextCallType,
+          direction: nextCallType,
           callSource,
           callMedia,
+          callerName: identity.savedName,
           savedName: identity.savedName,
           registeredName: identity.registeredName,
           number: identity.number,
           isUnsaved: identity.isUnsaved,
           duration: nextDuration,
+          chatTranscript: nextChat,
           callChat: nextChat,
           timestamp: Date.now(),
         });
