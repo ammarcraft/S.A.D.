@@ -101,14 +101,17 @@ async function writeOfflineQueue(list) {
 
 function buildStructuredOfflineEvent(payload) {
   const now = payload.timestamp || Date.now();
-  if (payload.action === 'CALL_EVENT') {
+  const actUpper = String(payload.action || payload.type || '').toUpperCase();
+  if (actUpper === 'CALL_EVENT' || actUpper === 'CALL_ENDED') {
     const src = payload.callSource || 'SIM_CALL';
     const media = payload.callMedia || 'VOICE';
+    const cid = payload.callId || payload.id || makeEventId('call');
+    const cState = payload.callState || (actUpper === 'CALL_ENDED' ? 'IDLE' : 'IDLE');
     return {
-      id: payload.id || makeEventId('call'),
-      callId: payload.callId || payload.id || '',
-      type: payload.callType || payload.callState || 'CALL_EVENT',
-      callState: payload.callState || 'IDLE',
+      id: cid,
+      callId: cid,
+      type: actUpper === 'CALL_ENDED' ? 'CALL_ENDED' : payload.callType || cState || 'CALL_EVENT',
+      callState: cState,
       callType: payload.callType || payload.direction || 'INCOMING',
       direction: payload.direction || payload.callType || 'INCOMING',
       callSource: src,
@@ -116,9 +119,11 @@ function buildStructuredOfflineEvent(payload) {
       app: src === 'WHATSAPP_CALL' ? 'whatsapp' : 'phone',
       sender: payload.callerName || payload.savedName || payload.number || 'Private Number',
       senderEmail: payload.registeredName || '',
-      subject: `${src === 'WHATSAPP_CALL' ? `WHATSAPP ${media}` : 'SIM CALL'} • ${payload.callState || 'IDLE'} (${payload.duration || '00m 00s'})`,
+      subject: `${src === 'WHATSAPP_CALL' ? `WHATSAPP ${media}` : 'SIM CALL'} • ${cState} (${payload.duration || '00m 00s'})`,
       body: payload.callSummary?.tldr || `${payload.callType || 'CALL'} • ${payload.duration || '00m 00s'}`,
       otp: '',
+      startTimeMs: Number(payload.startTimeMs) || now,
+      durationSec: Number(payload.durationSec) || 0,
       duration: payload.duration || '00m 00s',
       callerName: payload.callerName || payload.savedName || payload.number || 'Private Number',
       savedName: payload.savedName || payload.callerName || payload.number || 'Private Number',
@@ -1104,30 +1109,10 @@ export function useRealCommsBridge({
         source,
         timestamp: Date.now(),
       };
-      const updatedChat = [...existingChat, nextTurn];
+      // Keep active call transcript durable inside @sad_active_call_session only (never duplicate OFFHOOK rows into @sad_offline_event_queue)
       activeCallBgRef.current = { ...cur, callChat: updatedChat };
-
-      // Persist background call speech/caption turns directly to @sad_offline_event_queue without waiting for UI re-renders
-      if (isBg || !isConnectedRef.current) {
-        enqueueOfflineStructuredEvent(
-          {
-            id: `${cur.callId || 'call'}_BG_LIVE`,
-            callId: cur.callId || makeEventId('call'),
-            action: 'CALL_EVENT',
-            callState: cur.callState || 'OFFHOOK',
-            callType: cur.callType || 'INCOMING',
-            callSource: cur.callSource || 'SIM_CALL',
-            callMedia: cur.callMedia || 'VOICE',
-            savedName: cur.savedName || cur.number || 'Private Number',
-            registeredName: cur.registeredName || '',
-            number: cur.number || cur.phoneNumber || '',
-            isUnsaved: Boolean(cur.isUnsaved),
-            duration: cur.duration || '00m 00s',
-            callChat: updatedChat,
-            timestamp: Date.now(),
-          },
-          { upsertById: true }
-        );
+      if (cur.startTimeMs || cur.connectedAt) {
+        AsyncStorage.setItem(ACTIVE_CALL_SESSION_KEY, JSON.stringify(activeCallBgRef.current)).catch(() => {});
       }
 
       setCallSession((prev) => {
@@ -1188,9 +1173,10 @@ export function useRealCommsBridge({
       const sessionCallId = base.callId || makeEventId('call');
 
       const finalRecord = {
-        id: `${sessionCallId}_${finalState}`,
+        id: sessionCallId,
         callId: sessionCallId,
-        action: 'CALL_EVENT',
+        type: 'CALL_ENDED',
+        action: 'CALL_ENDED',
         callState: finalState,
         callType: finalType,
         direction: finalType,
@@ -1201,6 +1187,7 @@ export function useRealCommsBridge({
         registeredName: base.registeredName || '',
         number: base.number || base.phoneNumber || '',
         isUnsaved: Boolean(base.isUnsaved),
+        startTimeMs: startMs || Date.now(),
         durationSec,
         duration: durationStr,
         turns: chatList,
@@ -1233,33 +1220,28 @@ export function useRealCommsBridge({
         callChat: [],
       });
 
+      persistContactCall(finalRecord);
+      setLatestCommsAlert({
+        id: sessionCallId,
+        kind: 'CALL',
+        title: `${finalRecord.savedName || finalRecord.number || 'Caller'}`,
+        body: summary?.tldr || `${finalRecord.callType} (${durationStr})`,
+      });
+
       if (isConnectedRef.current && sendActionRef.current && isAccessEnabledRef.current) {
-        sendActionRef.current({
-          type: 'CALL_ENDED',
+        const sent = sendActionRef.current({
+          ...finalRecord,
           action: 'CALL_ENDED',
-          callId: sessionCallId,
-          callerName: finalRecord.callerName,
-          savedName: finalRecord.savedName,
-          registeredName: finalRecord.registeredName,
-          number: finalRecord.number,
-          callSource: finalRecord.callSource,
-          callMedia: finalRecord.callMedia,
-          direction: finalRecord.direction,
-          callType: finalRecord.callType,
-          isUnsaved: finalRecord.isUnsaved,
-          durationSec,
-          duration: durationStr,
-          turns: chatList,
-          chatTranscript: chatList,
-          callChat: chatList,
-          callSummary: summary,
-          timestamp: finalRecord.timestamp,
+          type: 'CALL_ENDED',
         });
+        if (sent) return;
       }
 
-      dispatchPayload(finalRecord);
+      if (isAccessEnabledRef.current) {
+        await enqueueOfflineStructuredEvent(finalRecord, { upsertById: true });
+      }
     },
-    [dispatchPayload]
+    [enqueueOfflineStructuredEvent, persistContactCall]
   );
 
   // Privacy cut-off resets active memory session & listeners while keeping @sad_offline_event_queue until PC ack
@@ -1384,25 +1366,9 @@ export function useRealCommsBridge({
               }
             : prev
         );
-        dispatchPayload({
-          id: makeEventId('cid'),
-          callId: cur.callId || makeEventId('call'),
-          action: 'CALL_EVENT',
-          callState: cur.callState || 'RINGING',
-          callType: nextType,
-          direction: nextType,
-          callSource: cur.callSource || 'SIM_CALL',
-          callMedia: cur.callMedia || 'VOICE',
-          callerName: nextSaved,
-          savedName: nextSaved,
-          registeredName: nextReg,
-          number: nextNumber,
-          isUnsaved: resolvedUnsaved,
-          duration: cur.duration || '00m 00s',
-          chatTranscript: cur.callChat || [],
-          callChat: cur.callChat || [],
-          timestamp: Date.now(),
-        });
+        if (activeCallBgRef.current.startTimeMs) {
+          AsyncStorage.setItem(ACTIVE_CALL_SESSION_KEY, JSON.stringify(activeCallBgRef.current)).catch(() => {});
+        }
       } else if (hintCallType === 'OUTGOING') {
         handleCallNativeOrSynthetic({
           status: 'OFFHOOK',
@@ -1458,47 +1424,27 @@ export function useRealCommsBridge({
         activeCallBgRef.current = nextSessionObj;
         setCallSession(nextSessionObj);
 
-        if (status === 'OFFHOOK' && nextConnectedAt) {
+        if (nextConnectedAt) {
           AsyncStorage.setItem(ACTIVE_CALL_SESSION_KEY, JSON.stringify(nextSessionObj)).catch(() => {});
-          if (callStartedEmittedRef.current !== callId && isConnectedRef.current && sendActionRef.current) {
-            callStartedEmittedRef.current = callId;
-            sendActionRef.current({
-              type: 'CALL_STARTED',
-              action: 'CALL_STARTED',
-              callId,
-              callerName: identity.savedName,
-              savedName: identity.savedName,
-              registeredName: identity.registeredName,
-              number: identity.number,
-              callSource,
-              callMedia,
-              direction: nextCallType,
-              isUnsaved: identity.isUnsaved,
-              startTimeMs: nextConnectedAt,
-            });
-          }
         }
-
-        // Always emit CALL_EVENT (live to PC when connected, queued in @sad_offline_event_queue when offline)
-        dispatchPayload({
-          id: `${callId}_${status}`,
-          callId,
-          action: 'CALL_EVENT',
-          callState: status,
-          callType: nextCallType,
-          direction: nextCallType,
-          callSource,
-          callMedia,
-          callerName: identity.savedName,
-          savedName: identity.savedName,
-          registeredName: identity.registeredName,
-          number: identity.number,
-          isUnsaved: identity.isUnsaved,
-          duration: nextDuration,
-          chatTranscript: nextChat,
-          callChat: nextChat,
-          timestamp: Date.now(),
-        });
+        // Only emit CALL_STARTED live to PC when OFFHOOK/active starts; NEVER queue RINGING/OFFHOOK into @sad_offline_event_queue
+        if (status === 'OFFHOOK' && nextConnectedAt && callStartedEmittedRef.current !== callId && isConnectedRef.current && sendActionRef.current) {
+          callStartedEmittedRef.current = callId;
+          sendActionRef.current({
+            type: 'CALL_STARTED',
+            action: 'CALL_STARTED',
+            callId,
+            callerName: identity.savedName,
+            savedName: identity.savedName,
+            registeredName: identity.registeredName,
+            number: identity.number,
+            callSource,
+            callMedia,
+            direction: nextCallType,
+            isUnsaved: identity.isUnsaved,
+            startTimeMs: nextConnectedAt,
+          });
+        }
       } else if (status === 'ENDED' || status === 'IDLE' || status === 'MISSED') {
         finalizeActiveCall(
           typeof ev.durationSec === 'number' ? ev.durationSec : null,
