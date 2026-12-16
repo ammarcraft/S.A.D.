@@ -278,10 +278,17 @@ function SadAppShell() {
     }
   }, []);
 
+  const handlePcBridgeMessage = useCallback((msg) => {
+    if (commsBridgeRef.current?.handlePcServerMessage) {
+      commsBridgeRef.current.handlePcServerMessage(msg);
+    }
+  }, []);
+
   const bridge = usePcBridge({
     isAccessEnabled,
     accessChangeSeq,
     onConnected: handleBridgeConnected,
+    onMessage: handlePcBridgeMessage,
     onUsersList: handleUsersListFromPc,
     onSensitivityUpdate: (val) => setSensitivity(val),
     onVoiceResult: handleVoiceResult,
@@ -838,6 +845,9 @@ function SadAppShell() {
               <NotificationHubCard
                 notiGroups={commsBridge.notiGroups}
                 onClearAll={handleClearAllComms}
+                onFetchFullEmail={commsBridge.requestFullEmailFetch}
+                gmailFetchStatus={commsBridge.gmailFetchStatus}
+                pcConnected={bridge.isConnected}
               />
 
               <ModeActionDeck

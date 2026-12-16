@@ -137,7 +137,13 @@ function buildStructuredOfflineEvent(payload) {
     isGroup: Boolean(payload.isGroup),
     groupName: payload.groupName || '',
     subject: payload.subject || payload.title || '',
+    title: payload.title || payload.subject || '',
     body: payload.body || '',
+    fullBody: payload.fullBody || payload.body || '',
+    bigText: payload.bigText || '',
+    textLines: payload.textLines || '',
+    summaryText: payload.summaryText || '',
+    to: payload.to || '',
     otp: payload.otp || '',
     dateTime: payload.dateTime || formatFullNotiDateTime(now),
     sourceTimestamp: payload.sourceTimestamp || now,
@@ -241,6 +247,11 @@ function mapRawNotificationToPayloads(ev, isRemoved = false) {
         subject: parsed.subject,
         title: parsed.subject || parsed.sender,
         body: parsed.body,
+        fullBody: parsed.fullBody || parsed.body,
+        bigText: ev.bigText || '',
+        textLines: ev.textLines || '',
+        summaryText: ev.summaryText || '',
+        to: parsed.to || '',
         otp: parsed.otp || '',
         avatarBase64,
         dateTime: notiDateTime,
@@ -1653,6 +1664,97 @@ export function useRealCommsBridge({
     []
   );
 
+  const [gmailFetchStatus, setGmailFetchStatus] = useState({ loading: false, error: '' });
+
+  const requestFullEmailFetch = useCallback(
+    ({ compartmentTitle = '', sender = '', senderEmail = '', subject = '', itemId = '' } = {}) => {
+      if (!isAccessEnabledRef.current || !isConnectedRef.current || !sendActionRef.current) {
+        setGmailFetchStatus({ loading: false, error: 'Connect to PC Command Center to load full email.' });
+        return false;
+      }
+      setGmailFetchStatus({ loading: true, error: '' });
+      const sent = sendActionRef.current({
+        action: 'FETCH_FULL_EMAIL',
+        compartmentTitle,
+        sender,
+        senderEmail,
+        subject,
+        itemId,
+      });
+      if (!sent) {
+        setGmailFetchStatus({ loading: false, error: 'Unable to send fetch request to PC.' });
+      }
+      return sent;
+    },
+    []
+  );
+
+  const handlePcServerMessage = useCallback((msg) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'FULL_EMAIL_RESULT') {
+      setGmailFetchStatus({
+        loading: false,
+        error: msg.ok ? '' : String(msg.error || (msg.needsConfig ? 'Set Gmail App Password on PC dashboard.' : 'Email fetch failed')),
+      });
+      if (msg.ok && msg.fullBody) {
+        persistNotificationItem({
+          id: msg.itemId || msg.id || undefined,
+          app: 'gmail',
+          sender: msg.senderName || msg.sender || msg.compartmentTitle || 'Gmail Sender',
+          senderEmail: msg.senderEmail || '',
+          compartmentTitle: msg.compartmentTitle || msg.senderName || msg.sender || 'Gmail Sender',
+          subject: msg.subject || '',
+          to: msg.to || '',
+          body: msg.preview || msg.fullBody,
+          fullBody: msg.fullBody,
+          imapSynced: true,
+          timestamp: msg.timestamp || Date.now(),
+          sourceTimestamp: msg.timestamp || Date.now(),
+        });
+      }
+      return;
+    }
+    if (msg.type === 'COMMS_STATE' && msg.notis?.gmail) {
+      setNotiGroups((prev) => {
+        const remoteGmail = msg.notis.gmail || {};
+        const nextGmail = { ...(prev.gmail || {}) };
+        let changed = false;
+        for (const [k, g] of Object.entries(remoteGmail)) {
+          if (!g || !Array.isArray(g.items)) continue;
+          const prevGrp = nextGmail[k];
+          if (!prevGrp) {
+            nextGmail[k] = g;
+            changed = true;
+          } else {
+            const byId = new Map((prevGrp.items || []).map((it) => [it.id, it]));
+            for (const rItem of g.items) {
+              const cur = byId.get(rItem.id);
+              if (rItem.fullBody && (!cur || !cur.imapSynced || cur.fullBody !== rItem.fullBody)) {
+                byId.set(rItem.id, { ...(cur || {}), ...rItem });
+                changed = true;
+              }
+            }
+            if (changed) {
+              const merged = Array.from(byId.values()).sort(
+                (a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0)
+              );
+              nextGmail[k] = {
+                ...prevGrp,
+                senderEmail: g.senderEmail || prevGrp.senderEmail || '',
+                avatarUri: g.avatarUri || prevGrp.avatarUri || '',
+                items: merged,
+              };
+            }
+          }
+        }
+        if (!changed) return prev;
+        const nextRoot = { ...prev, gmail: nextGmail };
+        AsyncStorage.setItem(NOTI_GROUPS_STORAGE_KEY, JSON.stringify(nextRoot)).catch(() => {});
+        return nextRoot;
+      });
+    }
+  }, [persistNotificationItem]);
+
   const clearCommsAlert = useCallback(() => setLatestCommsAlert(null), []);
   const dismissCallSummary = useCallback(() => setLastCallSummaryRecord(null), []);
 
@@ -1668,6 +1770,9 @@ export function useRealCommsBridge({
     lastCallSummaryRecord,
     callContacts,
     notiGroups,
+    gmailFetchStatus,
+    requestFullEmailFetch,
+    handlePcServerMessage,
     saveContactLabel,
     activeSpeaker,
     toggleActiveSpeaker,
