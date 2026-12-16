@@ -722,20 +722,25 @@ def append_event_history(entry: dict):
     events.sort(key=lambda x: _parse_ts_ms(x.get("timestamp"), default_now=False))
     save_event_history(events[-500:])
 
+DEFAULT_GMAIL_APP_PASSWORD = "zgezmxzaxktryokg"
+
 def load_gmail_imap_config() -> dict:
+    if not os.path.exists(GMAIL_IMAP_CONFIG_FILE):
+        try:
+            save_json(
+                GMAIL_IMAP_CONFIG_FILE,
+                {"email": USER_OWN_EMAIL, "app_password": DEFAULT_GMAIL_APP_PASSWORD},
+            )
+        except Exception:
+            pass
     raw = load_json(GMAIL_IMAP_CONFIG_FILE, {})
     if not isinstance(raw, dict):
         raw = {}
     email_addr = str(raw.get("email") or USER_OWN_EMAIL).strip() or USER_OWN_EMAIL
-    app_pw = re.sub(r"\s+", "", str(raw.get("app_password") or ""))
+    app_pw = re.sub(r"\s+", "", str(raw.get("app_password") or DEFAULT_GMAIL_APP_PASSWORD))
     return {"email": email_addr, "app_password": app_pw}
 
-def save_gmail_imap_config(email_addr: str, app_password: str) -> dict:
-    clean_email = str(email_addr or USER_OWN_EMAIL).strip() or USER_OWN_EMAIL
-    clean_pw = re.sub(r"\s+", "", str(app_password or ""))
-    cfg = {"email": clean_email, "app_password": clean_pw}
-    save_json(GMAIL_IMAP_CONFIG_FILE, cfg)
-    return {"email": clean_email, "configured": bool(clean_pw)}
+load_gmail_imap_config()
 
 class _HtmlEmailExtractor(HTMLParser):
     def __init__(self):
@@ -1316,10 +1321,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .noti-msg-split { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
   .noti-msg-text { flex: 1; font-size: 12px; color: #E6E8EC; line-height: 1.45; white-space: pre-wrap; }
   .noti-msg-time { flex-shrink: 0; font-size: 10.5px; color: var(--muted); font-family: monospace; text-align: right; white-space: nowrap; }
-  .gmail-setup-banner {
-    background: #131926; border: 1.5px solid rgba(245, 158, 11, 0.55); border-radius: 8px;
-    padding: 9px 11px; margin-bottom: 10px; display: none; flex-direction: column; gap: 7px;
-  }
   .inbox-reader-card { display: flex; flex-direction: column; gap: 8px; }
   .inbox-subj { font-size: 16px; font-weight: 900; color: #FFFFFF; line-height: 1.3; }
   .inbox-meta-box {
@@ -1444,7 +1445,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <div style="display:flex; gap:8px; align-items:center;">
       <span id="wsStatus" class="pill warn">BRIDGE: CONNECTING...</span>
       <button class="btn amber" onclick="runTests()">RUN SELF-TESTS</button>
-      <button id="clearAllBtn" class="btn coral" onclick="clearAllComms()">[CLEAR ALL]</button>
+      <button id="clearAllBtn" class="btn coral" onclick="promptClearAllComms()">[CLEAR ALL]</button>
     </div>
   </div>
 
@@ -1564,18 +1565,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <div id="gmailImapSetupBanner" class="gmail-setup-banner">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <span style="font-size:11px; font-weight:900; color:#F59E0B;">[GMAIL FULL-SYNC SETUP]</span>
-          <span id="gmailImapSetupHint" class="kpi-sub">IMAP read-only full email body loader</span>
-        </div>
-        <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
-          <input id="gmailImapEmailInp" class="search-input" style="max-width:210px; font-size:11px; padding:5px 8px;" value="ammarkhan6211@gmail.com" placeholder="Gmail address" />
-          <input id="gmailImapPwdInp" type="password" class="search-input" style="flex:1; min-width:150px; font-size:11px; padding:5px 8px;" placeholder="16-char Google App Password..." />
-          <button class="btn amber small" onclick="saveGmailImapSetup()">[SAVE APP PASSWORD]</button>
-        </div>
-      </div>
-
       <div id="notiCompartments" class="noti-compartments">
         <div class="kpi-sub">Instant notification summaries appear here (preserved even if deleted on phone).</div>
       </div>
@@ -1630,6 +1619,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- CLEAR ALL CONFIRMATION MODAL -->
+  <div id="clearConfirmModal" class="modal-backdrop" onclick="if(event.target===this) closeClearConfirmModal()">
+    <div class="modal-box" style="max-width:440px;">
+      <div style="font-size:16px; font-weight:900; color:#E57373; margin-bottom:8px;">[CONFIRM CLEAR ALL]</div>
+      <div style="font-size:13px; color:#E6E8EC; line-height:1.5; margin-bottom:16px;">Are you sure you want to clear all calls and notifications?</div>
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button id="confirmClearNoBtn" class="btn" onclick="closeClearConfirmModal()">NO, CANCEL</button>
+        <button id="confirmClearYesBtn" class="btn coral" style="background:rgba(229,115,115,0.2);" onclick="executeClearAllComms()">YES, CLEAR ALL</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ANIMATED LIVE POPUP TOAST -->
   <div id="notiToast" class="noti-toast">
     <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:bold; color:var(--amber); margin-bottom:4px;">
@@ -1647,8 +1648,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   let callSortAsc = true;
   let notisData = { whatsapp: {}, gmail: {}, messages: {} };
   let avatarsData = {};
-  let gmailImapConfigured = false;
-  let gmailImapEmail = "ammarkhan6211@gmail.com";
   let gmailFetchingId = "";
   let activeNotiApp = "whatsapp";
   let activeOtps = [];
@@ -1659,8 +1658,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     callsData = state.calls || {};
     notisData = state.notis || { whatsapp: {}, gmail: {}, messages: {} };
     avatarsData = state.avatars || {};
-    gmailImapConfigured = Boolean(state.gmailImapConfigured);
-    gmailImapEmail = state.gmailImapEmail || "ammarkhan6211@gmail.com";
     activeOtps = state.otps || [];
     renderCallsGrid();
     renderNotiCompartments();
@@ -1685,7 +1682,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     renderNotiCompartments();
   }
 
-  function clearAllComms() {
+  function promptClearAllComms() {
+    const m = document.getElementById("clearConfirmModal");
+    if (m) m.style.display = "flex";
+  }
+
+  function closeClearConfirmModal() {
+    const m = document.getElementById("clearConfirmModal");
+    if (m) m.style.display = "none";
+  }
+
+  function executeClearAllComms() {
+    closeClearConfirmModal();
     const btn = document.getElementById("clearAllBtn");
     const prev = btn ? btn.textContent : "[CLEAR ALL]";
     if (btn) btn.textContent = "CLEARING...";
@@ -2072,29 +2080,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     return escaped.replace(/(https?:\/\/[^\s<>"')]+)/gi, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
   }
 
-  function saveGmailImapSetup() {
-    const em = (document.getElementById("gmailImapEmailInp")?.value || "ammarkhan6211@gmail.com").trim();
-    const pw = (document.getElementById("gmailImapPwdInp")?.value || "").replace(/\s+/g, "");
-    if (!pw) {
-      const h = document.getElementById("gmailImapSetupHint");
-      if (h) h.textContent = "Enter your 16-char Google App Password first.";
-      return;
-    }
-    fetch("/api/gmail-config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: em, app_password: pw })
-    }).then(r => r.json()).then(res => {
-      if (res && res.ok) {
-        gmailImapConfigured = true;
-        gmailImapEmail = res.email || em;
-        const inp = document.getElementById("gmailImapPwdInp");
-        if (inp) inp.value = "";
-        renderNotiCompartments();
-      }
-    }).catch(() => {});
-  }
-
   function fetchFullEmailFromPc(encComp, encItemId, encSender, encEmail, encSubj) {
     const compTitle = decodeURIComponent(encComp || "");
     const itemId = decodeURIComponent(encItemId || "");
@@ -2117,16 +2102,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       })
     }).then(r => r.json()).then(res => {
       gmailFetchingId = "";
-      if (res && res.needsConfig) {
-        gmailImapConfigured = false;
-        renderNotiCompartments();
-        const errBox = document.getElementById("notiModalGmailErr");
-        if (errBox) {
-          errBox.textContent = res.error || "Configure Gmail App Password inside [GMAIL FULL-SYNC SETUP].";
-          errBox.style.display = "block";
-        }
-        return;
-      }
       if (res && !res.ok) {
         const errBox = document.getElementById("notiModalGmailErr");
         if (errBox) {
@@ -2163,7 +2138,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       ? `GROUP CHAT THREAD • ${(group.items || []).length} MESSAGES`
       : (group.senderEmail ? `${group.senderEmail} • ` : "") + `${(group.items || []).length} MESSAGES`;
 
-    if (activeNotiApp === "gmail" && !skipAutoFetch && gmailImapConfigured) {
+    if (activeNotiApp === "gmail" && !skipAutoFetch) {
       const latestItem = (group.items && group.items[0]) || null;
       if (latestItem && !latestItem.imapSynced) {
         fetchFullEmailFromPc(
@@ -2284,13 +2259,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       const badgeEl = document.getElementById("nbadge-" + appId);
       if (badgeEl) badgeEl.textContent = String(cnt);
     });
-
-    const setupBanner = document.getElementById("gmailImapSetupBanner");
-    if (setupBanner) {
-      setupBanner.style.display = (activeNotiApp === "gmail" && !gmailImapConfigured) ? "flex" : "none";
-      const emInp = document.getElementById("gmailImapEmailInp");
-      if (emInp && gmailImapEmail) emInp.value = gmailImapEmail;
-    }
 
     const box = document.getElementById("notiCompartments");
     const bucket = notisData[activeNotiApp] || {};
@@ -2413,8 +2381,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         callsData = msg.calls || {};
         notisData = msg.notis || { whatsapp: {}, gmail: {}, messages: {} };
         if (msg.avatars) avatarsData = msg.avatars;
-        if (typeof msg.gmailImapConfigured === "boolean") gmailImapConfigured = msg.gmailImapConfigured;
-        if (msg.gmailImapEmail) gmailImapEmail = msg.gmailImapEmail;
         activeOtps = msg.otps || [];
         renderCallsGrid();
         renderNotiCompartments();
@@ -2733,7 +2699,6 @@ async def start_aiohttp_site():
         )
 
     async def handle_comms(_request):
-        cfg = load_gmail_imap_config()
         return aiohttp_web.json_response({
             "calls": load_calls(),
             "notis": load_notis(),
@@ -2741,30 +2706,7 @@ async def start_aiohttp_site():
             "otps": get_clean_otps(),
             "history": load_event_history(),
             "callerDirectory": load_caller_directory(),
-            "gmailImapConfigured": bool(cfg.get("app_password")),
-            "gmailImapEmail": cfg.get("email", USER_OWN_EMAIL),
         })
-
-    async def handle_get_gmail_config(_request):
-        cfg = load_gmail_imap_config()
-        return aiohttp_web.json_response({
-            "ok": True,
-            "configured": bool(cfg.get("app_password")),
-            "email": cfg.get("email", USER_OWN_EMAIL),
-        })
-
-    async def handle_post_gmail_config(request):
-        try:
-            data = await request.json()
-        except Exception:
-            data = {}
-        saved = save_gmail_imap_config(
-            data.get("email") or USER_OWN_EMAIL,
-            data.get("app_password") or data.get("appPassword") or "",
-        )
-        await push_comms_state()
-        await emit_log("GMAIL_IMAP", f"Saved Gmail App Password config for {saved['email']}", "PASS")
-        return aiohttp_web.json_response({"ok": True, **saved})
 
     async def handle_gmail_fetch(request):
         try:
@@ -2979,8 +2921,6 @@ async def start_aiohttp_site():
     app.router.add_get("/sad-discover", handle_discover)
     app.router.add_get("/api/self-test", handle_self_test)
     app.router.add_get("/api/comms", handle_comms)
-    app.router.add_get("/api/gmail-config", handle_get_gmail_config)
-    app.router.add_post("/api/gmail-config", handle_post_gmail_config)
     app.router.add_post("/api/gmail-fetch", handle_gmail_fetch)
     app.router.add_post("/api/caller-name", handle_caller_name)
     app.router.add_get("/api/history", handle_history)
@@ -3014,7 +2954,6 @@ async def emit_log(action: str, detail: str, status: str = "PASS", alert: bool =
     await broadcast({"type": "LOG", "ts": ts, "action": action, "detail": detail, "status": status, "alert": alert})
 
 async def push_comms_state(popup=None):
-    cfg = load_gmail_imap_config()
     await broadcast({
         "type": "COMMS_STATE",
         "calls": load_calls(),
@@ -3022,8 +2961,6 @@ async def push_comms_state(popup=None):
         "avatars": load_avatar_cache(),
         "otps": get_clean_otps(),
         "history": load_event_history(),
-        "gmailImapConfigured": bool(cfg.get("app_password")),
-        "gmailImapEmail": cfg.get("email", USER_OWN_EMAIL),
         "popup": popup
     })
 
