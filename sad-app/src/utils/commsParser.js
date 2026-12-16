@@ -50,17 +50,20 @@ export function extractOtpCode(text, strictKeyword = false) {
 /**
  * Gmail Notification Parser:
  * - Explicitly ignores user's own account email (ammarkhan6211@gmail.com) and android.subText.
- * - Extracts actual sender Name + Email from title, bigText, textLines, and body.
+ * - Extracts actual sender Name + Email, real Subject line (never "New Email" when text exists),
+ *   and full unclipped notification preview across title, text, bigText, textLines, and summaryText.
  */
 export function parseGmailNotification(raw = {}) {
   const title = String(raw.title || '').trim();
+  const rawText = String(raw.text || '').trim();
   const body = String(raw.body || '').trim();
   const bigText = String(raw.bigText || '').trim();
+  const summaryText = String(raw.summaryText || '').trim();
   const senderField = String(raw.sender || '').trim();
   const lines = normalizeLines(raw.textLines);
 
   // Intentionally EXCLUDE raw.emailOrSubText / android.subText (holds recipient account)
-  const searchPool = [senderField, title, bigText, ...lines, body].filter(Boolean);
+  const searchPool = [senderField, title, rawText, bigText, ...lines, body, summaryText].filter(Boolean);
 
   let senderEmail = '';
   let senderName = '';
@@ -106,35 +109,69 @@ export function parseGmailNotification(raw = {}) {
     }
   }
 
+  const isOwnOrSender = (cand) => {
+    const c = String(cand || '').trim();
+    if (!c) return true;
+    const low = c.toLowerCase();
+    if (low === USER_OWN_EMAIL || low === senderName.toLowerCase()) return true;
+    if (/^new email$/i.test(c) || /^\d+\s+(?:unread\s+)?messages?$/i.test(c)) return true;
+    return false;
+  };
+
   let subject = String(raw.subject || '').trim();
-  let preview = bigText || body;
+  if (/^new email$/i.test(subject)) subject = '';
+  const bLines = bigText ? bigText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
+  const bodyLines = body ? body.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
+  let preview = bigText || body || rawText;
 
   if (!subject) {
-    if (lines.length >= 1) {
-      const firstLine = lines[0].replace(EMAIL_GLOBAL_RE, '').replace(/[<>]/g, '').trim();
-      if (firstLine && firstLine.toLowerCase() !== senderName.toLowerCase()) {
-        subject = firstLine;
+    if (bLines.length >= 2) {
+      const firstBig = bLines[0].replace(EMAIL_GLOBAL_RE, '').replace(/[<>]/g, '').trim();
+      if (!isOwnOrSender(firstBig)) {
+        subject = firstBig;
+        preview = bLines.slice(1).join('\n');
       }
     }
-    if (!subject && bigText) {
-      const bLines = bigText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-      if (bLines.length >= 2) {
-        subject = bLines[0];
-        preview = bLines.slice(1).join(' ');
-      } else if (bLines.length === 1 && title && title.toLowerCase() !== senderName.toLowerCase()) {
-        subject = title;
+    if (!subject && lines.length >= 1) {
+      for (const l of lines) {
+        const cleanL = l.replace(EMAIL_GLOBAL_RE, '').replace(/[<>]/g, '').trim();
+        if (!isOwnOrSender(cleanL) && !/^from:\s*/i.test(l)) {
+          subject = cleanL;
+          break;
+        }
       }
     }
-    if (!subject && title && title.toLowerCase() !== senderName.toLowerCase()) {
+    if (!subject && rawText && !isOwnOrSender(rawText)) {
+      subject = rawText.split(/\r?\n/)[0].trim();
+      if (bigText && bigText !== rawText) {
+        preview = bigText;
+      } else if (body && body !== rawText) {
+        preview = body;
+      }
+    }
+    if (!subject && bodyLines.length >= 2 && !isOwnOrSender(bodyLines[0])) {
+      subject = bodyLines[0];
+      preview = bodyLines.slice(1).join('\n');
+    }
+    if (!subject && bLines.length === 1 && !isOwnOrSender(bLines[0])) {
+      subject = bLines[0];
+    }
+    if (!subject && summaryText && !isOwnOrSender(summaryText)) {
+      subject = summaryText;
+    }
+    if (!subject && title && !isOwnOrSender(title)) {
       subject = title;
     }
     if (!subject) {
-      subject = 'New Email';
+      const firstPreviewLine = String(preview || '').split(/\r?\n/)[0].trim();
+      subject = (firstPreviewLine ? firstPreviewLine.slice(0, 96) : '') || senderName || 'Gmail Message';
     }
+  } else if (bLines.length >= 2 && bLines[0].toLowerCase() === subject.toLowerCase()) {
+    preview = bLines.slice(1).join('\n');
   }
 
   if (!preview || preview.toLowerCase() === USER_OWN_EMAIL) {
-    preview = lines.slice(1).join(' ') || body || subject;
+    preview = lines.slice(1).join('\n') || body || rawText || subject;
   }
 
   const displaySender = senderEmail && senderName !== senderEmail
@@ -148,7 +185,9 @@ export function parseGmailNotification(raw = {}) {
     senderEmail: senderEmail || '',
     displaySender,
     subject,
+    to: USER_OWN_EMAIL,
     body: preview,
+    fullBody: preview,
     otp,
   };
 }
@@ -756,7 +795,7 @@ export function upsertNotificationGroup(existingByApp = {}, payload = {}) {
     items: [],
   };
   const prevItems = Array.isArray(prevGroup.items) ? [...prevGroup.items] : [];
-  const dup = prevItems.some((it) => {
+  const dupIdx = prevItems.findIndex((it) => {
     if (itemId && it.id === itemId) return true;
     if (fp && it.fingerprint && it.fingerprint === fp) return true;
     const prevTs = Number(it.sourceTimestamp) || Number(it.timestamp) || 0;
@@ -772,13 +811,17 @@ export function upsertNotificationGroup(existingByApp = {}, payload = {}) {
       normalizeNotiSegment(it.sender || '') === normalizeNotiSegment(itemSender)
     );
   });
-  if (!dup) {
+  if (dupIdx === -1) {
     prevItems.unshift({
       id: itemId,
       sender: itemSender,
+      senderEmail: payload.senderEmail || prevGroup.senderEmail || '',
+      to: payload.to || '',
       subject: payload.subject || '',
       summary: body,
       body,
+      fullBody: String(payload.fullBody || '').trim() || body,
+      imapSynced: Boolean(payload.imapSynced),
       otp: payload.otp || '',
       time: timeShort,
       dateTime,
@@ -790,6 +833,15 @@ export function upsertNotificationGroup(existingByApp = {}, payload = {}) {
       deletedOnPhone: false,
     });
     prevItems.sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
+  } else if (payload.fullBody || payload.imapSynced) {
+    prevItems[dupIdx] = {
+      ...prevItems[dupIdx],
+      subject: payload.subject || prevItems[dupIdx].subject,
+      senderEmail: payload.senderEmail || prevItems[dupIdx].senderEmail || '',
+      to: payload.to || prevItems[dupIdx].to || '',
+      fullBody: String(payload.fullBody || prevItems[dupIdx].fullBody || prevItems[dupIdx].body || '').trim(),
+      imapSynced: Boolean(payload.imapSynced || prevItems[dupIdx].imapSynced),
+    };
   }
 
   bucket[compTitle] = {
