@@ -1604,6 +1604,51 @@
           "deletedOnPhone": false
         }
       ]
+    },
+    "Abhishek Thakre (IT) raisoni": {
+      "compartmentTitle": "Abhishek Thakre (IT) raisoni",
+      "isGroup": false,
+      "groupName": "",
+      "senderEmail": "",
+      "avatarUri": "",
+      "items": [
+        {
+          "id": "msg_1797422183200_cdrz9",
+          "sender": "Abhishek Thakre (IT) raisoni",
+          "senderEmail": "",
+          "to": "",
+          "time": "05:26 PM",
+          "dateTime": "16 Dec 2026, 5:26 pm",
+          "timestamp": 1797422183198,
+          "sourceTimestamp": 1797422183198,
+          "fingerprint": "whatsapp|abhishek thakre (it) raisoni|ringing…|1797422183198",
+          "subject": "",
+          "summary": "Ringing…",
+          "fullBody": "",
+          "imapSynced": false,
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        },
+        {
+          "id": "msg_1797422182157_sar39",
+          "sender": "Abhishek Thakre (IT) raisoni",
+          "senderEmail": "",
+          "to": "",
+          "time": "05:26 PM",
+          "dateTime": "16 Dec 2026, 5:26 pm",
+          "timestamp": 1797422181656,
+          "sourceTimestamp": 1797422181656,
+          "fingerprint": "whatsapp|abhishek thakre (it) raisoni|calling…|1797422181656",
+          "subject": "",
+          "summary": "Calling…",
+          "fullBody": "",
+          "imapSynced": false,
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
     }
   },
   "gmail": {
