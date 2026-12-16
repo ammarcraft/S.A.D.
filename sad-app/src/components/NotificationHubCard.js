@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
   Modal,
@@ -12,7 +12,7 @@ import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-nativ
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { COLORS } from '../constants/theme';
-import { formatFullNotiDateTime } from '../utils/commsParser';
+import { formatFullNotiDateTime, groupNotificationsByDay } from '../utils/commsParser';
 import { TacticalBlock } from './TacticalBlock';
 
 function WhatsAppSvg({ size = 20 }) {
@@ -268,6 +268,7 @@ export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
   const [activeApp, setActiveApp] = useState('whatsapp');
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [selectedTitle, setSelectedTitle] = useState(null);
+  const modalScrollRef = useRef(null);
 
   const countFor = (appId) => {
     const bucket = notiGroups?.[appId] || {};
@@ -279,16 +280,26 @@ export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
 
   const totalCount =
     countFor('whatsapp') + countFor('gmail') + countFor('messages');
-  if (totalCount === 0) return null;
 
   const activeBucket = notiGroups?.[activeApp] || {};
+  const selectedGroup = selectedTitle ? activeBucket[selectedTitle] || null : null;
+
+  useEffect(() => {
+    if (!selectedGroup) return;
+    const t = setTimeout(() => {
+      modalScrollRef.current?.scrollToEnd({ animated: false });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [selectedGroup, selectedGroup?.items?.length]);
+
+  if (totalCount === 0) return null;
+
   const groupsList = Object.values(activeBucket).sort((a, b) => {
     const tA = Number(a?.items?.[0]?.timestamp) || 0;
     const tB = Number(b?.items?.[0]?.timestamp) || 0;
     return tB - tA;
   });
-
-  const selectedGroup = selectedTitle ? activeBucket[selectedTitle] || null : null;
+  const dayCompartments = selectedGroup ? groupNotificationsByDay(selectedGroup.items || []) : [];
 
   const handleCopyOtp = async (code) => {
     if (!code) return;
@@ -461,17 +472,41 @@ export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalList}>
-              {(selectedGroup?.items || []).map((it, idx, arr) => (
-                <TreeMessageRow
-                  key={it.id || `n_${idx}`}
-                  item={it}
-                  isFirst={idx === 0}
-                  isLast={idx === arr.length - 1}
-                  isGroup={Boolean(selectedGroup?.isGroup)}
-                  isGmail={activeApp === 'gmail'}
-                  onCopyOtp={handleCopyOtp}
-                />
+            <ScrollView
+              ref={modalScrollRef}
+              onContentSizeChange={() => modalScrollRef.current?.scrollToEnd({ animated: false })}
+              style={styles.modalScroll}
+              contentContainerStyle={styles.modalList}
+            >
+              {dayCompartments.map((dayGroup) => (
+                <View key={dayGroup.dayKey} style={styles.dayCompartment}>
+                  <View style={styles.dayHeaderRow}>
+                    <View style={styles.dayHeaderLeft}>
+                      <View style={styles.dayHeaderDot} />
+                      <Text style={styles.dayHeaderTitle}>{dayGroup.dayLabel}</Text>
+                    </View>
+                    <View style={styles.dayCountPill}>
+                      <Text style={styles.dayCountPillText}>
+                        {dayGroup.items.length}{' '}
+                        {dayGroup.items.length === 1 ? 'Message' : 'Messages'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.dayMessagesWrap}>
+                    {dayGroup.items.map((it, idx, arr) => (
+                      <TreeMessageRow
+                        key={it.id || `n_${dayGroup.dayKey}_${idx}`}
+                        item={it}
+                        isFirst={idx === 0}
+                        isLast={idx === arr.length - 1}
+                        isGroup={Boolean(selectedGroup?.isGroup)}
+                        isGmail={activeApp === 'gmail'}
+                        onCopyOtp={handleCopyOtp}
+                      />
+                    ))}
+                  </View>
+                </View>
               ))}
             </ScrollView>
           </View>
@@ -744,8 +779,57 @@ const styles = StyleSheet.create({
     maxHeight: 420,
   },
   modalList: {
-    gap: 8,
+    gap: 12,
     paddingTop: 2,
+    paddingBottom: 6,
+  },
+  dayCompartment: {
+    gap: 8,
+  },
+  dayHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#121826',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.36)',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  dayHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  dayHeaderDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#F59E0B',
+  },
+  dayHeaderTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 10.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  dayCountPill: {
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.48)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  dayCountPillText: {
+    color: '#F59E0B',
+    fontSize: 8.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  dayMessagesWrap: {
+    gap: 8,
   },
   treeRowWrap: {
     flexDirection: 'row',
