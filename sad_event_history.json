@@ -2637,6 +2637,64 @@
       "callSummary": null,
       "timestamp": 1797426732341,
       "offlineSynced": true
+    },
+    {
+      "id": "call_1797427202017_1x3pc",
+      "callId": "call_1797427202017_1x3pc",
+      "type": "IDLE",
+      "callType": "OUTGOING",
+      "callState": "IDLE",
+      "app": "phone",
+      "callSource": "SIM_CALL",
+      "callMedia": "VOICE",
+      "number": "",
+      "savedName": "Private Number",
+      "registeredName": "",
+      "isUnsaved": true,
+      "sender": "Private Number",
+      "senderEmail": "",
+      "subject": "IDLE (00m 19s)",
+      "body": "Call with Private Number (00m 19s). No speech transcript captured.",
+      "otp": "",
+      "duration": "00m 19s",
+      "callChat": [
+        {
+          "id": "sapi_1797427209276",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "PC_DESK_MIC",
+          "text": "But who",
+          "timestamp": 1797427209276,
+          "time": "06:50 PM"
+        },
+        {
+          "id": "wsp_1797427212190_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "This is our hard hours which we should do as you believe.",
+          "timestamp": 1797427212190,
+          "time": "06:50 PM"
+        },
+        {
+          "id": "wsp_1797427217155_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Thank you very much for watching.",
+          "timestamp": 1797427217155,
+          "time": "06:50 PM"
+        }
+      ],
+      "callSummary": {
+        "tldr": "Call with Private Number (00m 19s). No speech transcript captured.",
+        "highlights": [
+          "Duration: 00m 19s",
+          "Enable Speakerphone or Live Caption for automatic transcript capture."
+        ]
+      },
+      "offlineSynced": false,
+      "timestamp": 1797427221054
     }
   ],
   "seen_fingerprints": [
