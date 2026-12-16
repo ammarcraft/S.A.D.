@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Contacts from 'expo-contacts';
+import * as ContactsLegacy from 'expo-contacts/legacy';
 import * as Notifications from 'expo-notifications';
 import {
   extractPhoneNumber,
@@ -44,6 +45,7 @@ const TARGET_PACKAGES = {
   'com.google.android.dialer': 'dialer',
   'com.android.dialer': 'dialer',
   'com.android.incallui': 'dialer',
+  'com.android.phone': 'dialer',
   'com.truecaller': 'dialer',
   dialer: 'dialer',
   truecaller: 'dialer',
@@ -95,20 +97,23 @@ function buildStructuredOfflineEvent(payload) {
       callId: payload.callId || payload.id || '',
       type: payload.callType || payload.callState || 'CALL_EVENT',
       callState: payload.callState || 'IDLE',
-      callType: payload.callType || 'INCOMING',
+      callType: payload.callType || payload.direction || 'INCOMING',
+      direction: payload.direction || payload.callType || 'INCOMING',
       callSource: src,
       callMedia: media,
       app: src === 'WHATSAPP_CALL' ? 'whatsapp' : 'phone',
-      sender: payload.savedName || payload.number || 'Unsaved Caller',
-      senderEmail: payload.registeredName || payload.number || '',
+      sender: payload.callerName || payload.savedName || payload.number || 'Private Number',
+      senderEmail: payload.registeredName || '',
       subject: `${src === 'WHATSAPP_CALL' ? `WHATSAPP ${media}` : 'SIM CALL'} • ${payload.callState || 'IDLE'} (${payload.duration || '00m 00s'})`,
       body: payload.callSummary?.tldr || `${payload.callType || 'CALL'} • ${payload.duration || '00m 00s'}`,
       otp: '',
       duration: payload.duration || '00m 00s',
-      savedName: payload.savedName || payload.number || 'Unsaved Caller',
-      registeredName: payload.registeredName || payload.number || 'Unsaved Caller ID',
+      callerName: payload.callerName || payload.savedName || payload.number || 'Private Number',
+      savedName: payload.savedName || payload.callerName || payload.number || 'Private Number',
+      registeredName: payload.registeredName || '',
       number: payload.number || '',
       isUnsaved: Boolean(payload.isUnsaved),
+      chatTranscript: Array.isArray(payload.chatTranscript) ? payload.chatTranscript : (Array.isArray(payload.callChat) ? payload.callChat : []),
       callChat: Array.isArray(payload.callChat) ? payload.callChat : [],
       callSummary: payload.callSummary || null,
       timestamp: now,
@@ -608,7 +613,30 @@ export function useRealCommsBridge({
     try {
       const perm = await Contacts.requestPermissionsAsync();
       if (!perm?.granted) return;
-      if (Contacts.Contact && typeof Contacts.Contact.getAllDetails === 'function') {
+      const map = new Map();
+
+      // Primary Expo Contacts lookup via getContactsAsync (last-10-digit normalized phone match)
+      if (typeof ContactsLegacy?.getContactsAsync === 'function') {
+        try {
+          const legacyRes = await ContactsLegacy.getContactsAsync({
+            fields: [ContactsLegacy.Fields.PhoneNumbers, ContactsLegacy.Fields.Name],
+            pageSize: 1000,
+          });
+          for (const c of legacyRes?.data || []) {
+            const displayName = String(
+              c.name || [c.firstName, c.lastName].filter(Boolean).join(' ')
+            ).trim();
+            if (!displayName || !Array.isArray(c.phoneNumbers)) continue;
+            for (const p of c.phoneNumbers) {
+              const norm = normalizePhone10(p.number);
+              if (norm.length >= 7) map.set(norm, displayName);
+            }
+          }
+        } catch (_legacyErr) {}
+      }
+
+      // Secondary Expo Contacts v58 Contact.getAllDetails lookup
+      if (map.size === 0 && Contacts.Contact && typeof Contacts.Contact.getAllDetails === 'function') {
         const fields = [
           Contacts.ContactField.FULL_NAME,
           Contacts.ContactField.GIVEN_NAME,
@@ -616,16 +644,18 @@ export function useRealCommsBridge({
           Contacts.ContactField.PHONES,
         ];
         const details = await Contacts.Contact.getAllDetails(fields, { limit: 1000 });
-        const map = new Map();
         for (const c of details || []) {
           const displayName =
             c.fullName || [c.givenName, c.familyName].filter(Boolean).join(' ').trim();
           if (!displayName || !Array.isArray(c.phones)) continue;
           for (const p of c.phones) {
-            const norm = normalizePhoneDigits(p.number);
+            const norm = normalizePhone10(p.number);
             if (norm.length >= 7) map.set(norm, displayName);
           }
         }
+      }
+
+      if (map.size > 0) {
         contactsMapRef.current = map;
       }
     } catch (_e) {}
@@ -658,7 +688,11 @@ export function useRealCommsBridge({
       'active voice line',
     ]);
     const cleanRegCandidate = String(ev.registeredName || '').trim();
-    const validRegFromEv = !genericNames.has(cleanRegCandidate.toLowerCase()) ? cleanRegCandidate : '';
+    const validRegFromEv =
+      !genericNames.has(cleanRegCandidate.toLowerCase()) &&
+      normalizePhone10(cleanRegCandidate) !== norm10
+        ? cleanRegCandidate
+        : '';
 
     const cachedHint =
       (norm10 && callerIdCacheRef.current.get(norm10)) ||
@@ -667,28 +701,39 @@ export function useRealCommsBridge({
         : null);
 
     const registeredName =
-      cachedHint?.registeredName ||
+      (cachedHint?.registeredName && normalizePhone10(cachedHint.registeredName) !== norm10
+        ? cachedHint.registeredName
+        : '') ||
       validRegFromEv ||
-      rawNumber ||
-      'Unsaved Caller ID';
+      '';
 
     const effectiveNumber = rawNumber || cachedHint?.number || '';
     const isWhatsAppNamed = ev.callSource === 'WHATSAPP_CALL' && Boolean(ev.isDetectedByName);
-    const isUnsaved = isWhatsAppNamed
-      ? Boolean(norm10 && !contactName && (!rawSaved || normalizePhone10(rawSaved) === norm10))
-      : ev.isUnsaved === true || !contactName;
+    const isUnsaved = contactName
+      ? false
+      : isWhatsAppNamed
+      ? Boolean(norm10 && (!rawSaved || normalizePhone10(rawSaved) === norm10))
+      : ev.isUnsaved !== false;
 
+    // Saved -> Saved Contact Name ("Mummy"); Unsaved -> Actual Phone Number ("+91 98XXXXXXXX")
     let savedName = contactName;
+    if (!savedName && isWhatsAppNamed && !genericNames.has(rawSaved.toLowerCase())) {
+      savedName = rawSaved;
+    }
+    if (!savedName && effectiveNumber) {
+      savedName = effectiveNumber;
+    }
     if (!savedName && !genericNames.has(rawSaved.toLowerCase())) {
       savedName = rawSaved;
     }
     if (!savedName) {
-      savedName = cachedHint?.registeredName || effectiveNumber || registeredName || 'Unsaved Caller';
+      savedName = registeredName || 'Private Number';
     }
 
     return {
       number: effectiveNumber,
       savedName,
+      callerName: savedName,
       registeredName,
       isUnsaved,
     };
@@ -755,8 +800,8 @@ export function useRealCommsBridge({
             callType: cur.callType || 'INCOMING',
             callSource: cur.callSource || 'SIM_CALL',
             callMedia: cur.callMedia || 'VOICE',
-            savedName: cur.savedName || cur.number || 'Unsaved Caller',
-            registeredName: cur.registeredName || cur.number || 'Unsaved Caller ID',
+            savedName: cur.savedName || cur.number || 'Private Number',
+            registeredName: cur.registeredName || '',
             number: cur.number || cur.phoneNumber || '',
             isUnsaved: Boolean(cur.isUnsaved),
             duration: cur.duration || '00m 00s',
@@ -793,8 +838,8 @@ export function useRealCommsBridge({
             phoneNumber: standaloneMeta.number || '',
             number: standaloneMeta.number || '',
             isUnsaved: Boolean(standaloneMeta.isUnsaved),
-            savedName: standaloneMeta.savedName || standaloneMeta.number || 'Unsaved Caller',
-            registeredName: standaloneMeta.registeredName || standaloneMeta.number || 'Unsaved Caller ID',
+            savedName: standaloneMeta.savedName || standaloneMeta.number || 'Private Number',
+            registeredName: standaloneMeta.registeredName || '',
             callChat: [],
           };
 
@@ -815,14 +860,17 @@ export function useRealCommsBridge({
         action: 'CALL_EVENT',
         callState: finalState,
         callType: finalType,
+        direction: finalType,
         callSource: base.callSource || 'SIM_CALL',
         callMedia: base.callMedia || 'VOICE',
-        savedName: base.savedName || base.number || 'Unsaved Caller',
-        registeredName: base.registeredName || base.number || 'Unsaved Caller ID',
+        callerName: base.savedName || base.number || 'Private Number',
+        savedName: base.savedName || base.number || 'Private Number',
+        registeredName: base.registeredName || '',
         number: base.number || base.phoneNumber || '',
         isUnsaved: Boolean(base.isUnsaved),
         duration: durationStr,
         turns: chatList,
+        chatTranscript: chatList,
         callChat: chatList,
         callSummary: summary,
         timestamp: Date.now(),
@@ -1275,6 +1323,44 @@ export function useRealCommsBridge({
     } catch (_e) {}
   }, []);
 
+  const appendPostCallSummaryTurn = useCallback(
+    (text, source = 'RECAP') => {
+      const clean = String(text || '').trim();
+      if (!clean) return false;
+      setLastCallSummaryRecord((prev) => {
+        if (!prev) return prev;
+        const prevChat = Array.isArray(prev.callChat) ? prev.callChat : [];
+        const nextTurn = {
+          id: makeEventId('recap'),
+          sender: 'ME',
+          speaker: 'YOU',
+          text: clean,
+          source,
+          timestamp: Date.now(),
+        };
+        const updatedChat = [...prevChat, nextTurn];
+        const nextSummary = summarizeCallTranscript(
+          updatedChat,
+          prev.savedName || prev.callerName || prev.number || 'Caller',
+          prev.duration || '00m 00s'
+        );
+        const updatedRecord = {
+          ...prev,
+          turns: updatedChat,
+          chatTranscript: updatedChat,
+          callChat: updatedChat,
+          callSummary: nextSummary,
+          timestamp: Date.now(),
+        };
+        persistContactCall(updatedRecord);
+        dispatchPayload(updatedRecord);
+        return updatedRecord;
+      });
+      return true;
+    },
+    [dispatchPayload, persistContactCall]
+  );
+
   const isCallActiveSync = useCallback(
     () => Boolean(activeCallBgRef.current?.active || callSessionRef.current?.active),
     []
@@ -1299,6 +1385,7 @@ export function useRealCommsBridge({
     activeSpeaker,
     toggleActiveSpeaker,
     recordCallSpeechTurn,
+    appendPostCallSummaryTurn,
     finalizeActiveCall,
     dismissCallSummary,
     offlineQueueCount,
