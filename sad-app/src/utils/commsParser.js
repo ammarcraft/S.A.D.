@@ -18,31 +18,49 @@ function normalizeLines(rawLines) {
   return [];
 }
 
+const OTP_PHRASE_RE =
+  /\b(?:otp|one[- ]?time\s+password|verification\s+code|security\s+code|login\s+code|sign[- ]?in\s+code|2fa|passcode|secret\s+code|is\s+your\s+code|code\s+is)\b|code\s*:/i;
+const OTP_BLOCK_CONTEXT_RE =
+  /\b(?:rs\.?|inr|usd|eur|prize|pool|seats?|members?|event|fest)\b|₹|\$/i;
+
+export function isValidStrictOtpCandidate(codeStr, contextWindow = '') {
+  const clean = String(codeStr || '').trim();
+  if (!/^\d{4,8}$/.test(clean)) return false;
+  const num = Number(clean);
+  if (num >= 1990 && num <= 2039) return false;
+  if (clean.endsWith('000')) return false;
+  if (contextWindow && OTP_BLOCK_CONTEXT_RE.test(contextWindow)) return false;
+  return true;
+}
+
 /**
- * Extracts 4-to-8 digit OTP codes cleanly (prioritizing OTP/verification contexts,
- * falling back to standalone 4-8 digit security codes in SMS/Messages).
+ * Strict OTP classifier:
+ * - Masks URLs & phone numbers
+ * - Requires an explicit OTP phrase within 40 characters of the 4-8 digit code
+ * - Rejects WhatsApp groups, years (1990-2039), round thousands (000), and prize/currency/event numbers
  */
-export function extractOtpCode(text, strictKeyword = false) {
-  const clean = String(text || '').trim();
-  if (!clean) return '';
-  const low = clean.toLowerCase();
-  const hasKeyword =
-    /(?:\botp\b|verif|code|\bpin\b|passcode|one[- ]?time|login|security|auth|2fa|confirm)/i.test(low);
-
-  // Skip phone numbers or currency sums before extracting OTP
-  const stripped = clean
-    .replace(/\+\d[\d\s-]{7,15}\d/g, ' ')
-    .replace(/(?:rs\.?|inr|\$|usd|eur)\s*\d[\d,.]*/gi, ' ');
-
-  if (hasKeyword) {
-    const m = stripped.match(/(?:^|[^0-9])(\d{4,8})(?:[^0-9]|$)/);
-    if (m && m[1]) return m[1];
+export function extractOtpCode(text, _strictKeyword = true, { isGroup = false, app = '' } = {}) {
+  if (isGroup && String(app || '').toLowerCase() === 'whatsapp') return '';
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+  if (String(app || '').toLowerCase() === 'whatsapp' && /(?:^|\s)~\s*[^:\n]{1,50}:/m.test(raw)) {
+    return '';
   }
-  if (!strictKeyword) {
-    const isolated = stripped.match(/\b(\d{4,8})\b/);
-    if (isolated && isolated[1] && !/^(?:19|20)\d{2}$/.test(isolated[1])) {
-      return isolated[1];
-    }
+
+  const sanitized = raw
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\+\d[\d\s-]{7,15}\d/g, ' ');
+
+  const digitRe = /\b(\d{4,8})\b/g;
+  let m;
+  while ((m = digitRe.exec(sanitized)) !== null) {
+    const code = m[1];
+    const start = Math.max(0, m.index - 40);
+    const end = Math.min(sanitized.length, m.index + code.length + 40);
+    const windowTxt = sanitized.slice(start, end);
+    if (!OTP_PHRASE_RE.test(windowTxt)) continue;
+    if (!isValidStrictOtpCandidate(code, windowTxt)) continue;
+    return code;
   }
   return '';
 }
@@ -265,7 +283,12 @@ function buildSingleMessagingResult(raw, appKey, actualSenderRaw, actualTextRaw,
   }
 
   const compartmentTitle = isGroup ? (groupName || cleanConvTitle || title) : actualSender;
-  const otp = extractOtpCode(`${title} ${actualText}`, appKey !== 'messages');
+  const hasGroupTilde =
+    /(?:^|\s)~\s*[^:\n]{1,50}:/m.test(actualText) || /(?:^|\s)~\s*[^:\n]{1,50}:/m.test(title);
+  const blockWaGroupOtp = appKey === 'whatsapp' && (isGroup || hasGroupTilde || Boolean(raw.isGroupConversation));
+  const otp = blockWaGroupOtp
+    ? ''
+    : extractOtpCode(`${title} ${actualText}`, true, { isGroup, app: appKey });
   const sourceTs = Number(msgTsRaw) || Number(raw.sourceTimestamp) || Number(raw.when) || Number(raw.postTime) || Number(raw.timestamp) || Date.now();
   const fpInfo = computeNotiFingerprint(appKey, compartmentTitle, actualText, sourceTs);
 
