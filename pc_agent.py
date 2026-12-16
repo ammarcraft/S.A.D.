@@ -236,6 +236,8 @@ NOTIS_DB_FILE = os.path.join(BASE_DIR, "sad_notis_db.json")
 OTPS_DB_FILE = os.path.join(BASE_DIR, "sad_otps_db.json")
 EVENT_HISTORY_FILE = os.path.join(BASE_DIR, "sad_event_history.json")
 CALLER_DIRECTORY_FILE = os.path.join(BASE_DIR, "caller_directory.json")
+AVATAR_CACHE_FILE = os.path.join(BASE_DIR, "avatar_cache.json")
+MAX_SEEN_FINGERPRINTS = 1500
 USER_OWN_EMAIL = "ammarkhan6211@gmail.com"
 BIO_DIR = os.path.join(BASE_DIR, "sad_biometrics")
 os.makedirs(BIO_DIR, exist_ok=True)
@@ -518,12 +520,83 @@ def get_clean_otps():
 def save_otps(otps_list):
     save_json(OTPS_DB_FILE, otps_list)
 
-def load_event_history():
-    data = load_json(EVENT_HISTORY_FILE, [])
-    return data if isinstance(data, list) else []
+def _read_history_envelope():
+    raw = load_json(EVENT_HISTORY_FILE, {"events": [], "seen_fingerprints": []})
+    if isinstance(raw, list):
+        return {"events": raw, "seen_fingerprints": []}
+    if isinstance(raw, dict):
+        ev = raw.get("events", [])
+        fp = raw.get("seen_fingerprints", [])
+        return {
+            "events": ev if isinstance(ev, list) else [],
+            "seen_fingerprints": fp if isinstance(fp, list) else [],
+        }
+    return {"events": [], "seen_fingerprints": []}
 
-def save_event_history(events):
-    save_json(EVENT_HISTORY_FILE, (events or [])[-500:])
+def _write_history_envelope(events: list, seen_fingerprints: list = None):
+    if seen_fingerprints is None:
+        seen_fingerprints = _read_history_envelope()["seen_fingerprints"]
+    save_json(EVENT_HISTORY_FILE, {
+        "events": (events or [])[-500:],
+        "seen_fingerprints": (seen_fingerprints or [])[-MAX_SEEN_FINGERPRINTS:],
+    })
+
+def load_event_history():
+    return _read_history_envelope()["events"]
+
+def save_event_history(events, seen_fingerprints=None):
+    _write_history_envelope(events, seen_fingerprints)
+
+def load_seen_fingerprints():
+    return _read_history_envelope()["seen_fingerprints"]
+
+def save_seen_fingerprints(fps: list):
+    env = _read_history_envelope()
+    _write_history_envelope(env["events"], fps)
+
+def _norm_fp_segment(val: str) -> str:
+    return re.sub(r"\s+", " ", str(val or "").strip().lower())
+
+def compute_noti_fingerprint(app: str, contact_or_group: str, text: str, source_ts: int) -> tuple:
+    app_norm = _norm_fp_segment(app) or "messages"
+    c_norm = _norm_fp_segment(contact_or_group)
+    t_norm = _norm_fp_segment(text)
+    ts_int = int(source_ts or 0)
+    base_key = f"{app_norm}|{c_norm}|{t_norm}"
+    return f"{base_key}|{ts_int}", base_key, ts_int
+
+def check_and_record_noti_fingerprint(fp: str, base_key: str, source_ts: int) -> bool:
+    env = _read_history_envelope()
+    seen_list = [str(x).strip() for x in env["seen_fingerprints"] if str(x).strip()]
+    if fp in seen_list:
+        return False
+    prev_max_ts = -1
+    prefix = base_key + "|"
+    for existing in seen_list:
+        if existing.startswith(prefix):
+            try:
+                old_ts = int(existing.rsplit("|", 1)[1])
+                if old_ts > prev_max_ts:
+                    prev_max_ts = old_ts
+            except Exception:
+                pass
+    if prev_max_ts >= 0 and int(source_ts or 0) <= prev_max_ts:
+        return False
+    seen_list.append(fp)
+    _write_history_envelope(env["events"], seen_list[-MAX_SEEN_FINGERPRINTS:])
+    return True
+
+def load_avatar_cache() -> dict:
+    data = load_json(AVATAR_CACHE_FILE, {})
+    return data if isinstance(data, dict) else {}
+
+def save_avatar_cache(cache: dict):
+    save_json(AVATAR_CACHE_FILE, cache or {})
+
+def format_noti_datetime_py(ts_sec: float) -> str:
+    dt = datetime.fromtimestamp(ts_sec)
+    h12 = dt.strftime("%I").lstrip("0") or "12"
+    return f"{dt.day} {dt.strftime('%b %Y')}, {h12}:{dt.strftime('%M %p').lower()}"
 
 def normalize_phone_10(raw: str) -> str:
     digits = re.sub(r"\D", "", str(raw or ""))
@@ -913,7 +986,41 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     cursor: pointer; transition: border-color 0.15s ease, transform 0.15s ease;
     animation: popIn 0.28s cubic-bezier(0.18, 0.89, 0.32, 1.28);
   }
-  .noti-group:hover { border-color: #00F0FF; transform: translateY(-1px); }
+  .noti-group:hover { border-color: #F59E0B; transform: translateY(-1px); }
+  .noti-group-inner { display: flex; align-items: center; gap: 11px; }
+  .noti-group-col { flex: 1; min-width: 0; }
+  .noti-avatar-wrap {
+    width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0; position: relative;
+    display: flex; align-items: center; justify-content: center;
+    background: #111622; border: 1.5px solid #F59E0B;
+  }
+  .noti-avatar-img { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; display: block; }
+  .noti-avatar-mono {
+    width: 38px; height: 38px; border-radius: 50%;
+    background: linear-gradient(135deg, #2A2012 0%, #171E2E 58%, #102527 100%);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 900; color: #F59E0B; letter-spacing: 0.5px;
+  }
+  .noti-avatar-badge {
+    position: absolute; right: -2px; bottom: -2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #05070B; border: 1px solid #243044;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .noti-tree-list { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
+  .noti-tree-row { display: flex; align-items: stretch; position: relative; }
+  .noti-tree-gutter { width: 42px; flex-shrink: 0; position: relative; }
+  .noti-tree-trunk {
+    position: absolute; left: 20px; top: 0; bottom: -8px; width: 2px;
+    background: #F59E0B; box-shadow: 0 0 8px rgba(245, 158, 11, 0.35);
+    pointer-events: none;
+  }
+  .noti-msg-box {
+    flex: 1; background: #111622; border: 1px solid rgba(245, 158, 11, 0.32);
+    border-radius: 9px; padding: 10px 12px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .noti-msg-split { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .noti-msg-text { flex: 1; font-size: 12px; color: #E6E8EC; line-height: 1.45; }
+  .noti-msg-time { flex-shrink: 0; font-size: 10.5px; color: var(--muted); font-family: monospace; text-align: right; white-space: nowrap; }
   .noti-group-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 8px; }
   .noti-sender { font-size: 13px; font-weight: 900; color: var(--text); }
   .noti-summary { font-size: 11.5px; color: #C9D1DC; line-height: 1.4; }
@@ -1188,14 +1295,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <!-- NOTIFICATION DRILL-DOWN MODAL -->
   <div id="notiModal" class="modal-backdrop" onclick="if(event.target===this) closeNotiModal()">
     <div class="modal-box">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:1px solid #1E2738; padding-bottom:10px; margin-bottom:12px; gap:10px;">
-        <div style="flex:1;">
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #1E2738; padding-bottom:10px; margin-bottom:12px; gap:11px;">
+        <div id="notiModalAvatar" style="flex-shrink:0;"></div>
+        <div style="flex:1; min-width:0;">
           <div id="notiModalTitle" style="font-size:18px; font-weight:900; color:#E6E8EC;">Contact</div>
           <div id="notiModalSub" style="font-size:12px; color:var(--faint); margin-top:2px;">Thread History</div>
         </div>
         <button class="btn coral" onclick="closeNotiModal()">CLOSE [X]</button>
       </div>
-      <div id="notiModalBody" style="display:flex; flex-direction:column; gap:8px;"></div>
+      <div id="notiModalBody" class="noti-tree-list"></div>
     </div>
   </div>
 
@@ -1215,6 +1323,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   let callsData = {};
   let callSortAsc = true;
   let notisData = { whatsapp: {}, gmail: {}, messages: {} };
+  let avatarsData = {};
   let activeNotiApp = "whatsapp";
   let activeOtps = [];
   let historyData = [];
@@ -1223,6 +1332,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   fetch("/api/comms").then(r => r.json()).then(state => {
     callsData = state.calls || {};
     notisData = state.notis || { whatsapp: {}, gmail: {}, messages: {} };
+    avatarsData = state.avatars || {};
     activeOtps = state.otps || [];
     renderCallsGrid();
     renderNotiCompartments();
@@ -1561,6 +1671,39 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   let activeModalNotiKey = null;
 
+  function getAvatarInitials(name) {
+    const words = String(name || "").replace(/[<>"'()]/g, " ").trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return "?";
+    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+    return (words[0][0] + words[1][0]).toUpperCase();
+  }
+
+  function getMiniAppSvg(appId) {
+    if (appId === "gmail") {
+      return `<svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M2 7.5V18a2 2 0 0 0 2 2h3v-8.8L2 7.5Z" fill="#4285F4"/><path d="M22 7.5V18a2 2 0 0 1-2 2h-3v-8.8L22 7.5Z" fill="#34A853"/><path d="M17 11.2V20V7.2l5-3.2a2 2 0 0 1 0 3.5l-5 3.7Z" fill="#FBBC05"/><path d="M2 7.5A2 2 0 0 1 4.9 4l7.1 5.3L19.1 4A2 2 0 0 1 22 7.5l-10 7.4L2 7.5Z" fill="#EA4335"/></svg>`;
+    }
+    if (appId === "messages") {
+      return `<svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M5 4h11a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H9l-4 3.2V7a3 3 0 0 1 3-3Z" fill="#1A73E8"/><path d="M8.5 8.5h11a2.5 2.5 0 0 1 2.5 2.5v5.8a2.5 2.5 0 0 1-2.5 2.5H13l-3.5 2.7v-2.7H8.5A2.5 2.5 0 0 1 6 16.8V11a2.5 2.5 0 0 1 2.5-2.5Z" fill="#4A9AF5"/></svg>`;
+    }
+    return `<svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M12 2C6.48 2 2 6.32 2 11.65c0 2.04.66 3.94 1.79 5.5L2.5 22l5.02-1.26A10.17 10.17 0 0 0 12 21.3c5.52 0 10-4.32 10-9.65C22 6.32 17.52 2 12 2Z" fill="#25D366"/><path d="M16.58 14.37c-.24-.12-1.42-.7-1.64-.78-.22-.08-.38-.12-.54.12-.16.24-.62.78-.76.94-.14.16-.28.18-.52.06-.24-.12-1.01-.37-1.93-1.18-.71-.63-1.2-1.42-1.34-1.66-.14-.24-.02-.37.1-.49.11-.11.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.54-1.3-.74-1.78-.2-.47-.4-.4-.54-.41h-.46c-.16 0-.42.06-.64.3-.22.24-.84.82-.84 2 0 1.18.86 2.32.98 2.48.12.16 1.69 2.58 4.1 3.62.57.25 1.02.4 1.37.51.58.18 1.1.16 1.52.1.46-.07 1.42-.58 1.62-1.14.2-.56.2-1.04.14-1.14-.06-.1-.22-.16-.46-.28Z" fill="#FFFFFF"/></svg>`;
+  }
+
+  function renderAvatarHtml(appId, compTitle, groupObj) {
+    const cacheKey = String(appId || "messages").toLowerCase() + "|" + String(compTitle || "").trim().toLowerCase();
+    const avatarUri = (groupObj && groupObj.avatarUri) || avatarsData[cacheKey] || "";
+    const ringColor = appId === "gmail" ? "#EA4335" : (appId === "messages" ? "#1A73E8" : "#25D366");
+    const ringGlow = appId === "gmail" ? "rgba(234,67,53,0.32)" : (appId === "messages" ? "rgba(26,115,232,0.32)" : "rgba(37,211,102,0.32)");
+    const inner = avatarUri
+      ? `<img class="noti-avatar-img" src="${escHtml(avatarUri)}" alt="" />`
+      : `<div class="noti-avatar-mono">${escHtml(getAvatarInitials(compTitle))}</div>`;
+    return `
+      <div class="noti-avatar-wrap" style="border-color:${ringColor}; box-shadow:0 0 10px ${ringGlow};">
+        ${inner}
+        <div class="noti-avatar-badge">${getMiniAppSvg(appId)}</div>
+      </div>
+    `;
+  }
+
   function openNotiModal(encodedCompTitle) {
     const key = decodeURIComponent(encodedCompTitle);
     const bucket = notisData[activeNotiApp] || {};
@@ -1568,13 +1711,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     if (!group) return;
     activeModalNotiKey = key;
     const isGroup = Boolean(group.isGroup);
-    document.getElementById("notiModalTitle").textContent = group.compartmentTitle || key;
+    const compName = group.compartmentTitle || key;
+    const avBox = document.getElementById("notiModalAvatar");
+    if (avBox) avBox.innerHTML = renderAvatarHtml(activeNotiApp, compName, group);
+    document.getElementById("notiModalTitle").textContent = compName;
     document.getElementById("notiModalSub").textContent = isGroup
       ? `GROUP CHAT THREAD • ${(group.items || []).length} MESSAGES`
-      : (group.senderEmail ? `${group.senderEmail} • ` : "") + `${(group.items || []).length} NOTIFICATIONS`;
+      : (group.senderEmail ? `${group.senderEmail} • ` : "") + `${(group.items || []).length} MESSAGES`;
 
     const items = Array.isArray(group.items) ? group.items : [];
     const html = items.map((it, idx) => {
+      const isFirst = idx === 0;
+      const isLast = idx === items.length - 1;
       const otpBtn = it.otp
         ? `<button class="btn small" style="padding:2px 7px; font-size:9px;" onclick="copyOtpCode('${escHtml(it.otp)}', this)">[COPY OTP: ${escHtml(it.otp)}]</button>`
         : "";
@@ -1582,23 +1730,36 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         ? `<span class="anti-del-badge">DELETED ON PHONE • SAVED</span>`
         : "";
       const subj = (it.subject && activeNotiApp === "gmail")
-        ? `<div style="font-size:11px; color:#E6E8EC; font-weight:bold; margin-bottom:2px;">${escHtml(it.subject)}</div>`
+        ? `<div style="font-size:11px; color:#E6E8EC; font-weight:bold;">${escHtml(it.subject)}</div>`
         : "";
-      const labelLeft = isGroup
-        ? `<strong style="color:#00F0FF;">${escHtml(it.sender || "Member")}</strong>`
-        : `<strong style="color:#00F0FF;">Noti ${idx + 1}</strong>`;
       const textBody = isGroup
-        ? `<strong style="color:#E6E8EC;">${escHtml(it.sender || "Member")}:</strong> ${escHtml(it.summary || it.body || "")}`
+        ? `<strong style="color:#F59E0B;">${escHtml(it.sender || "Member")}:</strong> ${escHtml(it.summary || it.body || "")}`
         : escHtml(it.summary || it.body || "");
+      const trunkDiv = !isLast
+        ? `<div class="noti-tree-trunk" style="${isFirst ? 'top:-12px;' : ''}"></div>`
+        : (isFirst ? `<div class="noti-tree-trunk" style="top:-12px; bottom:auto; height:24px;"></div>` : "");
+      const curveSvg = `
+        <svg width="42" height="36" viewBox="0 0 42 36" style="position:absolute; left:0; top:0; overflow:visible;">
+          <path d="M 21 ${isFirst && isLast ? 0 : 0} L 21 12 Q 21 24 33 24 L 41 24" stroke="rgba(245,158,11,0.35)" stroke-width="5" stroke-linecap="round" fill="none" />
+          <path d="M 21 0 L 21 12 Q 21 24 33 24 L 41 24" stroke="#F59E0B" stroke-width="1.8" stroke-linecap="round" fill="none" />
+          <circle cx="41" cy="24" r="5" fill="rgba(245,158,11,0.35)" />
+          <circle cx="41" cy="24" r="2.8" fill="#F59E0B" />
+        </svg>
+      `;
       return `
-        <div class="call-session-card" style="background:#111622; border-color:#243044; margin-bottom:0;">
-          <div class="session-head">
-            <span>${labelLeft}${antiDel}</span>
-            <span style="color:var(--amber); font-weight:bold;">${escHtml(it.dateTime || it.time || "--:--")}</span>
+        <div class="noti-tree-row">
+          <div class="noti-tree-gutter">
+            ${trunkDiv}
+            ${curveSvg}
           </div>
-          ${subj}
-          <div style="font-size:12px; color:#D5DCE7; line-height:1.4;">${textBody}</div>
-          ${otpBtn ? `<div style="margin-top:6px;">${otpBtn}</div>` : ""}
+          <div class="noti-msg-box">
+            ${subj}
+            <div class="noti-msg-split">
+              <div class="noti-msg-text">${textBody}</div>
+              <div class="noti-msg-time">${escHtml(it.dateTime || it.time || "--:--")}</div>
+            </div>
+            ${(otpBtn || antiDel) ? `<div style="display:flex; align-items:center; gap:8px; margin-top:2px;">${otpBtn}${antiDel}</div>` : ""}
+          </div>
         </div>
       `;
     }).join("");
@@ -1640,18 +1801,24 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         ? `${latest.sender}: ${latest.summary || latest.body || ""}`
         : (latest.subject && activeNotiApp === "gmail" ? `${latest.subject} — ${latest.summary || ""}` : (latest.summary || latest.body || ""));
       const encTitle = encodeURIComponent(g.compartmentTitle || "");
+      const avHtml = renderAvatarHtml(activeNotiApp, g.compartmentTitle || "Contact", g);
       return `
         <div class="noti-group" onclick="openNotiModal('${encTitle}')">
-          <div class="noti-group-head">
-            <div style="display:flex; align-items:center; flex-wrap:wrap;">
-              <span class="noti-sender">${escHtml(g.compartmentTitle || "Contact")}</span>
-              ${groupTag}
+          <div class="noti-group-inner">
+            ${avHtml}
+            <div class="noti-group-col">
+              <div class="noti-group-head">
+                <div style="display:flex; align-items:center; flex-wrap:wrap; min-width:0;">
+                  <span class="noti-sender">${escHtml(g.compartmentTitle || "Contact")}</span>
+                  ${groupTag}
+                </div>
+                <span class="noti-count-pill">${items.length}</span>
+              </div>
+              ${g.senderEmail ? `<div style="font-size:10px; color:var(--muted); margin-bottom:2px;">${escHtml(g.senderEmail)}</div>` : ""}
+              <div class="noti-summary" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(snippet)}</div>
+              <div style="font-size:10px; color:var(--amber); margin-top:3px; font-weight:bold;">${escHtml(latest.dateTime || latest.time || "NOW")}</div>
             </div>
-            <span class="noti-count-pill">${items.length}</span>
           </div>
-          ${g.senderEmail ? `<div style="font-size:10px; color:var(--muted); margin-bottom:3px;">${escHtml(g.senderEmail)}</div>` : ""}
-          <div class="noti-summary" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(snippet)}</div>
-          <div style="font-size:10px; color:var(--amber); margin-top:4px; font-weight:bold;">${escHtml(latest.dateTime || latest.time || "NOW")}</div>
         </div>
       `;
     }).join("");
@@ -1728,6 +1895,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       if (msg.type === "COMMS_STATE") {
         callsData = msg.calls || {};
         notisData = msg.notis || { whatsapp: {}, gmail: {}, messages: {} };
+        if (msg.avatars) avatarsData = msg.avatars;
         activeOtps = msg.otps || [];
         renderCallsGrid();
         renderNotiCompartments();
@@ -2049,6 +2217,7 @@ async def start_aiohttp_site():
         return aiohttp_web.json_response({
             "calls": load_calls(),
             "notis": load_notis(),
+            "avatars": load_avatar_cache(),
             "otps": get_clean_otps(),
             "history": load_event_history(),
             "callerDirectory": load_caller_directory(),
@@ -2289,6 +2458,7 @@ async def push_comms_state(popup=None):
         "type": "COMMS_STATE",
         "calls": load_calls(),
         "notis": load_notis(),
+        "avatars": load_avatar_cache(),
         "otps": get_clean_otps(),
         "history": load_event_history(),
         "popup": popup
@@ -2508,6 +2678,9 @@ async def ingest_notification(
     offline_synced: bool = False,
     event_id: str = None,
     timestamp_ms: int = None,
+    source_timestamp_ms: int = None,
+    fingerprint: str = "",
+    avatar_base64: str = "",
     silent: bool = False,
 ):
     app_key = (app or "messages").lower()
@@ -2554,12 +2727,35 @@ async def ingest_notification(
         resolved_subject = subject or ""
 
     summary = summarize_notification(bucket_name, comp_title, resolved_subject or title, body)
-    ts_sec = (_parse_ts_ms(timestamp_ms) / 1000.0) if timestamp_ms else time.time()
+    raw_src_ts = source_timestamp_ms if source_timestamp_ms is not None else timestamp_ms
+    ts_sec = (_parse_ts_ms(raw_src_ts) / 1000.0) if raw_src_ts else time.time()
     ts_ms_val = int(ts_sec * 1000)
     now_dt = datetime.fromtimestamp(ts_sec)
     ts_str = now_dt.strftime("%I:%M %p")
-    full_dt = str(date_time or "").strip() or now_dt.strftime("%d %b %Y, %I:%M %p")
+    full_dt = str(date_time or "").strip() or format_noti_datetime_py(ts_sec)
     otp_code = str(otp_hint or "").strip() or extract_otp(f"{resolved_subject} {title} {body}", allow_standalone=(bucket_name == "messages"))
+
+    fp_text = f"{resolved_subject} {summary}".strip() if (bucket_name == "gmail" and resolved_subject) else (body or summary)
+    comp_fp, comp_base_key, comp_ts = compute_noti_fingerprint(bucket_name, comp_title, fp_text, ts_ms_val)
+    if fingerprint and "|" in str(fingerprint):
+        fp_parts = str(fingerprint).rsplit("|", 1)
+        try:
+            comp_fp = str(fingerprint).strip()
+            comp_base_key = fp_parts[0]
+            comp_ts = int(fp_parts[1])
+        except Exception:
+            pass
+
+    if not check_and_record_noti_fingerprint(comp_fp, comp_base_key, comp_ts):
+        return
+
+    clean_avatar = str(avatar_base64 or "").strip()
+    if clean_avatar:
+        av_cache = load_avatar_cache()
+        av_key = f"{bucket_name}|{comp_title.lower()}"
+        if av_cache.get(av_key) != clean_avatar:
+            av_cache[av_key] = clean_avatar
+            save_avatar_cache(av_cache)
 
     notis = load_notis()
     app_bucket = notis.setdefault(bucket_name, {})
@@ -2570,9 +2766,12 @@ async def ingest_notification(
             "isGroup": resolved_is_group,
             "groupName": raw_group or (comp_title if resolved_is_group else ""),
             "senderEmail": resolved_email,
+            "avatarUri": clean_avatar or load_avatar_cache().get(f"{bucket_name}|{comp_title.lower()}", ""),
             "items": [],
         },
     )
+    if clean_avatar:
+        group["avatarUri"] = clean_avatar
     if resolved_is_group:
         group["isGroup"] = True
         if raw_group or comp_title:
@@ -2583,6 +2782,7 @@ async def ingest_notification(
     item_id = event_id or f"n_{ts_ms_val}"
     already_exists = any(
         (item_id and it.get("id") == item_id)
+        or (it.get("fingerprint") and it.get("fingerprint") == comp_fp)
         or (
             abs((it.get("timestamp") or 0) - ts_ms_val) <= 5000
             and str(it.get("summary") or "").strip() == summary
@@ -2597,6 +2797,8 @@ async def ingest_notification(
             "time": ts_str,
             "dateTime": full_dt,
             "timestamp": ts_ms_val,
+            "sourceTimestamp": comp_ts,
+            "fingerprint": comp_fp,
             "subject": resolved_subject,
             "summary": summary,
             "otp": otp_code or "",
@@ -2713,7 +2915,7 @@ def clear_all_comms_data():
     save_calls({})
     save_notis({"whatsapp": {}, "gmail": {}, "messages": {}})
     save_otps([])
-    save_event_history([])
+    save_event_history([], seen_fingerprints=[])
     PHONE_OUTBOX.clear()
 
 async def perform_clear_all():
@@ -2856,6 +3058,9 @@ async def process_command(data: dict, reply_fn):
             offline_synced=bool(data.get("offlineSynced", False)),
             event_id=data.get("id"),
             timestamp_ms=data.get("timestamp"),
+            source_timestamp_ms=data.get("sourceTimestamp"),
+            fingerprint=data.get("fingerprint", ""),
+            avatar_base64=data.get("avatarBase64", ""),
         )
         await reply_fn({"type": "ACK", "action": action, "status": "OK"})
 
@@ -2910,6 +3115,9 @@ async def process_command(data: dict, reply_fn):
                     offline_synced=True,
                     event_id=eid,
                     timestamp_ms=ev.get("timestamp"),
+                    source_timestamp_ms=ev.get("sourceTimestamp"),
+                    fingerprint=ev.get("fingerprint", ""),
+                    avatar_base64=ev.get("avatarBase64", ""),
                     silent=True,
                 )
             if eid:
