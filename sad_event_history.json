@@ -2346,6 +2346,154 @@
       "offlineSynced": true,
       "timestamp": 1797423433736,
       "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|need 3 girls work profile - registration and award show date: 17 dec location: novotel's marol ti..."
+    },
+    {
+      "id": "call_1797425094580_4mnri",
+      "callId": "call_1797425094580_4mnri",
+      "type": "IDLE",
+      "callType": "OUTGOING",
+      "callState": "IDLE",
+      "app": "phone",
+      "callSource": "SIM_CALL",
+      "callMedia": "VOICE",
+      "number": "",
+      "savedName": "Private Number",
+      "registeredName": "",
+      "isUnsaved": true,
+      "sender": "Private Number",
+      "senderEmail": "",
+      "subject": "IDLE (02m 20s)",
+      "body": "Call with Private Number (02m 20s). No speech transcript captured.",
+      "otp": "",
+      "duration": "02m 20s",
+      "callChat": [
+        {
+          "id": "sapi_1797425112627",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "PC_DESK_MIC",
+          "text": "It has",
+          "timestamp": 1797425112627,
+          "time": "06:15 PM"
+        },
+        {
+          "id": "wsp_1797425138676_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "I don't see any of them.",
+          "timestamp": 1797425138676,
+          "time": "06:15 PM"
+        },
+        {
+          "id": "wsp_1797425138676_1",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Yeah, I don't see any of them.",
+          "timestamp": 1797425138686,
+          "time": "06:15 PM"
+        },
+        {
+          "id": "wsp_1797425150890_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Ah, that's it.",
+          "timestamp": 1797425150890,
+          "time": "06:15 PM"
+        },
+        {
+          "id": "wsp_1797425156993_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Right.",
+          "timestamp": 1797425156993,
+          "time": "06:15 PM"
+        },
+        {
+          "id": "wsp_1797425163049_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Ready?",
+          "timestamp": 1797425163049,
+          "time": "06:16 PM"
+        },
+        {
+          "id": "wsp_1797425169105_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Yeah",
+          "timestamp": 1797425169105,
+          "time": "06:16 PM"
+        },
+        {
+          "id": "wsp_1797425179263_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "I'm going to have to go to bed.",
+          "timestamp": 1797425179263,
+          "time": "06:16 PM"
+        },
+        {
+          "id": "wsp_1797425187522_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "I don't know.",
+          "timestamp": 1797425187522,
+          "time": "06:16 PM"
+        },
+        {
+          "id": "wsp_1797425194132_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "I'm not going to be sharing taboo with you.",
+          "timestamp": 1797425194132,
+          "time": "06:16 PM"
+        },
+        {
+          "id": "sapi_1797425200758",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "PC_DESK_MIC",
+          "text": "are",
+          "timestamp": 1797425200758,
+          "time": "06:16 PM"
+        },
+        {
+          "id": "wsp_1797425209104_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "if any doubt or the courses missed in them, it is a good one, better.",
+          "timestamp": 1797425209104,
+          "time": "06:16 PM"
+        },
+        {
+          "id": "wsp_1797425232301_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Go!",
+          "timestamp": 1797425232301,
+          "time": "06:17 PM"
+        }
+      ],
+      "callSummary": {
+        "tldr": "Call with Private Number (02m 20s). No speech transcript captured.",
+        "highlights": [
+          "Duration: 02m 20s",
+          "Enable Speakerphone or Live Caption for automatic transcript capture."
+        ]
+      },
+      "offlineSynced": false,
+      "timestamp": 1797425234169
     }
   ],
   "seen_fingerprints": [
