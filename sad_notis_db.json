@@ -1816,7 +1816,8 @@
           "otp": "6211",
           "offlineSynced": true,
           "deletedOnPhone": false,
-          "dedupKey": "gmail|google||security alert security alert a new sign-in on windows ammarkhan6211@gmail.com we noticed a new sign-in to your google account on a windows device. if this was you, you don’t need to do anything. if not, we’ll help you secure your account. check activity you can also see security activity at https://myaccount.google.com/notifications you received this email to let you know about important changes to your google account and services. © 2026 google llc, 1600 amphitheatre parkway, mountain view, ca 94043, usa"
+          "dedupKey": "gmail|google||security alert security alert a new sign-in on windows ammarkhan6211@gmail.com we noticed a new sign-in to your google account on a windows device. if this was you, you don’t need to do anything. if not, we’ll help you secure your account. check activity you can also see security activity at https://myaccount.google.com/notifications you received this email to let you know about important changes to your google account and services. © 2026 google llc, 1600 amphitheatre parkway, mountain view, ca 94043, usa",
+          "isRead": true
         }
       ]
     },
