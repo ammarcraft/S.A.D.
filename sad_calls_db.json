@@ -357,17 +357,17 @@
     "isUnsaved": false,
     "callSource": "WHATSAPP_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797422195398,
-    "lastCallTime": "05:26 PM",
+    "lastCallAt": 1797422303797,
+    "lastCallTime": "05:28 PM",
     "logs": [
       {
-        "id": "call_1797422181265_fbe82_OFFHOOK",
-        "callId": "call_1797422181265_fbe82",
+        "id": "call_1797422303797_271d0_IDLE",
+        "callId": "call_1797422303797_271d0",
         "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "05:26 PM",
-        "timestamp": 1797422195398,
+        "time": "05:28 PM",
+        "timestamp": 1797422303797,
         "duration": "00m 00s",
-        "callState": "OFFHOOK",
+        "callState": "IDLE",
         "callType": "INCOMING",
         "callSource": "WHATSAPP_CALL",
         "callMedia": "VOICE",
@@ -380,7 +380,8 @@
         "callSummary": {
           "tldr": "Call with Abhishek Thakre (IT) raisoni (00m 00s). No speech transcript captured.",
           "highlights": [
-            "Duration: 00m 00s"
+            "Duration: 00m 00s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
         "offlineSynced": true
