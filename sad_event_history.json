@@ -2838,6 +2838,100 @@
       "dateTime": "16 Dec 2026, 6:52 pm",
       "offlineSynced": false,
       "timestamp": 1797427364328
+    },
+    {
+      "id": "call_1797427339769_urhv8",
+      "callId": "call_1797427339769_urhv8",
+      "type": "IDLE",
+      "callType": "OUTGOING",
+      "callState": "IDLE",
+      "app": "phone",
+      "callSource": "SIM_CALL",
+      "callMedia": "VOICE",
+      "number": "+918530367589",
+      "savedName": "Aniket(IT)",
+      "registeredName": "Aniket(IT)",
+      "isUnsaved": true,
+      "sender": "Aniket(IT)",
+      "senderEmail": "Aniket(IT)",
+      "subject": "IDLE (00m 42s)",
+      "body": "Call with Aniket(IT) (00m 42s). No speech transcript captured.",
+      "otp": "",
+      "duration": "00m 42s",
+      "callChat": [
+        {
+          "id": "sapi_1797427347163",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "PC_DESK_MIC",
+          "text": "It has",
+          "timestamp": 1797427347163,
+          "time": "06:52 PM"
+        },
+        {
+          "id": "wsp_1797427355777_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Thank you.",
+          "timestamp": 1797427355777,
+          "time": "06:52 PM"
+        },
+        {
+          "id": "wsp_1797427360024_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Hello. Hello.",
+          "timestamp": 1797427360024,
+          "time": "06:52 PM"
+        },
+        {
+          "id": "wsp_1797427365433_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Hello everyone, are you ready?",
+          "timestamp": 1797427365433,
+          "time": "06:52 PM"
+        },
+        {
+          "id": "wsp_1797427370636_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Aloha, Arigabas, Aloha, Aloha, Aloha, Aloha, Aloha, Aloha, Aloha,",
+          "timestamp": 1797427370636,
+          "time": "06:52 PM"
+        },
+        {
+          "id": "wsp_1797427375825_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Hello.",
+          "timestamp": 1797427375825,
+          "time": "06:52 PM"
+        },
+        {
+          "id": "wsp_1797427380790_0",
+          "sender": "CALLER",
+          "speaker": "SPEAKERPHONE",
+          "source": "WHISPER_LIVE",
+          "text": "Hello, how are you?",
+          "timestamp": 1797427380790,
+          "time": "06:53 PM"
+        }
+      ],
+      "callSummary": {
+        "tldr": "Call with Aniket(IT) (00m 42s). No speech transcript captured.",
+        "highlights": [
+          "Duration: 00m 42s",
+          "Enable Speakerphone or Live Caption for automatic transcript capture."
+        ]
+      },
+      "offlineSynced": false,
+      "timestamp": 1797427381949
     }
   ],
   "seen_fingerprints": [
