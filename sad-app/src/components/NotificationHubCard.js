@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
+  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -12,7 +13,11 @@ import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-nativ
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { COLORS } from '../constants/theme';
-import { formatFullNotiDateTime, groupNotificationsByDay } from '../utils/commsParser';
+import {
+  USER_OWN_EMAIL,
+  formatFullNotiDateTime,
+  groupNotificationsByDay,
+} from '../utils/commsParser';
 import { TacticalBlock } from './TacticalBlock';
 
 function WhatsAppSvg({ size = 20 }) {
@@ -147,21 +152,54 @@ function ContactAvatar({ avatarUri = '', name = '', appId = 'whatsapp', size = 4
   );
 }
 
+const URL_SPLIT_RE = /(https?:\/\/[^\s<>()]+)/gi;
+
+function renderLinkedEmailText(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) return null;
+  const parts = txt.split(URL_SPLIT_RE);
+  return parts.map((part, i) => {
+    if (/^https?:\/\//i.test(part)) {
+      return (
+        <Text
+          key={`lnk_${i}`}
+          style={styles.emailLinkText}
+          onPress={() => Linking.openURL(part).catch(() => {})}
+        >
+          {part}
+        </Text>
+      );
+    }
+    return <Text key={`txt_${i}`}>{part}</Text>;
+  });
+}
+
 function TreeMessageRow({
   item,
   isFirst,
   isLast,
   isGroup,
   isGmail,
+  groupSenderEmail,
+  compartmentTitle,
+  gmailLoading,
+  onFetchFullEmail,
   onCopyOtp,
 }) {
-  const [rowHeight, setRowHeight] = useState(58);
+  const [rowHeight, setRowHeight] = useState(isGmail ? 150 : 58);
   const midY = 22;
   const r = 12;
   const branchStartY = Math.max(0, midY - r);
-  const msgText = String(item?.summary || item?.body || '').trim();
+  const msgText = String(item?.fullBody || item?.summary || item?.body || '').trim();
   const formattedTime =
     item?.dateTime || formatFullNotiDateTime(item?.sourceTimestamp || item?.timestamp) || item?.time || '--:--';
+  const senderLabel = item?.sender || compartmentTitle || 'Gmail Sender';
+  const senderAddr = item?.senderEmail || groupSenderEmail || '';
+  const fromLine = senderAddr && senderAddr !== senderLabel ? `${senderLabel} <${senderAddr}>` : senderLabel;
+  const toLine = item?.to || USER_OWN_EMAIL;
+  const gmailSearchUrl = `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(
+    item?.subject || senderAddr || senderLabel
+  )}`;
 
   const branchD = `M 21 ${branchStartY} Q 21 ${midY} ${21 + r} ${midY} L 40 ${midY}`;
   const trunkEndY = isLast ? branchStartY : rowHeight + 8;
@@ -226,23 +264,76 @@ function TreeMessageRow({
       </View>
 
       <View style={styles.notiEntryCard}>
-        {Boolean(item?.subject) && isGmail && (
-          <Text style={styles.notiSubj}>{item.subject}</Text>
+        {isGmail ? (
+          <View style={styles.emailReaderCard}>
+            <Text selectable style={styles.emailSubjectTitle}>
+              {item?.subject || compartmentTitle || senderLabel}
+            </Text>
+            <View style={styles.emailMetaBox}>
+              <Text numberOfLines={1} style={styles.emailMetaLine}>
+                <Text style={styles.emailMetaKey}>From: </Text>
+                {fromLine}
+              </Text>
+              <Text numberOfLines={1} style={styles.emailMetaLine}>
+                <Text style={styles.emailMetaKey}>To: </Text>
+                {toLine}
+              </Text>
+              <Text style={styles.emailMetaDate}>{formattedTime}</Text>
+            </View>
+            <ScrollView style={styles.emailBodyScroll} nestedScrollEnabled>
+              <Text selectable style={styles.emailBodyText}>
+                {renderLinkedEmailText(msgText)}
+              </Text>
+            </ScrollView>
+            <View style={styles.emailActionRow}>
+              {Boolean(onFetchFullEmail) && (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  disabled={gmailLoading}
+                  onPress={() =>
+                    onFetchFullEmail({
+                      compartmentTitle,
+                      sender: senderLabel,
+                      senderEmail: senderAddr,
+                      subject: item?.subject || '',
+                      itemId: item?.id || '',
+                    })
+                  }
+                  style={styles.emailLoadBtn}
+                >
+                  <Text style={styles.emailLoadBtnText}>
+                    {gmailLoading
+                      ? '[LOADING FULL EMAIL...]'
+                      : item?.imapSynced
+                      ? '[REFRESH FULL EMAIL]'
+                      : '[LOAD FULL EMAIL]'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => Linking.openURL(gmailSearchUrl).catch(() => {})}
+                style={styles.emailOpenBtn}
+              >
+                <Text style={styles.emailOpenBtnText}>[OPEN IN GMAIL]</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.notiRowSplit}>
+            <Text style={styles.notiBodyText}>
+              {isGroup ? (
+                <>
+                  <Text style={styles.groupSenderPrefix}>{item?.sender || 'Member'}: </Text>
+                  {msgText}
+                </>
+              ) : (
+                msgText
+              )}
+            </Text>
+            <Text style={styles.notiDateText}>{formattedTime}</Text>
+          </View>
         )}
-
-        <View style={styles.notiRowSplit}>
-          <Text style={styles.notiBodyText}>
-            {isGroup ? (
-              <>
-                <Text style={styles.groupSenderPrefix}>{item?.sender || 'Member'}: </Text>
-                {msgText}
-              </>
-            ) : (
-              msgText
-            )}
-          </Text>
-          <Text style={styles.notiDateText}>{formattedTime}</Text>
-        </View>
 
         {(Boolean(item?.otp) || Boolean(item?.deletedOnPhone)) && (
           <View style={styles.notiFooter}>
@@ -264,11 +355,18 @@ function TreeMessageRow({
   );
 }
 
-export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
+export default function NotificationHubCard({
+  notiGroups = {},
+  onClearAll,
+  onFetchFullEmail,
+  gmailFetchStatus = { loading: false, error: '' },
+  pcConnected = false,
+}) {
   const [activeApp, setActiveApp] = useState('whatsapp');
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [selectedTitle, setSelectedTitle] = useState(null);
   const modalScrollRef = useRef(null);
+  const autoFetchedKeyRef = useRef('');
 
   const countFor = (appId) => {
     const bucket = notiGroups?.[appId] || {};
@@ -285,12 +383,30 @@ export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
   const selectedGroup = selectedTitle ? activeBucket[selectedTitle] || null : null;
 
   useEffect(() => {
-    if (!selectedGroup) return;
+    if (!selectedGroup) {
+      autoFetchedKeyRef.current = '';
+      return;
+    }
     const t = setTimeout(() => {
       modalScrollRef.current?.scrollToEnd({ animated: false });
     }, 60);
+
+    if (activeApp === 'gmail' && pcConnected && onFetchFullEmail) {
+      const latestItem = Array.isArray(selectedGroup.items) ? selectedGroup.items[0] : null;
+      const fetchKey = `${selectedGroup.compartmentTitle}|${latestItem?.id || ''}`;
+      if (latestItem && !latestItem.imapSynced && autoFetchedKeyRef.current !== fetchKey) {
+        autoFetchedKeyRef.current = fetchKey;
+        onFetchFullEmail({
+          compartmentTitle: selectedGroup.compartmentTitle,
+          sender: latestItem.sender || selectedGroup.compartmentTitle,
+          senderEmail: latestItem.senderEmail || selectedGroup.senderEmail || '',
+          subject: latestItem.subject || '',
+          itemId: latestItem.id || '',
+        });
+      }
+    }
     return () => clearTimeout(t);
-  }, [selectedGroup, selectedGroup?.items?.length]);
+  }, [selectedGroup, selectedGroup?.items?.length, activeApp, pcConnected, onFetchFullEmail]);
 
   if (totalCount === 0) return null;
 
@@ -419,7 +535,7 @@ export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
                             <Text style={styles.itemCountText}>{items.length}</Text>
                           </View>
                         </View>
-                        <Text numberOfLines={1} style={styles.snippetText}>
+                        <Text numberOfLines={activeApp === 'gmail' ? 3 : 1} style={styles.snippetText}>
                           {snippet}
                         </Text>
                         <Text style={styles.dateMetaText}>
@@ -472,6 +588,10 @@ export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
               </TouchableOpacity>
             </View>
 
+            {activeApp === 'gmail' && Boolean(gmailFetchStatus?.error) && (
+              <Text style={styles.gmailErrBanner}>{gmailFetchStatus.error}</Text>
+            )}
+
             <ScrollView
               ref={modalScrollRef}
               onContentSizeChange={() => modalScrollRef.current?.scrollToEnd({ animated: false })}
@@ -502,6 +622,10 @@ export default function NotificationHubCard({ notiGroups = {}, onClearAll }) {
                         isLast={idx === arr.length - 1}
                         isGroup={Boolean(selectedGroup?.isGroup)}
                         isGmail={activeApp === 'gmail'}
+                        groupSenderEmail={selectedGroup?.senderEmail || ''}
+                        compartmentTitle={selectedGroup?.compartmentTitle || ''}
+                        gmailLoading={Boolean(gmailFetchStatus?.loading)}
+                        onFetchFullEmail={onFetchFullEmail}
                         onCopyOtp={handleCopyOtp}
                       />
                     ))}
@@ -904,6 +1028,102 @@ const styles = StyleSheet.create({
   antiDelText: {
     color: COLORS.alert,
     fontSize: 8.5,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  gmailErrBanner: {
+    color: COLORS.amber,
+    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.4)',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    fontSize: 9.5,
+    fontFamily: 'monospace',
+    marginBottom: 8,
+  },
+  emailReaderCard: {
+    gap: 6,
+  },
+  emailSubjectTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '900',
+    lineHeight: 21,
+  },
+  emailMetaBox: {
+    backgroundColor: '#0B0F17',
+    borderWidth: 1,
+    borderColor: '#1E2738',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    gap: 2,
+  },
+  emailMetaLine: {
+    color: '#C9D1DC',
+    fontSize: 10,
+    fontFamily: 'monospace',
+  },
+  emailMetaKey: {
+    color: '#F59E0B',
+    fontWeight: '900',
+  },
+  emailMetaDate: {
+    color: COLORS.textSecondary,
+    fontSize: 9,
+    fontFamily: 'monospace',
+    marginTop: 2,
+  },
+  emailBodyScroll: {
+    maxHeight: 220,
+    backgroundColor: '#0B0F17',
+    borderWidth: 1,
+    borderColor: '#1E2738',
+    borderRadius: 6,
+    padding: 8,
+  },
+  emailBodyText: {
+    color: '#E6E8EC',
+    fontSize: 11,
+    lineHeight: 17,
+  },
+  emailLinkText: {
+    color: '#38BDF8',
+    textDecorationLine: 'underline',
+  },
+  emailActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 2,
+  },
+  emailLoadBtn: {
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    borderRadius: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  emailLoadBtnText: {
+    color: '#F59E0B',
+    fontSize: 9,
+    fontFamily: 'monospace',
+    fontWeight: '900',
+  },
+  emailOpenBtn: {
+    borderWidth: 1,
+    borderColor: '#EA4335',
+    backgroundColor: 'rgba(234, 67, 53, 0.14)',
+    borderRadius: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  emailOpenBtnText: {
+    color: '#FCA5A5',
+    fontSize: 9,
     fontFamily: 'monospace',
     fontWeight: '900',
   },
