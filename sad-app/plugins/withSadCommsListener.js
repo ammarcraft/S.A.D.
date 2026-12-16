@@ -112,6 +112,7 @@ class SadNotificationListenerService : NotificationListenerService() {
       "com.google.android.dialer",
       "com.android.dialer",
       "com.android.incallui",
+      "com.android.phone",
       "com.truecaller"
     )
     private val postedTimestamps = ConcurrentHashMap<String, Long>()
@@ -190,7 +191,9 @@ class SadNotificationListenerService : NotificationListenerService() {
       "category" to category,
       "sender" to title,
       "emailOrSubText" to subText,
+      "subText" to subText,
       "title" to title,
+      "text" to text,
       "body" to body,
       "bigText" to bigText,
       "textLines" to textLinesStr,
@@ -334,7 +337,7 @@ class SadCallReceiver : BroadcastReceiver() {
             "savedName" to savedName,
             "number" to activeNumber,
             "isUnsaved" to isUnsaved,
-            "registeredName" to activeNumber.ifEmpty { "Private / Unsaved Number" },
+            "registeredName" to "",
             "durationSec" to 0
           )
         )
@@ -347,7 +350,7 @@ class SadCallReceiver : BroadcastReceiver() {
         } else if (offhookStartMs == 0L) {
           offhookStartMs = System.currentTimeMillis()
         }
-        val savedName = if (activeContactName.isNotEmpty()) activeContactName else activeNumber.ifEmpty { "Unsaved Caller" }
+        val savedName = if (activeContactName.isNotEmpty()) activeContactName else activeNumber.ifEmpty { "Private Number" }
         SadCommsBus.emitOrQueue(
           "SAD_NATIVE_CALL",
           mapOf(
@@ -358,7 +361,7 @@ class SadCallReceiver : BroadcastReceiver() {
             "savedName" to savedName,
             "number" to activeNumber,
             "isUnsaved" to isUnsaved,
-            "registeredName" to activeNumber.ifEmpty { "Active Voice Line" },
+            "registeredName" to "",
             "durationSec" to 0
           )
         )
@@ -375,7 +378,7 @@ class SadCallReceiver : BroadcastReceiver() {
           isIncoming -> "INCOMING"
           else -> "OUTGOING"
         }
-        val savedName = if (activeContactName.isNotEmpty()) activeContactName else activeNumber.ifEmpty { "Unsaved Caller" }
+        val savedName = if (activeContactName.isNotEmpty()) activeContactName else activeNumber.ifEmpty { "Private Number" }
         SadCommsBus.emitOrQueue(
           "SAD_NATIVE_CALL",
           mapOf(
@@ -386,7 +389,7 @@ class SadCallReceiver : BroadcastReceiver() {
             "savedName" to savedName,
             "number" to activeNumber,
             "isUnsaved" to isUnsaved,
-            "registeredName" to activeNumber.ifEmpty { "Private / Unsaved Number" },
+            "registeredName" to "",
             "durationSec" to durationSec
           )
         )

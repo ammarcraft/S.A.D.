@@ -312,7 +312,7 @@ export function summarizeCallTranscript(turns = [], callerName = 'Caller', durat
 
 const PHONE_EXTRACT_RE = /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,5}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4,6}/g;
 const WA_CALL_TRIGGER_RE = /\b(?:incoming|ongoing|outgoing|missed)?\s*(?:voice|video)\s+call\b|\bcalling\.{0,3}$/i;
-const DIALER_BOILERPLATE_RE = /^(?:incoming\s+call|ongoing\s+call|missed\s+call|dialing|calling|calling\.{0,3}|call\s+in\s+progress|truecaller|google\s+dialer|phone|verified\s+caller|caller\s+id|potential\s+spam|suspected\s+spam|spam|voice\s+call|video\s+call)$/i;
+const DIALER_BOILERPLATE_RE = /^(?:incoming\s+call|ongoing\s+call|missed\s+call|outgoing\s+call|dialing|dialing\.{0,3}|calling|calling\.{0,3}|ringing|ringing\.{0,3}|call\s+ended|end\s+call|call\s+in\s+progress|wi-?fi\s+calling|hd\s+voice|mobile|speaker|hold|sim\s*[12]|truecaller|google\s+dialer|phone|verified\s+caller|caller\s+id|potential\s+spam|suspected\s+spam|spam|voice\s+call|video\s+call|unsaved\s+caller\s*id)$/i;
 
 export function normalizePhone10(raw) {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -360,13 +360,14 @@ function cleanCallerLabelCandidate(text, numberStr) {
  */
 export function parseCallerIdNotification(ev = {}) {
   const title = String(ev.title || ev.sender || '').trim();
+  const text = String(ev.text || '').trim();
   const bigText = String(ev.bigText || '').trim();
   const body = String(ev.body || '').trim();
-  const subText = String(ev.emailOrSubText || '').trim();
+  const subText = String(ev.subText || ev.emailOrSubText || '').trim();
   const convTitle = String(ev.conversationTitle || '').trim();
   const lines = normalizeLines(ev.textLines);
 
-  const pool = [title, bigText, body, subText, convTitle, ...lines].filter(Boolean);
+  const pool = [title, text, bigText, body, subText, convTitle, ...lines].filter(Boolean);
   let number = '';
   for (const chunk of pool) {
     number = extractPhoneNumber(chunk);
@@ -374,7 +375,7 @@ export function parseCallerIdNotification(ev = {}) {
   }
 
   let registeredName = '';
-  for (const chunk of [title, convTitle, ...lines, bigText, body, subText]) {
+  for (const chunk of [title, convTitle, text, ...lines, bigText, body, subText]) {
     const cleaned = cleanCallerLabelCandidate(chunk, number);
     if (cleaned && cleaned.length >= 2) {
       registeredName = cleaned;
@@ -383,7 +384,7 @@ export function parseCallerIdNotification(ev = {}) {
   }
 
   if (!number && !registeredName) return null;
-  return { number, registeredName };
+  return { number, registeredName, callerName: registeredName };
 }
 
 /**
