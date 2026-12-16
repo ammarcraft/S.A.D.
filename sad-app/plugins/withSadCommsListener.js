@@ -326,7 +326,7 @@ class SadCallReceiver : BroadcastReceiver() {
         if (lastState != TelephonyManager.CALL_STATE_RINGING) {
           offhookStartMs = 0L
         }
-        val savedName = if (activeContactName.isNotEmpty()) activeContactName else activeNumber.ifEmpty { "Unsaved Caller" }
+        val savedName = if (activeContactName.isNotEmpty()) activeContactName else activeNumber.ifEmpty { "Private Number" }
         SadCommsBus.emitOrQueue(
           "SAD_NATIVE_CALL",
           mapOf(

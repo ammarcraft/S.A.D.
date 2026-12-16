@@ -492,7 +492,7 @@ export function upsertCallContactGroup(existingGroups = [], record = {}) {
   const rawSaved = String(record.savedName || record.sender || '').trim();
   const rawReg = String(record.registeredName || record.senderEmail || '').trim();
   const hasRealSavedName = !isGenericCallerName(rawSaved);
-  const effectiveName = rawSaved || rawNumber || rawReg || 'Unsaved Caller';
+  const effectiveName = rawSaved || rawNumber || rawReg || 'Private Number';
   const callSource = record.callSource === 'WHATSAPP_CALL' ? 'WHATSAPP_CALL' : 'SIM_CALL';
   const callMedia = record.callMedia === 'VIDEO' ? 'VIDEO' : 'VOICE';
   const ts = Number(record.timestamp) || Date.now();
