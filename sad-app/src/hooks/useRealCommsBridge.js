@@ -1275,6 +1275,11 @@ export function useRealCommsBridge({
     } catch (_e) {}
   }, []);
 
+  const isCallActiveSync = useCallback(
+    () => Boolean(activeCallBgRef.current?.active || callSessionRef.current?.active),
+    []
+  );
+
   const clearCommsAlert = useCallback(() => setLatestCommsAlert(null), []);
   const dismissCallSummary = useCallback(() => setLastCallSummaryRecord(null), []);
 
@@ -1286,6 +1291,7 @@ export function useRealCommsBridge({
     clearCommsAlert,
     clearLocalCommsState,
     callSession,
+    isCallActiveSync,
     lastCallSummaryRecord,
     callContacts,
     notiGroups,

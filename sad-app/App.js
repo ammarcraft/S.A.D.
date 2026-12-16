@@ -229,6 +229,9 @@ function SadAppShell() {
     for (const u of usersRef.current) {
       bridgeRef.current.syncUserToPc(u, { queueIfDisconnected: false });
     }
+    if (commsBridgeRef.current?.flushOfflineQueue) {
+      commsBridgeRef.current.flushOfflineQueue();
+    }
   }, []);
 
   const executeVoiceCommandRef = useRef(null);
@@ -237,7 +240,10 @@ function SadAppShell() {
   const handleVoiceResult = useCallback((msg) => {
     if (!msg) return;
     const cleanTranscript = String(msg.transcript || '').trim();
-    if (cleanTranscript && commsBridgeRef.current?.callSession?.active) {
+    const callRunning = Boolean(
+      commsBridgeRef.current?.isCallActiveSync?.() || commsBridgeRef.current?.callSession?.active
+    );
+    if (cleanTranscript && callRunning) {
       commsBridgeRef.current.recordCallSpeechTurn(null, cleanTranscript, 'VOICE');
     }
     // Accept mode switches ONLY from high-confidence PC-transcribed commands while PC bridge is LIVE
@@ -576,7 +582,10 @@ function SadAppShell() {
         if (typeof msg.active === 'boolean') setVoiceActive(msg.active);
         if (msg.phrase) {
           setLastHeardPhrase(msg.phrase);
-          if (msg.isFinal && commsBridgeRef.current?.callSession?.active) {
+          const callRunning = Boolean(
+            commsBridgeRef.current?.isCallActiveSync?.() || commsBridgeRef.current?.callSession?.active
+          );
+          if (msg.isFinal && callRunning) {
             // Speaker switcher defaults to 'ME' ('YOU', right-aligned) unless user toggled [CALLER <-]
             commsBridgeRef.current.recordCallSpeechTurn(null, msg.phrase, 'MIC');
           }
