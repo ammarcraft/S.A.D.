@@ -1,1 +1,38 @@
-{}
+{
+  "Unsaved Caller ID": {
+    "key": "Unsaved Caller ID",
+    "savedName": "Unsaved Caller ID",
+    "registeredName": "Unsaved Caller ID",
+    "number": "",
+    "isUnsaved": true,
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797415600186,
+    "lastCallTime": "03:36 PM",
+    "logs": [
+      {
+        "id": "call_1797415600186_gv5eq_OFFHOOK",
+        "callId": "call_1797415600186_gv5eq",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "03:36 PM",
+        "timestamp": 1797415600186,
+        "duration": "00m 00s",
+        "callState": "OFFHOOK",
+        "callType": "OUTGOING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "",
+        "isUnsaved": true,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Unsaved Caller ID (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
+  }
+}

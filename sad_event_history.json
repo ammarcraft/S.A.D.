@@ -76,5 +76,34 @@
     "callSummary": null,
     "timestamp": 1797415265213,
     "offlineSynced": true
+  },
+  {
+    "id": "call_1797415600186_gv5eq_OFFHOOK",
+    "callId": "call_1797415600186_gv5eq",
+    "type": "OFFHOOK",
+    "callType": "OUTGOING",
+    "callState": "OFFHOOK",
+    "app": "phone",
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "number": "",
+    "savedName": "Unsaved Caller ID",
+    "registeredName": "Unsaved Caller ID",
+    "isUnsaved": true,
+    "sender": "Unsaved Caller ID",
+    "senderEmail": "Unsaved Caller ID",
+    "subject": "OFFHOOK (00m 00s)",
+    "body": "Call with Unsaved Caller ID (00m 00s). No speech transcript captured.",
+    "otp": "",
+    "duration": "00m 00s",
+    "callChat": [],
+    "callSummary": {
+      "tldr": "Call with Unsaved Caller ID (00m 00s). No speech transcript captured.",
+      "highlights": [
+        "Duration: 00m 00s"
+      ]
+    },
+    "offlineSynced": true,
+    "timestamp": 1797415600186
   }
 ]
