@@ -217,12 +217,44 @@ export function parseMessagingNotification(raw = {}, appKey = 'messages') {
     return null;
   }
 
+  // Group chat detection: isGroupConversation, distinct conversationTitle, or "GroupName: SenderName"
+  let isGroup = Boolean(raw.isGroupConversation);
+  let groupName = '';
+  const cleanConvTitle = convTitle.replace(/\s*\(\d+\s+(?:unread\s+)?messages?\)$/i, '').trim();
+  if (cleanConvTitle && actualSender && cleanConvTitle.toLowerCase() !== actualSender.toLowerCase()) {
+    isGroup = true;
+    groupName = cleanConvTitle;
+  } else if (title.includes(':')) {
+    const tIdx = title.indexOf(':');
+    const leftGroup = title.slice(0, tIdx).replace(/\s*\(\d+\s+(?:unread\s+)?messages?\)$/i, '').trim();
+    const rightSender = title.slice(tIdx + 1).trim();
+    if (leftGroup && rightSender && leftGroup.length <= 50 && rightSender.length <= 40) {
+      isGroup = true;
+      groupName = leftGroup;
+      if (actualSender === title || !actualSender || actualSender === 'Contact') {
+        actualSender = rightSender;
+      }
+    }
+  } else if (isGroup && cleanConvTitle) {
+    groupName = cleanConvTitle;
+  }
+
+  if (isGroup && actualSender.includes(':') && groupName) {
+    const sIdx = actualSender.indexOf(':');
+    if (sIdx > 0 && actualSender.slice(0, sIdx).trim().toLowerCase() === groupName.toLowerCase()) {
+      actualSender = actualSender.slice(sIdx + 1).trim() || actualSender;
+    }
+  }
+
   const otp = extractOtpCode(`${title} ${actualText}`, appKey !== 'messages');
 
   return {
     sender: actualSender,
     senderEmail: '',
-    subject: convTitle && convTitle !== actualSender ? convTitle : '',
+    isGroup,
+    groupName: isGroup ? (groupName || cleanConvTitle || title) : '',
+    compartmentTitle: isGroup ? (groupName || cleanConvTitle || title) : actualSender,
+    subject: isGroup ? (groupName || cleanConvTitle) : (convTitle && convTitle !== actualSender ? convTitle : ''),
     body: actualText,
     otp,
   };
@@ -552,4 +584,82 @@ export function renameCallContactGroup(existingGroups = [], contactKey = '', num
       isUnsaved: false,
     };
   });
+}
+
+export function formatFullNotiDateTime(tsMs) {
+  const d = new Date(Number(tsMs) || Date.now());
+  return d.toLocaleString([], {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+/**
+ * Groups incoming/offline-synced notifications under Individual Contact OR Group Chat compartments.
+ */
+export function upsertNotificationGroup(existingByApp = {}, payload = {}) {
+  const appKey = ['whatsapp', 'gmail', 'messages'].includes(String(payload.app || '').toLowerCase())
+    ? String(payload.app).toLowerCase()
+    : 'messages';
+  const nextRoot = {
+    whatsapp: { ...(existingByApp.whatsapp || {}) },
+    gmail: { ...(existingByApp.gmail || {}) },
+    messages: { ...(existingByApp.messages || {}) },
+  };
+  const bucket = nextRoot[appKey];
+
+  const isGroup = Boolean(payload.isGroup && (payload.groupName || payload.compartmentTitle));
+  const compTitle = isGroup
+    ? String(payload.groupName || payload.compartmentTitle || 'Group Chat').trim()
+    : String(payload.compartmentTitle || payload.sender || payload.senderEmail || 'Contact').trim();
+  const itemSender = String(payload.sender || compTitle).trim();
+  const ts = Number(payload.timestamp) || Date.now();
+  const dateTime = payload.dateTime || formatFullNotiDateTime(ts);
+  const timeShort = payload.time || formatShortCallTimestamp(ts);
+  const body = String(payload.body || payload.summary || '').trim();
+  const itemId = payload.id || `n_${ts}`;
+
+  const prevGroup = bucket[compTitle] || {
+    compartmentTitle: compTitle,
+    isGroup,
+    groupName: isGroup ? compTitle : '',
+    senderEmail: payload.senderEmail || '',
+    items: [],
+  };
+  const prevItems = Array.isArray(prevGroup.items) ? [...prevGroup.items] : [];
+  const dup = prevItems.some(
+    (it) =>
+      (itemId && it.id === itemId) ||
+      (Math.abs((Number(it.timestamp) || 0) - ts) <= 5000 &&
+        String(it.summary || it.body || '').trim() === body &&
+        String(it.sender || '').toLowerCase() === itemSender.toLowerCase())
+  );
+  if (!dup) {
+    prevItems.unshift({
+      id: itemId,
+      sender: itemSender,
+      subject: payload.subject || '',
+      summary: body,
+      body,
+      otp: payload.otp || '',
+      time: timeShort,
+      dateTime,
+      timestamp: ts,
+      offlineSynced: Boolean(payload.offlineSynced),
+      deletedOnPhone: false,
+    });
+    prevItems.sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
+  }
+
+  bucket[compTitle] = {
+    ...prevGroup,
+    isGroup: prevGroup.isGroup || isGroup,
+    groupName: prevGroup.groupName || (isGroup ? compTitle : ''),
+    senderEmail: prevGroup.senderEmail || payload.senderEmail || '',
+    items: prevItems.slice(0, 80),
+  };
+  return nextRoot;
 }
