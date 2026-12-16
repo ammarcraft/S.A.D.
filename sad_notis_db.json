@@ -1847,6 +1847,24 @@
       "avatarUri": "",
       "items": [
         {
+          "id": "msg_1797422651202_ui26n",
+          "sender": "Councelling",
+          "senderEmail": "",
+          "to": "",
+          "time": "05:34 PM",
+          "dateTime": "16 Dec 2026, 5:34 pm",
+          "timestamp": 1797422651198,
+          "sourceTimestamp": 1797422651198,
+          "fingerprint": "whatsapp|uplift x events pune|please dont call!!!!!|1797422651198",
+          "subject": "Uplift X Events Pune",
+          "summary": "Please dont call!!!!!",
+          "fullBody": "",
+          "imapSynced": false,
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        },
+        {
           "id": "msg_1797422584333_f74dp",
           "sender": "Councelling",
           "senderEmail": "",

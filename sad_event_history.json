@@ -2919,6 +2919,26 @@
       "callSummary": null,
       "timestamp": 1797422648738,
       "offlineSynced": true
+    },
+    {
+      "id": "msg_1797422651202_ui26n",
+      "type": "NOTI_EVENT",
+      "app": "whatsapp",
+      "sender": "Councelling",
+      "senderName": "Councelling",
+      "compartmentTitle": "Uplift X Events Pune",
+      "isGroup": true,
+      "groupName": "Uplift X Events Pune",
+      "senderEmail": "",
+      "to": "",
+      "subject": "Uplift X Events Pune",
+      "body": "Please dont call!!!!!",
+      "fullBody": "Please dont call!!!!!",
+      "otp": "",
+      "date": "16 Dec 2026, 5:34 pm",
+      "dateTime": "16 Dec 2026, 5:34 pm",
+      "offlineSynced": false,
+      "timestamp": 1797422651198
     }
   ],
   "seen_fingerprints": [
@@ -3033,6 +3053,7 @@
     "whatsapp|uplift x events pune|pls dm - with your profile n full picture in which ur face should be visible|1797422584330",
     "whatsapp|uplift x events pune 2|pls dm - with your profile n full picture in which ur face should be visible|1797422597748",
     "whatsapp|whatsapp|checking for new messages|1797422646318",
-    "whatsapp|uplift x events pune 2|please dont call!!!!!|1797422646898"
+    "whatsapp|uplift x events pune 2|please dont call!!!!!|1797422646898",
+    "whatsapp|uplift x events pune|please dont call!!!!!|1797422651198"
   ]
 }
