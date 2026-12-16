@@ -1860,36 +1860,6 @@
       "dedupKey": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ dev shah ~|📷 ✨urgent requirement need 20 boys and 20 girls✨ event name :- iijs bharat signature 2027 date :-..."
     },
     {
-      "id": "call_1797422166193_341sz_IDLE",
-      "callId": "call_1797422166193_341sz",
-      "type": "IDLE",
-      "callType": "INCOMING",
-      "callState": "IDLE",
-      "app": "whatsapp",
-      "callSource": "WHATSAPP_CALL",
-      "callMedia": "VOICE",
-      "number": "",
-      "savedName": "Aryan & Aniket(IT)",
-      "registeredName": "",
-      "isUnsaved": false,
-      "sender": "Aryan & Aniket(IT)",
-      "senderEmail": "",
-      "subject": "IDLE (03m 53s)",
-      "body": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
-      "otp": "",
-      "duration": "03m 53s",
-      "callChat": [],
-      "callSummary": {
-        "tldr": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
-        "highlights": [
-          "Duration: 00m 00s",
-          "Enable Speakerphone or Live Caption for automatic transcript capture."
-        ]
-      },
-      "offlineSynced": true,
-      "timestamp": 1797422166193
-    },
-    {
       "id": "msg_1797422182157_sar39",
       "type": "NOTI_EVENT",
       "app": "whatsapp",

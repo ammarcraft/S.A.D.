@@ -119,46 +119,6 @@
       }
     ]
   },
-  "Aryan & Aniket(IT)": {
-    "key": "Aryan & Aniket(IT)",
-    "savedName": "Aryan & Aniket(IT)",
-    "callerName": "Aryan & Aniket(IT)",
-    "registeredName": "",
-    "number": "",
-    "isUnsaved": false,
-    "callSource": "WHATSAPP_CALL",
-    "callMedia": "VOICE",
-    "lastCallAt": 1797422166193,
-    "lastCallTime": "05:26 PM",
-    "logs": [
-      {
-        "id": "call_1797422166193_341sz_IDLE",
-        "callId": "call_1797422166193_341sz",
-        "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "05:26 PM",
-        "timestamp": 1797422166193,
-        "duration": "03m 53s",
-        "callState": "IDLE",
-        "callType": "INCOMING",
-        "callSource": "WHATSAPP_CALL",
-        "callMedia": "VOICE",
-        "number": "",
-        "savedName": "Aryan & Aniket(IT)",
-        "registeredName": "",
-        "isUnsaved": false,
-        "turns": [],
-        "callChat": [],
-        "callSummary": {
-          "tldr": "Call with Aryan & Aniket(IT) (00m 00s). No speech transcript captured.",
-          "highlights": [
-            "Duration: 00m 00s",
-            "Enable Speakerphone or Live Caption for automatic transcript capture."
-          ]
-        },
-        "offlineSynced": true
-      }
-    ]
-  },
   "Abhishek Thakre (IT) raisoni": {
     "key": "Abhishek Thakre (IT) raisoni",
     "savedName": "Abhishek Thakre (IT) raisoni",
