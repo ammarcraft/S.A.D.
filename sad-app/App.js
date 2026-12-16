@@ -291,6 +291,8 @@ function SadAppShell() {
   const commsBridge = useRealCommsBridge({
     isConnected: bridge.isConnected,
     sendAction: bridge.sendAction,
+    checkNotiDedup: bridge.checkNotiDedup,
+    clearNotiDedupCache: bridge.clearNotiDedupCache,
     isAccessEnabled,
     accessChangeSeq,
   });
