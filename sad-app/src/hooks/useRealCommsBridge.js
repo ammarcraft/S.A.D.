@@ -316,6 +316,8 @@ export function useRealCommsBridge({
 
   const callSessionRef = useRef(callSession);
   callSessionRef.current = callSession;
+  const activeCallBgRef = useRef({ active: false, callChat: [] });
+  const queueMutexRef = useRef(Promise.resolve());
 
   const lastToggleSeqRef = useRef(0);
   const discardUntilRef = useRef(0);
@@ -418,27 +420,53 @@ export function useRealCommsBridge({
     }
   }, [nativeModule]);
 
-  const enqueueOfflineStructuredEvent = useCallback(async (rawPayload) => {
-    const structured = buildStructuredOfflineEvent(rawPayload);
-    const list = await readOfflineQueue();
-    const next = [...list, structured].slice(-MAX_OFFLINE_QUEUE);
-    const len = await writeOfflineQueue(next);
-    setOfflineQueueCount(len);
-    return structured;
+  const runQueueSerialized = useCallback((fn) => {
+    const next = queueMutexRef.current.then(fn, fn);
+    queueMutexRef.current = next.catch(() => {});
+    return next;
   }, []);
 
-  const handleSyncAck = useCallback(async (ackMsg) => {
-    const ackedIds = Array.isArray(ackMsg?.syncedIds) && ackMsg.syncedIds.length > 0
-      ? new Set(ackMsg.syncedIds)
-      : new Set(inFlightBatchIdsRef.current);
-    inFlightBatchIdsRef.current = [];
-    if (ackedIds.size === 0) return;
+  const enqueueOfflineStructuredEvent = useCallback(
+    (rawPayload, { upsertById = false } = {}) =>
+      runQueueSerialized(async () => {
+        const structured = buildStructuredOfflineEvent(rawPayload);
+        const list = await readOfflineQueue();
+        let next;
+        if (upsertById && structured.id) {
+          const idx = list.findIndex((item) => item.id === structured.id);
+          if (idx >= 0) {
+            next = [...list];
+            next[idx] = structured;
+          } else {
+            next = [...list, structured];
+          }
+        } else {
+          next = [...list, structured];
+        }
+        const len = await writeOfflineQueue(next.slice(-MAX_OFFLINE_QUEUE));
+        setOfflineQueueCount(len);
+        return structured;
+      }),
+    [runQueueSerialized]
+  );
 
-    const current = await readOfflineQueue();
-    const remaining = current.filter((item) => !ackedIds.has(item.id));
-    const len = await writeOfflineQueue(remaining);
-    setOfflineQueueCount(len);
-  }, []);
+  const handleSyncAck = useCallback(
+    (ackMsg) =>
+      runQueueSerialized(async () => {
+        const ackedIds =
+          Array.isArray(ackMsg?.syncedIds) && ackMsg.syncedIds.length > 0
+            ? new Set(ackMsg.syncedIds)
+            : new Set(inFlightBatchIdsRef.current);
+        inFlightBatchIdsRef.current = [];
+        if (ackedIds.size === 0) return;
+
+        const current = await readOfflineQueue();
+        const remaining = current.filter((item) => !ackedIds.has(item.id));
+        const len = await writeOfflineQueue(remaining);
+        setOfflineQueueCount(len);
+      }),
+    [runQueueSerialized]
+  );
 
   const flushOfflineQueue = useCallback(async () => {
     if (
@@ -528,6 +556,16 @@ export function useRealCommsBridge({
           title: `${payload.savedName || payload.number || 'Caller'}`,
           body: payload.callSummary?.tldr || `${payload.registeredName || payload.number || 'Voice Line'} (${payload.duration || '00m 00s'})`.trim(),
         });
+      }
+
+      // Background / locked-screen guarantee: persist immediately to @sad_offline_event_queue without waiting for React UI renders
+      const isBg = AppState.currentState !== 'active';
+      if (isBg) {
+        await enqueueOfflineStructuredEvent(payload);
+        if (isConnectedRef.current && sendActionRef.current) {
+          sendActionRef.current(payload);
+        }
+        return true;
       }
 
       if (isConnectedRef.current && sendActionRef.current) {
@@ -660,25 +698,41 @@ export function useRealCommsBridge({
     setActiveSpeaker((prev) => (prev === 'ME' ? 'CALLER' : 'ME'));
   }, []);
 
-  const recordCallSpeechTurn = useCallback((speakerOverride, text, source = 'MIC') => {
-    if (!isAccessEnabledRef.current) return;
-    const clean = String(text || '').trim();
-    if (!clean) return;
-    const cur = callSessionRef.current;
-    if (!cur.active) return;
+  const recordCallSpeechTurn = useCallback(
+    (speakerOverride, text, source = 'MIC') => {
+      if (!isAccessEnabledRef.current) return;
+      const clean = String(text || '').trim();
+      if (!clean) return;
+      const cur = activeCallBgRef.current.active ? activeCallBgRef.current : callSessionRef.current;
+      const isBg = AppState.currentState !== 'active';
 
-    const resolvedSender =
-      speakerOverride === 'ME' || speakerOverride === 'Ammar' || speakerOverride === 'YOU'
-        ? 'ME'
-        : speakerOverride === 'CALLER'
-        ? 'CALLER'
-        : activeSpeakerRef.current;
+      if (!cur.active) {
+        if (source === 'LIVE_CAPTION' && isBg) {
+          enqueueOfflineStructuredEvent({
+            id: makeEventId('cap'),
+            action: 'NOTI_EVENT',
+            app: 'messages',
+            sender: 'Live Caption',
+            subject: 'Background Live Caption',
+            body: clean,
+            timestamp: Date.now(),
+          });
+        }
+        return;
+      }
 
-    const label = resolvedSender === 'ME' ? 'YOU' : cur.savedName || 'Caller';
-    setCallSession((prev) => {
-      if (!prev.active) return prev;
-      const last = prev.callChat[prev.callChat.length - 1];
-      if (last && last.sender === resolvedSender && last.text === clean) return prev;
+      const resolvedSender =
+        speakerOverride === 'ME' || speakerOverride === 'Ammar' || speakerOverride === 'YOU'
+          ? 'ME'
+          : speakerOverride === 'CALLER'
+          ? 'CALLER'
+          : activeSpeakerRef.current;
+
+      const label = resolvedSender === 'ME' ? 'YOU' : cur.savedName || 'Caller';
+      const existingChat = Array.isArray(cur.callChat) ? cur.callChat : [];
+      const prevLast = existingChat[existingChat.length - 1];
+      if (prevLast && prevLast.sender === resolvedSender && prevLast.text === clean) return;
+
       const nextTurn = {
         id: makeEventId('turn'),
         sender: resolvedSender,
@@ -687,13 +741,45 @@ export function useRealCommsBridge({
         source,
         timestamp: Date.now(),
       };
-      return { ...prev, callChat: [...prev.callChat, nextTurn] };
-    });
-  }, []);
+      const updatedChat = [...existingChat, nextTurn];
+      activeCallBgRef.current = { ...cur, callChat: updatedChat };
+
+      // Persist background call speech/caption turns directly to @sad_offline_event_queue without waiting for UI re-renders
+      if (isBg || !isConnectedRef.current) {
+        enqueueOfflineStructuredEvent(
+          {
+            id: `${cur.callId || 'call'}_BG_LIVE`,
+            callId: cur.callId || makeEventId('call'),
+            action: 'CALL_EVENT',
+            callState: cur.callState || 'OFFHOOK',
+            callType: cur.callType || 'INCOMING',
+            callSource: cur.callSource || 'SIM_CALL',
+            callMedia: cur.callMedia || 'VOICE',
+            savedName: cur.savedName || cur.number || 'Unsaved Caller',
+            registeredName: cur.registeredName || cur.number || 'Unsaved Caller ID',
+            number: cur.number || cur.phoneNumber || '',
+            isUnsaved: Boolean(cur.isUnsaved),
+            duration: cur.duration || '00m 00s',
+            callChat: updatedChat,
+            timestamp: Date.now(),
+          },
+          { upsertById: true }
+        );
+      }
+
+      setCallSession((prev) => {
+        if (!prev.active) return prev;
+        const last = prev.callChat[prev.callChat.length - 1];
+        if (last && last.sender === resolvedSender && last.text === clean) return prev;
+        return { ...prev, callChat: [...prev.callChat, nextTurn] };
+      });
+    },
+    [enqueueOfflineStructuredEvent]
+  );
 
   const finalizeActiveCall = useCallback(
     (overrideDurationSec = null, callTypeOverride = null, standaloneMeta = null) => {
-      const cur = callSessionRef.current;
+      const cur = activeCallBgRef.current.active ? activeCallBgRef.current : callSessionRef.current;
       if (!cur.active && !standaloneMeta) return;
 
       const base = cur.active
@@ -744,6 +830,7 @@ export function useRealCommsBridge({
 
       setLastCallSummaryRecord(finalRecord);
       setActiveSpeaker('ME');
+      activeCallBgRef.current = { active: false, callChat: [] };
       setCallSession({
         active: false,
         callId: '',
@@ -768,9 +855,10 @@ export function useRealCommsBridge({
 
   // Privacy cut-off resets active memory session & listeners while keeping @sad_offline_event_queue until PC ack
   useEffect(() => {
-    if (!isAccessEnabled) {
-      setLatestCommsAlert(null);
-      setCallSession({
+      if (!isAccessEnabled) {
+        setLatestCommsAlert(null);
+        activeCallBgRef.current = { active: false, callChat: [] };
+        setCallSession({
         active: false,
         callId: '',
         callState: 'IDLE',
@@ -852,7 +940,7 @@ export function useRealCommsBridge({
       }
       latestDialerHintRef.current = entry;
 
-      const cur = callSessionRef.current;
+      const cur = activeCallBgRef.current.active ? activeCallBgRef.current : callSessionRef.current;
       if (cur.active) {
         const resolvedName = savedFromContacts || hintName;
         const resolvedUnsaved = savedFromContacts ? false : cur.isUnsaved;
@@ -862,6 +950,15 @@ export function useRealCommsBridge({
         const nextNumber = cur.number || hintNumber;
         const nextReg = hintName || savedFromContacts || cur.registeredName || nextNumber;
         const nextType = hintCallType || cur.callType || 'INCOMING';
+        activeCallBgRef.current = {
+          ...cur,
+          callType: nextType,
+          number: nextNumber,
+          phoneNumber: nextNumber || cur.phoneNumber,
+          isUnsaved: savedFromContacts ? false : cur.isUnsaved,
+          registeredName: nextReg,
+          savedName: nextSaved || cur.savedName,
+        };
         setCallSession((prev) =>
           prev.active
             ? {
@@ -912,14 +1009,14 @@ export function useRealCommsBridge({
       const identity = resolveCallIdentity({ ...ev, callSource });
 
       if (status === 'RINGING' || status === 'OFFHOOK') {
-        const cur = callSessionRef.current;
+        const cur = activeCallBgRef.current.active ? activeCallBgRef.current : callSessionRef.current;
         const callId = (cur.active && cur.callId) ? cur.callId : makeEventId(callSource === 'WHATSAPP_CALL' ? 'wacall' : 'call');
         const nextCallType = ev.callType || (cur.active ? cur.callType : 'INCOMING');
         const nextConnectedAt = status === 'OFFHOOK' ? (cur.active && cur.connectedAt ? cur.connectedAt : Date.now()) : cur.connectedAt;
         const nextDuration = cur.active ? cur.duration || '00m 00s' : '00m 00s';
         const nextChat = cur.active ? cur.callChat : [];
 
-        setCallSession({
+        const nextSessionObj = {
           active: true,
           callId,
           callState: status,
@@ -934,7 +1031,9 @@ export function useRealCommsBridge({
           registeredName: identity.registeredName,
           duration: nextDuration,
           callChat: nextChat,
-        });
+        };
+        activeCallBgRef.current = nextSessionObj;
+        setCallSession(nextSessionObj);
 
         // Always emit CALL_EVENT (live to PC when connected, queued in @sad_offline_event_queue when offline)
         dispatchPayload({
@@ -1055,9 +1154,14 @@ export function useRealCommsBridge({
     });
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        // Keep background listeners & active call state running; zero teardown
+        return;
+      }
       if (nextState === 'active') {
         refreshContactsIndex();
         checkNativeNotificationAccess();
+        readOfflineQueue().then((list) => setOfflineQueueCount(list.length));
         if (nativeModule && typeof nativeModule.flushPendingEvents === 'function') {
           try {
             nativeModule.flushPendingEvents();
@@ -1145,6 +1249,7 @@ export function useRealCommsBridge({
     setLastCallSummaryRecord(null);
     setLatestCommsAlert(null);
     setActiveSpeaker('ME');
+    activeCallBgRef.current = { active: false, callChat: [] };
     setCallSession({
       active: false,
       callId: '',
