@@ -1158,7 +1158,12 @@ export function useRealCommsBridge({
             callChat: [],
           };
 
-      const startMs = Number(base.startTimeMs || base.connectedAt || 0);
+      const startMs = Number(
+        base.startTimeMs ||
+          base.connectedAt ||
+          (finalType !== 'MISSED' ? base.ringStartMs : 0) ||
+          0
+      );
       const finalType = callTypeOverride || base.callType || 'INCOMING';
       const finalState = finalType === 'MISSED' ? 'MISSED' : 'IDLE';
       let durationSec = 0;
@@ -1411,6 +1416,7 @@ export function useRealCommsBridge({
           callType: nextCallType,
           callSource,
           callMedia,
+          ringStartMs: cur.active && cur.ringStartMs ? cur.ringStartMs : Date.now(),
           connectedAt: nextConnectedAt,
           startTimeMs: nextConnectedAt,
           phoneNumber: identity.number || identity.registeredName,

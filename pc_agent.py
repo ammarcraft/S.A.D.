@@ -4,6 +4,7 @@ import ctypes
 import email as email_stdlib
 import html as html_stdlib
 import imaplib
+import io
 import ipaddress
 import json
 import os
@@ -16,6 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import wave
 from datetime import datetime
 from email.header import decode_header as mime_decode_header
 from email.utils import parsedate_to_datetime
@@ -87,7 +89,17 @@ try:
     from faster_whisper import WhisperModel
     WHISPER_AVAILABLE = True
 except Exception:
+    WhisperModel = None
     WHISPER_AVAILABLE = False
+
+try:
+    import sounddevice as sd
+    import numpy as np
+    SOUNDDEVICE_AVAILABLE = True
+except Exception:
+    sd = None
+    np = None
+    SOUNDDEVICE_AVAILABLE = False
 
 try:
     import speech_recognition as sr
@@ -96,18 +108,112 @@ except Exception:
     sr = None
     SR_AVAILABLE = False
 
+class WhisperCallTranscriber:
+    """
+    Non-blocking local speech-to-text using faster-whisper ("base", cpu, int8) in RAM
+    with sounddevice 16kHz mono float32 stream and speech_recognition / Windows SAPI fallback.
+    Zero audio files are written to disk during live or recap capture.
+    """
+
+    def __init__(self, model_size: str = "base"):
+        self.model_size = model_size
+        self._model = None
+        self._lock = threading.Lock()
+
+    def get_model(self):
+        if not WHISPER_AVAILABLE or WhisperModel is None:
+            return None
+        with self._lock:
+            if self._model is None:
+                self._model = WhisperModel(self.model_size, device="cpu", compute_type="int8")
+            return self._model
+
+    def float32_to_wav_bytes_ram(self, audio_f32, sample_rate: int = 16000) -> bytes:
+        if np is None or audio_f32 is None:
+            return b""
+        arr = np.asarray(audio_f32, dtype=np.float32).reshape(-1)
+        if arr.size == 0:
+            return b""
+        clipped = np.clip(arr, -1.0, 1.0)
+        pcm16 = (clipped * 32767.0).astype(np.int16)
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(pcm16.tobytes())
+        return buf.getvalue()
+
+    def transcribe_float32(self, audio_f32, sample_rate: int = 16000, speaker_split: bool = False):
+        if np is None or audio_f32 is None:
+            return ("", []) if speaker_split else ""
+        arr = np.asarray(audio_f32, dtype=np.float32).reshape(-1)
+        if arr.size < int(sample_rate * 0.25):
+            return ("", []) if speaker_split else ""
+        rms = float(np.sqrt(np.mean(arr * arr)))
+        if rms < 0.004:
+            return ("", []) if speaker_split else ""
+
+        turns = []
+        transcript = ""
+        model = None
+        try:
+            model = self.get_model()
+        except Exception:
+            model = None
+
+        if model is not None:
+            try:
+                segs, _ = model.transcribe(arr, beam_size=2, vad_filter=True, language="en")
+                seg_list = [s for s in segs if str(getattr(s, "text", "")).strip()]
+                transcript = " ".join(str(s.text).strip() for s in seg_list).strip()
+                if speaker_split and seg_list:
+                    prev_end = 0.0
+                    cur_is_me = False
+                    for s in seg_list:
+                        gap = float(getattr(s, "start", 0.0)) - prev_end
+                        if prev_end > 0 and gap >= 0.75:
+                            cur_is_me = not cur_is_me
+                        txt = str(s.text).strip()
+                        turns.append({
+                            "id": f"wsp_{int(time.time() * 1000)}_{len(turns)}",
+                            "sender": "ME" if cur_is_me else "CALLER",
+                            "speaker": "YOU" if cur_is_me else "SPEAKERPHONE",
+                            "source": "WHISPER_LIVE",
+                            "text": txt,
+                            "timestamp": int(time.time() * 1000) + len(turns) * 10,
+                            "time": datetime.now().strftime("%I:%M %p"),
+                        })
+                        prev_end = float(getattr(s, "end", prev_end))
+            except Exception:
+                transcript = ""
+
+        if not transcript:
+            wav_bytes = self.float32_to_wav_bytes_ram(arr, sample_rate)
+            if wav_bytes:
+                fb_txt, _ok = transcribe_voice_clip(wav_bytes, "wav")
+                transcript = re.sub(r"\s+", " ", str(fb_txt or "")).strip()
+                if speaker_split and transcript:
+                    turns.append({
+                        "id": f"sapi_{int(time.time() * 1000)}",
+                        "sender": "CALLER",
+                        "speaker": "SPEAKERPHONE",
+                        "source": "PC_DESK_MIC",
+                        "text": transcript,
+                        "timestamp": int(time.time() * 1000),
+                        "time": datetime.now().strftime("%I:%M %p"),
+                    })
+
+        return (transcript, turns) if speaker_split else transcript
+
+
+WHISPER_TRANSCRIBER = WhisperCallTranscriber("base")
 _WHISPER_MODEL = None
 _WHISPER_LOCK = threading.Lock()
 
 
 def get_whisper_model():
-    global _WHISPER_MODEL
-    if not WHISPER_AVAILABLE:
-        return None
-    with _WHISPER_LOCK:
-        if _WHISPER_MODEL is None:
-            _WHISPER_MODEL = WhisperModel("tiny.en", device="cpu", compute_type="int8")
-        return _WHISPER_MODEL
+    return WHISPER_TRANSCRIBER.get_model()
 
 
 def match_voice_command(text: str) -> str:
@@ -273,6 +379,10 @@ OUTBOX_SEQ = 0
 OUTBOX_TYPES = {"USERS_LIST", "SENSITIVITY_UPDATE", "VOICE_COMMAND_RESULT", "GAZE_ALERT", "TUNNEL_UPDATE"}
 ACTIVE_DESK_CALLS = {}
 ACTIVE_DESK_CALLS_LOCK = threading.Lock()
+ACTIVE_RECAP_SESSIONS = {}
+ACTIVE_RECAP_LOCK = threading.Lock()
+WHISPER_SAMPLE_RATE = 16000
+WHISPER_CHUNK_SEC = 6.0
 
 
 def _format_duration_sec(total_sec: int) -> str:
@@ -290,7 +400,7 @@ def _mci_send(cmd: str) -> int:
 
 
 def record_pc_mic_wav_chunk(chunk_sec: float = 4.0, stop_event: threading.Event = None) -> bytes:
-    """Record a mono 16kHz 16-bit WAV chunk from PC microphone using Windows MCI (no external deps)."""
+    """Fallback Windows MCI WAV recorder used only if sounddevice stream cannot open."""
     if not IS_WINDOWS or os.environ.get("SAD_DISABLE_DESK_MIC") == "1":
         return b""
     alias = f"sad_call_mic_{int(time.time() * 1000)}_{threading.get_ident()}"
@@ -329,9 +439,81 @@ def record_pc_mic_wav_chunk(chunk_sec: float = 4.0, stop_event: threading.Event 
     return b""
 
 
+def _transcribe_ram_audio_chunks(chunks: list, call_id: str, speaker_hint_idx: list):
+    if not chunks or np is None:
+        return
+    try:
+        audio_f32 = np.concatenate(chunks, axis=0).astype(np.float32).reshape(-1)
+    except Exception:
+        return
+    text, turns = WHISPER_TRANSCRIBER.transcribe_float32(audio_f32, WHISPER_SAMPLE_RATE, speaker_split=True)
+    if not turns and text:
+        is_me = (speaker_hint_idx[0] % 2 == 1)
+        speaker_hint_idx[0] += 1
+        turns = [{
+            "id": f"wsp_{int(time.time() * 1000)}_{speaker_hint_idx[0]}",
+            "sender": "ME" if is_me else "CALLER",
+            "speaker": "YOU" if is_me else "SPEAKERPHONE",
+            "source": "WHISPER_LIVE",
+            "text": text,
+            "timestamp": int(time.time() * 1000),
+            "time": datetime.now().strftime("%I:%M %p"),
+        }]
+    if turns:
+        with ACTIVE_DESK_CALLS_LOCK:
+            sess = ACTIVE_DESK_CALLS.get(call_id)
+            if sess is not None:
+                sess["desk_turns"].extend(turns)
+
+
 def _desk_call_capture_worker(call_id: str, stop_event: threading.Event):
+    if os.environ.get("SAD_DISABLE_DESK_MIC") == "1":
+        return
+    turn_counter = [0]
+    if SOUNDDEVICE_AVAILABLE and sd is not None and np is not None:
+        ram_lock = threading.Lock()
+        ram_chunks = []
+
+        def audio_cb(indata, _frames, _time_info, _status):
+            if stop_event.is_set():
+                return
+            try:
+                with ram_lock:
+                    ram_chunks.append(indata[:, 0].copy())
+            except Exception:
+                pass
+
+        try:
+            with sd.InputStream(
+                samplerate=WHISPER_SAMPLE_RATE,
+                channels=1,
+                dtype="float32",
+                blocksize=1600,
+                callback=audio_cb,
+            ):
+                last_flush = time.time()
+                while not stop_event.is_set() and not SHUTTING_DOWN:
+                    stop_event.wait(0.35)
+                    if time.time() - last_flush >= WHISPER_CHUNK_SEC or stop_event.is_set():
+                        with ram_lock:
+                            drained = ram_chunks[:]
+                            ram_chunks.clear()
+                        last_flush = time.time()
+                        if drained:
+                            _transcribe_ram_audio_chunks(drained, call_id, turn_counter)
+                # Final RAM drain after stop
+                with ram_lock:
+                    tail = ram_chunks[:]
+                    ram_chunks.clear()
+                if tail:
+                    _transcribe_ram_audio_chunks(tail, call_id, turn_counter)
+                return
+        except Exception:
+            pass
+
+    # Fallback MCI loop if sounddevice microphone cannot be opened
     while not stop_event.is_set() and not SHUTTING_DOWN:
-        wav_bytes = record_pc_mic_wav_chunk(chunk_sec=4.0, stop_event=stop_event)
+        wav_bytes = record_pc_mic_wav_chunk(chunk_sec=WHISPER_CHUNK_SEC, stop_event=stop_event)
         if not wav_bytes:
             if stop_event.wait(0.8):
                 break
@@ -342,10 +524,12 @@ def _desk_call_capture_worker(call_id: str, stop_event: threading.Event):
             text = ""
         clean = re.sub(r"\s+", " ", str(text or "")).strip()
         if clean:
+            is_me = (turn_counter[0] % 2 == 1)
+            turn_counter[0] += 1
             turn = {
                 "id": f"desk_{int(time.time() * 1000)}_{len(clean)}",
-                "sender": "CALLER",
-                "speaker": "SPEAKERPHONE",
+                "sender": "ME" if is_me else "CALLER",
+                "speaker": "YOU" if is_me else "SPEAKERPHONE",
                 "source": "PC_DESK_MIC",
                 "text": clean,
                 "timestamp": int(time.time() * 1000),
@@ -1034,6 +1218,167 @@ def _parse_ts_ms(val, default_now: bool = True) -> float:
                 pass
     return (time.time() * 1000.0) if default_now else 0.0
 
+def _call_dedup_fallback_key(contact_or_num: str, call_source: str, ts_ms: int) -> str:
+    c_norm = _norm_fp_segment(normalize_phone_10(contact_or_num) or contact_or_num)
+    s_norm = "WHATSAPP_CALL" if str(call_source or "").upper() == "WHATSAPP_CALL" else "SIM_CALL"
+    minute_bucket = int((_parse_ts_ms(ts_ms, default_now=False) or 0) // 60000)
+    return f"{c_norm}|{s_norm}|{minute_bucket}"
+
+
+def _is_call_event_entry(ev: dict) -> bool:
+    if not isinstance(ev, dict):
+        return False
+    ev_type = str(ev.get("type") or "").upper()
+    ev_app = str(ev.get("app") or "").lower()
+    return bool(
+        ev_app == "phone"
+        or ev.get("callSource")
+        or ev_type in ("RINGING", "OFFHOOK", "IDLE", "MISSED", "INCOMING", "OUTGOING", "ENDED", "CALL_EVENT", "CALL_STARTED", "CALL_ENDED")
+    )
+
+
+def deduplicate_calls() -> dict:
+    """
+    Startup cleanup for sad_event_history.json and sad_calls_db.json:
+    - Merges duplicates sharing callId or (normalizedContact + callSource + startMinute).
+    - Purges orphaned OFFHOOK/RINGING rows (00m 00s) that match a completed IDLE/ENDED call
+      or have invalid 00m 00s duration on non-MISSED calls.
+    """
+    env = _read_history_envelope()
+    raw_events = [ev for ev in env.get("events", []) if isinstance(ev, dict)]
+    other_events = []
+    call_by_slot = {}
+    slot_order = []
+    removed_events = 0
+
+    for ev in sorted(raw_events, key=lambda e: _parse_ts_ms(e.get("timestamp"), default_now=False)):
+        if not _is_call_event_entry(ev):
+            other_events.append(ev)
+            continue
+        ev_type = str(ev.get("type") or "").upper()
+        c_state = str(ev.get("callState") or ev_type).upper()
+        c_type = str(ev.get("callType") or ev.get("direction") or "").upper()
+        dur = str(ev.get("duration") or "00m 00s").strip() or "00m 00s"
+        is_orphaned_zero = (c_state in ("RINGING", "OFFHOOK", "CALL_STARTED") or (dur == "00m 00s" and c_state != "MISSED" and c_type != "MISSED"))
+        cid = str(ev.get("callId") or ev.get("id") or "").strip()
+        fb_key = _call_dedup_fallback_key(
+            ev.get("number") or ev.get("savedName") or ev.get("sender") or "",
+            ev.get("callSource") or ("WHATSAPP_CALL" if str(ev.get("app") or "").lower() == "whatsapp" else "SIM_CALL"),
+            ev.get("timestamp") or 0,
+        )
+        slot_key = cid or fb_key
+        if slot_key not in call_by_slot:
+            # Also match by fb_key across differing IDs within same minute
+            matched_slot = next((k for k, v in call_by_slot.items() if v["_fb_key"] == fb_key), None)
+            slot_key = matched_slot or slot_key
+
+        if is_orphaned_zero and not ev.get("callChat"):
+            if slot_key in call_by_slot:
+                removed_events += 1
+                continue
+            # Tentatively hold only until a completed record appears or purge at end
+        prev = call_by_slot.get(slot_key)
+        if prev is None:
+            call_by_slot[slot_key] = {**ev, "_fb_key": fb_key}
+            slot_order.append(slot_key)
+        else:
+            removed_events += 1
+            prev_dur = str(prev.get("duration") or "00m 00s")
+            prev_state = str(prev.get("callState") or "").upper()
+            keep_new = (
+                (dur != "00m 00s" and prev_dur == "00m 00s")
+                or (c_state in ("IDLE", "ENDED", "CALL_ENDED", "MISSED") and prev_state in ("RINGING", "OFFHOOK", "CALL_STARTED"))
+                or (_parse_ts_ms(ev.get("timestamp"), False) >= _parse_ts_ms(prev.get("timestamp"), False) and (dur != "00m 00s" or prev_dur == "00m 00s"))
+            )
+            merged_turns = merge_and_dedupe_turns(prev.get("callChat") or [], ev.get("callChat") or [])
+            chosen = {**(prev if not keep_new else ev)}
+            if dur != "00m 00s":
+                chosen["duration"] = dur
+            elif prev_dur != "00m 00s":
+                chosen["duration"] = prev_dur
+            if merged_turns:
+                chosen["callChat"] = merged_turns
+            chosen["_fb_key"] = fb_key
+            call_by_slot[slot_key] = chosen
+
+    kept_calls = []
+    for k in slot_order:
+        v = call_by_slot[k]
+        v.pop("_fb_key", None)
+        c_state = str(v.get("callState") or v.get("type") or "").upper()
+        c_type = str(v.get("callType") or v.get("direction") or "").upper()
+        dur = str(v.get("duration") or "00m 00s").strip() or "00m 00s"
+        if (c_state in ("RINGING", "OFFHOOK", "CALL_STARTED") or dur == "00m 00s") and c_state != "MISSED" and c_type != "MISSED" and not v.get("callChat"):
+            removed_events += 1
+            continue
+        kept_calls.append(v)
+
+    merged_history = sorted(other_events + kept_calls, key=lambda e: _parse_ts_ms(e.get("timestamp"), default_now=False))
+    if removed_events > 0 or len(merged_history) != len(raw_events):
+        save_event_history(merged_history, seen_fingerprints=env.get("seen_fingerprints"), seen_dedup_keys=env.get("seen_dedup_keys"))
+
+    calls = load_calls()
+    removed_logs = 0
+    for ck, entry in list(calls.items()):
+        if not isinstance(entry, dict) or not isinstance(entry.get("logs"), list):
+            continue
+        logs_by_slot = {}
+        log_order = []
+        for item in sorted(entry["logs"], key=lambda x: float(x.get("timestamp") or 0)):
+            if not isinstance(item, dict):
+                continue
+            c_state = str(item.get("callState") or "").upper()
+            c_type = str(item.get("callType") or "").upper()
+            dur = str(item.get("duration") or "00m 00s").strip() or "00m 00s"
+            cid = str(item.get("callId") or item.get("id") or "").strip()
+            fb_key = _call_dedup_fallback_key(
+                entry.get("number") or entry.get("savedName") or ck,
+                item.get("callSource") or entry.get("callSource") or "SIM_CALL",
+                item.get("timestamp") or 0,
+            )
+            sk = cid or fb_key
+            matched = next((ek for ek, ev_l in logs_by_slot.items() if ek == sk or ev_l["_fb"] == fb_key), None)
+            sk = matched or sk
+            prev = logs_by_slot.get(sk)
+            if prev is None:
+                logs_by_slot[sk] = {**item, "_fb": fb_key}
+                log_order.append(sk)
+            else:
+                removed_logs += 1
+                prev_dur = str(prev.get("duration") or "00m 00s")
+                prev_state = str(prev.get("callState") or "").upper()
+                take_new = (dur != "00m 00s" and prev_dur == "00m 00s") or (c_state in ("IDLE", "ENDED", "MISSED") and prev_state in ("RINGING", "OFFHOOK", "CALL_STARTED"))
+                chosen = {**(item if take_new else prev)}
+                if dur != "00m 00s":
+                    chosen["duration"] = dur
+                elif prev_dur != "00m 00s":
+                    chosen["duration"] = prev_dur
+                merged_turns = merge_and_dedupe_turns(prev.get("callChat") or prev.get("turns") or [], item.get("callChat") or item.get("turns") or [])
+                if merged_turns:
+                    chosen["callChat"] = merged_turns
+                    chosen["turns"] = merged_turns
+                chosen["_fb"] = fb_key
+                logs_by_slot[sk] = chosen
+        cleaned_logs = []
+        for sk in log_order:
+            it = logs_by_slot[sk]
+            it.pop("_fb", None)
+            c_state = str(it.get("callState") or "").upper()
+            c_type = str(it.get("callType") or "").upper()
+            dur = str(it.get("duration") or "00m 00s").strip() or "00m 00s"
+            if (c_state in ("RINGING", "OFFHOOK", "CALL_STARTED") or dur == "00m 00s") and c_state != "MISSED" and c_type != "MISSED" and not (it.get("callChat") or it.get("turns")):
+                removed_logs += 1
+                continue
+            cleaned_logs.append(it)
+        cleaned_logs.sort(key=lambda x: float(x.get("timestamp") or 0), reverse=True)
+        entry["logs"] = cleaned_logs
+        if not cleaned_logs:
+            calls.pop(ck, None)
+    if removed_logs > 0:
+        save_calls(calls)
+    return {"removedEvents": removed_events, "removedLogs": removed_logs}
+
+
 def append_event_history(entry: dict):
     if not isinstance(entry, dict):
         return
@@ -1043,7 +1388,40 @@ def append_event_history(entry: dict):
     if cid:
         existing_idx = next((i for i, e in enumerate(events) if e.get("callId") == cid), None)
         if existing_idx is not None:
+            prev_turns = events[existing_idx].get("callChat") or []
+            new_turns = entry.get("callChat") or []
+            merged_turns = merge_and_dedupe_turns(prev_turns, new_turns) if (prev_turns or new_turns) else []
             events[existing_idx] = {**events[existing_idx], **entry}
+            if merged_turns:
+                events[existing_idx]["callChat"] = merged_turns
+            events.sort(key=lambda x: _parse_ts_ms(x.get("timestamp"), default_now=False))
+            save_event_history(events[-500:])
+            return
+    if _is_call_event_entry(entry):
+        fb_new = _call_dedup_fallback_key(
+            entry.get("number") or entry.get("savedName") or entry.get("sender") or "",
+            entry.get("callSource") or ("WHATSAPP_CALL" if str(entry.get("app") or "").lower() == "whatsapp" else "SIM_CALL"),
+            entry.get("timestamp") or 0,
+        )
+        fb_idx = next(
+            (
+                i for i, e in enumerate(events)
+                if _is_call_event_entry(e)
+                and _call_dedup_fallback_key(
+                    e.get("number") or e.get("savedName") or e.get("sender") or "",
+                    e.get("callSource") or ("WHATSAPP_CALL" if str(e.get("app") or "").lower() == "whatsapp" else "SIM_CALL"),
+                    e.get("timestamp") or 0,
+                ) == fb_new
+            ),
+            None,
+        )
+        if fb_idx is not None:
+            prev_turns = events[fb_idx].get("callChat") or []
+            new_turns = entry.get("callChat") or []
+            merged_turns = merge_and_dedupe_turns(prev_turns, new_turns) if (prev_turns or new_turns) else []
+            events[fb_idx] = {**events[fb_idx], **entry}
+            if merged_turns:
+                events[fb_idx]["callChat"] = merged_turns
             events.sort(key=lambda x: _parse_ts_ms(x.get("timestamp"), default_now=False))
             save_event_history(events[-500:])
             return
@@ -1737,6 +2115,27 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     background: #151820; border: 1px solid var(--border); border-radius: 8px;
     padding: 12px; margin-bottom: 10px;
   }
+  .call-tree-card {
+    flex: 1; background: #111622; border: 1px solid rgba(245, 158, 11, 0.34);
+    border-radius: 9px; overflow: hidden; transition: border-color 0.15s ease;
+  }
+  .call-tree-card:hover { border-color: #F59E0B; }
+  .call-tree-row-btn {
+    width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 10px 12px; background: transparent; border: none; color: var(--text);
+    cursor: pointer; text-align: left; font-family: inherit;
+  }
+  .call-dir-badge {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 900;
+    padding: 2px 8px; border-radius: 5px; letter-spacing: 0.3px;
+  }
+  .call-dir-in { color: #00F0FF; border: 1px solid rgba(0,240,255,0.45); background: rgba(0,240,255,0.10); }
+  .call-dir-out { color: #F59E0B; border: 1px solid rgba(245,158,11,0.5); background: rgba(245,158,11,0.12); }
+  .call-dir-miss { color: #E57373; border: 1px solid rgba(229,115,115,0.5); background: rgba(229,115,115,0.12); }
+  .call-drawer {
+    border-top: 1px solid #243044; background: #0B0F17; padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
   .session-head {
     display: flex; justify-content: space-between; align-items: center;
     border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-bottom: 10px;
@@ -2107,6 +2506,52 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   let activeModalContactKey = null;
   let activeCallChannelTab = "SIM";
+  let expandedCallId = "";
+  let whisperRecapCallId = "";
+
+  function toggleCallDrawer(encodedCid) {
+    const cid = decodeURIComponent(encodedCid || "");
+    expandedCallId = expandedCallId === cid ? "" : cid;
+    renderCallModalBody();
+  }
+
+  async function toggleWhisperRecap(encodedCid, btnEl) {
+    const cid = decodeURIComponent(encodedCid || "");
+    if (!cid) return;
+    const isRecordingThis = whisperRecapCallId === cid;
+    const action = isRecordingThis ? "stop" : "start";
+    if (!isRecordingThis) {
+      whisperRecapCallId = cid;
+      if (btnEl) {
+        btnEl.textContent = "[⏹ STOP & SUMMARIZE]";
+        btnEl.className = "btn coral small";
+      }
+    } else {
+      whisperRecapCallId = "";
+      if (btnEl) btnEl.textContent = "[TRANSCRIBING WHISPER...]";
+    }
+    try {
+      const res = await fetch("/api/whisper-recap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callId: cid, action })
+      });
+      const json = await res.json();
+      if (action === "stop") {
+        fetch("/api/comms").then(r => r.json()).then(state => {
+          callsData = state.calls || callsData;
+          renderCallsGrid();
+          renderCallModalBody();
+        }).catch(() => {});
+      } else if (json && !json.ok) {
+        whisperRecapCallId = "";
+        renderCallModalBody();
+      }
+    } catch (_e) {
+      whisperRecapCallId = "";
+      renderCallModalBody();
+    }
+  }
 
   async function saveCallerName(encodedNumber, encodedKey, inputId, btnEl) {
     const inp = document.getElementById(inputId);
@@ -2246,59 +2691,116 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     }
 
     const grouped = {};
-    filteredLogs.forEach(log => {
-      const d = log.dateLabel || "TODAY";
-      if (!grouped[d]) grouped[d] = [];
-      grouped[d].push(log);
+    const orderedLogs = [...filteredLogs].sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+    orderedLogs.forEach(log => {
+      const dayLbl = log.dateLabel || formatNotiDayLabel(log.timestamp || Date.now());
+      if (!grouped[dayLbl]) grouped[dayLbl] = [];
+      grouped[dayLbl].push(log);
     });
 
     const accentColor = activeCallChannelTab === "WHATSAPP" ? "#25D366" : "#00F0FF";
-    let html = "";
-    Object.keys(grouped).forEach(dateLabel => {
-      html += `<div class="date-divider">${escHtml(dateLabel)}</div>`;
-      grouped[dateLabel].forEach(sess => {
+    const html = Object.keys(grouped).map(dayLabel => {
+      const dayItems = grouped[dayLabel] || [];
+      const countLbl = `${dayItems.length} ${dayItems.length === 1 ? "Call" : "Calls"}`;
+      const rowsHtml = dayItems.map((sess, idx) => {
+        const isLast = idx === dayItems.length - 1;
+        const cid = String(sess.callId || sess.id || `call_${idx}`);
+        const encCid = encodeURIComponent(cid);
+        const isExpanded = expandedCallId === cid;
+        const trunkDiv = !isLast ? `<div class="noti-tree-trunk"></div>` : "";
+        const curveSvg = `
+          <svg width="42" height="36" viewBox="0 0 42 36" style="position:absolute; left:0; top:0; overflow:visible;">
+            <path d="M 21 0 L 21 12 Q 21 24 33 24 L 41 24" stroke="rgba(245,158,11,0.35)" stroke-width="5" stroke-linecap="round" fill="none" />
+            <path d="M 21 0 L 21 12 Q 21 24 33 24 L 41 24" stroke="#F59E0B" stroke-width="1.8" stroke-linecap="round" fill="none" />
+            <circle cx="41" cy="24" r="5" fill="rgba(245,158,11,0.35)" />
+            <circle cx="41" cy="24" r="2.8" fill="#F59E0B" />
+          </svg>
+        `;
+
+        const dirRaw = String(sess.callType || "").toUpperCase();
+        const isMiss = dirRaw === "MISSED" || String(sess.callState || "").toUpperCase() === "MISSED";
+        const isOut = dirRaw === "OUTGOING";
+        const dirClass = isMiss ? "call-dir-miss" : isOut ? "call-dir-out" : "call-dir-in";
+        const dirText = isMiss ? "Missed ✕" : isOut ? "Outgoing ↗" : "Incoming ↙";
+        const callTimeStr = String(sess.time || "--:--").toLowerCase();
         const turnsList = sess.callChat || sess.turns || [];
-        const bubbles = turnsList.map(t => {
-          const isMe = t.sender === "ME" || ["ammar", "you"].includes((t.speaker || "").toLowerCase());
-          return `
-            <div class="bubble-row ${isMe ? 'right' : 'left'}">
-              <div class="bubble ${isMe ? 'ammar' : 'caller'}">
-                <strong>${isMe ? 'YOU' : escHtml(formatCallerDisplay(contact).title || "Caller")}:</strong> ${escHtml(t.text)}
+        const hasDetails = turnsList.length > 0 || Boolean(sess.callSummary && sess.callSummary.tldr);
+        const transcriptDot = hasDetails
+          ? `<span style="color:#F59E0B; font-size:10px; font-weight:bold; border:1px solid rgba(245,158,11,0.45); background:rgba(245,158,11,0.12); padding:1px 6px; border-radius:4px;">TRANSCRIPT</span>`
+          : "";
+
+        let drawerHtml = "";
+        if (isExpanded) {
+          const bubbles = turnsList.map(t => {
+            const isMe = t.sender === "ME" || ["ammar", "you"].includes((t.speaker || "").toLowerCase());
+            return `
+              <div class="bubble-row ${isMe ? 'right' : 'left'}">
+                <div class="bubble ${isMe ? 'ammar' : 'caller'}">
+                  <strong>${isMe ? 'YOU' : escHtml(formatCallerDisplay(contact).title || "Caller")}:</strong> ${escHtml(t.text)}
+                </div>
+              </div>
+            `;
+          }).join("");
+          const sum = sess.callSummary;
+          const bullets = sum && Array.isArray(sum.highlights) ? sum.highlights.map(h => `<li>${escHtml(h)}</li>`).join("") : "";
+          const sumHtml = sum ? `
+            <div style="padding:8px 10px; border-radius:6px; background:rgba(0,240,255,0.08); border:1px solid rgba(0,240,255,0.4); font-size:11px;">
+              <div style="color:#00F0FF; font-weight:bold; margin-bottom:3px;">CALL SUMMARY // TL;DR</div>
+              <div style="color:var(--text); margin-bottom:4px;">${escHtml(sum.tldr || "")}</div>
+              ${bullets ? `<ul style="margin:0; padding-left:16px; color:var(--muted);">${bullets}</ul>` : ""}
+            </div>
+          ` : "";
+          const isRecThis = whisperRecapCallId === cid;
+          drawerHtml = `
+            <div class="call-drawer" id="callDrawer_${escHtml(cid)}">
+              <div class="chat-stream">${bubbles || '<span class="kpi-sub">No live transcript captured for this call yet. Use Whisper Recap below to record a quick spoken summary.</span>'}</div>
+              ${sumHtml}
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:2px;">
+                <button class="btn ${isRecThis ? 'coral' : 'amber'} small" onclick="event.stopPropagation(); toggleWhisperRecap('${encCid}', this)">
+                  ${isRecThis ? '[⏹ STOP & SUMMARIZE]' : '[🎙️ WHISPER VOICE SUMMARY]'}
+                </button>
+                ${sess.offlineSynced ? '<span style="font-size:9px; color:var(--amber); border:1px solid rgba(244,162,97,0.5); padding:2px 6px; border-radius:4px;">OFFLINE SYNCED</span>' : ''}
               </div>
             </div>
           `;
-        }).join("");
-        const sum = sess.callSummary;
-        const bullets = sum && Array.isArray(sum.highlights) ? sum.highlights.map(h => `<li>${escHtml(h)}</li>`).join("") : "";
-        const sumHtml = sum ? `
-          <div style="margin-top:8px; padding:8px; border-radius:6px; background:rgba(0,240,255,0.08); border:1px solid rgba(0,240,255,0.4); font-size:11px;">
-            <div style="color:#00F0FF; font-weight:bold; margin-bottom:3px;">CALL SUMMARY // TL;DR</div>
-            <div style="color:var(--text); margin-bottom:4px;">${escHtml(sum.tldr || "")}</div>
-            ${bullets ? `<ul style="margin:0; padding-left:16px; color:var(--muted);">${bullets}</ul>` : ""}
-          </div>
-        ` : "";
-        const mediaNote = activeCallChannelTab === "WHATSAPP"
-          ? ` • ${sess.callMedia === "VIDEO" ? "Video" : "Voice"}`
-          : "";
-        const dirLabel = String(sess.callType || "").toUpperCase();
-        const dirBadge = dirLabel
-          ? `<span style="border:1px solid ${dirLabel === 'OUTGOING' ? '#00F0FF' : dirLabel === 'MISSED' ? '#E57373' : '#34D399'}; color:${dirLabel === 'OUTGOING' ? '#00F0FF' : dirLabel === 'MISSED' ? '#E57373' : '#34D399'}; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:900; margin-left:6px;">${escHtml(dirLabel)}</span>`
-          : "";
-        const offBadge = sess.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 6px; border-radius:4px; font-size:9px; font-weight:bold; margin-left:6px;">OFFLINE SYNCED</span>` : "";
-        html += `
-          <div class="call-session-card" style="background:#111622; border-color:#243044;">
-            <div class="session-head">
-              <span>${escHtml(sess.time || "--:--")}${mediaNote} (${escHtml(sess.callState || "IDLE")})${dirBadge}${offBadge}</span>
-              <span style="color:${accentColor}; font-weight:bold;">DURATION: ${escHtml(sess.duration || "00m 00s")}</span>
+        }
+
+        return `
+          <div class="noti-tree-row">
+            <div class="noti-tree-gutter">
+              ${trunkDiv}
+              ${curveSvg}
             </div>
-            <div class="chat-stream">${bubbles || '<span class="kpi-sub">Call connected — no speech transcript captured.</span>'}</div>
-            ${sumHtml}
+            <div class="call-tree-card">
+              <button class="call-tree-row-btn" onclick="toggleCallDrawer('${encCid}')">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span class="call-dir-badge ${dirClass}">${dirText}</span>
+                  <span style="font-size:12px; color:#E6E8EC; font-weight:bold;">${escHtml(callTimeStr)}</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+                  ${transcriptDot}
+                  <span style="color:${accentColor}; font-size:11.5px; font-weight:bold;">Duration: ${escHtml(sess.duration || "00m 00s")}</span>
+                  <span style="color:var(--muted); font-size:12px;">${isExpanded ? '▾' : '▸'}</span>
+                </div>
+              </button>
+              ${drawerHtml}
+            </div>
           </div>
         `;
-      });
-    });
+      }).join("");
 
-    document.getElementById("modalSessionsBody").innerHTML = html;
+      return `
+        <div class="noti-day-comp" style="margin-bottom:12px;">
+          <div class="noti-day-head">
+            <div class="noti-day-title"><span class="noti-day-dot"></span><span>${escHtml(dayLabel)}</span></div>
+            <span class="noti-day-pill">${escHtml(countLbl)}</span>
+          </div>
+          <div class="noti-day-msgs">${rowsHtml}</div>
+        </div>
+      `;
+    }).join("");
+
+    document.getElementById("modalSessionsBody").innerHTML = `<div class="noti-tree-list">${html}</div>`;
   }
 
   function openCallModal(encodedKey, preserveTab) {
