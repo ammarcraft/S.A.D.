@@ -8,6 +8,24 @@
       "avatarUri": "",
       "items": [
         {
+          "id": "msg_1797422338475_jczyp",
+          "sender": "~ krishu😎",
+          "senderEmail": "",
+          "to": "",
+          "time": "05:28 PM",
+          "dateTime": "16 Dec 2026, 5:28 pm",
+          "timestamp": 1797422338473,
+          "sourceTimestamp": 1797422338473,
+          "fingerprint": "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 sent a photo|1797422338473",
+          "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+          "summary": "📷 Sent a photo",
+          "fullBody": "",
+          "imapSynced": false,
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        },
+        {
           "id": "msg_1797422251145_s8588",
           "sender": "~ krishu😎",
           "senderEmail": "",
@@ -1676,6 +1694,24 @@
       "avatarUri": "",
       "items": [
         {
+          "id": "msg_1797422338527_l00gr",
+          "sender": "Councelling",
+          "senderEmail": "",
+          "to": "",
+          "time": "05:28 PM",
+          "dateTime": "16 Dec 2026, 5:28 pm",
+          "timestamp": 1797422338525,
+          "sourceTimestamp": 1797422338525,
+          "fingerprint": "whatsapp|uplift x events pune 2|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai mills , pune job role - registration, guest engagement and photo op dress code - black formals with blazer pay - 1000 3 girls & 1 boy it’s ‘reno run event’ for oppo in the morning. basically, one girl will be at the registration, two girls will be carrying the new smartphone so that people can engage with it and use its features and one boy will be at a photo op christmas tree. contact-9685954663|1797422338525",
+          "subject": "Uplift X Events Pune 2",
+          "summary": "Event Name - Reno Run Event Event Date - 25th December Event Time - 6am to 12pm Location - ACAI M...",
+          "fullBody": "",
+          "imapSynced": false,
+          "otp": "1000",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        },
+        {
           "id": "msg_1797422254275_bf39d",
           "sender": "Councelling",
           "senderEmail": "",
@@ -1702,6 +1738,24 @@
       "senderEmail": "",
       "avatarUri": "",
       "items": [
+        {
+          "id": "msg_1797422338578_258s9",
+          "sender": "Councelling",
+          "senderEmail": "",
+          "to": "",
+          "time": "05:28 PM",
+          "dateTime": "16 Dec 2026, 5:28 pm",
+          "timestamp": 1797422338572,
+          "sourceTimestamp": 1797422338572,
+          "fingerprint": "whatsapp|uplift x events pune|event name - reno run event event date - 25th december event time - 6am to 12pm location - acai mills , pune job role - registration, guest engagement and photo op dress code - black formals with blazer pay - 1000 3 girls & 1 boy it’s ‘reno run event’ for oppo in the morning. basically, one girl will be at the registration, two girls will be carrying the new smartphone so that people can engage with it and use its features and one boy will be at a photo op christmas tree. contact-9685954663|1797422338572",
+          "subject": "Uplift X Events Pune",
+          "summary": "Event Name - Reno Run Event Event Date - 25th December Event Time - 6am to 12pm Location - ACAI M...",
+          "fullBody": "",
+          "imapSynced": false,
+          "otp": "1000",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        },
         {
           "id": "msg_1797422279470_ufrcz",
           "sender": "Councelling",
