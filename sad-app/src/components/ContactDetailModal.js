@@ -160,6 +160,7 @@ export default function ContactDetailModal({
               displayedLogs.map((sess, idx) => {
                 const turns = Array.isArray(sess.callChat) ? sess.callChat : [];
                 const sum = sess.callSummary || null;
+                const callDir = String(sess.callType || '').toUpperCase();
                 const mediaSubtle =
                   activeTab === 'WHATSAPP'
                     ? ` • ${sess.callMedia === 'VIDEO' ? 'Video' : 'Voice'}`
@@ -170,10 +171,50 @@ export default function ContactDetailModal({
                     style={styles.sessionCard}
                   >
                     <View style={styles.sessionHead}>
-                      <Text style={styles.sessionMeta}>
-                        {sess.time || '--:--'}
-                        {mediaSubtle} • {sess.callState || 'IDLE'}
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, flexWrap: 'wrap' }}>
+                        <Text style={styles.sessionMeta}>
+                          {sess.time || '--:--'}
+                          {mediaSubtle} • {sess.callState || 'IDLE'}
+                        </Text>
+                        {Boolean(callDir) && (
+                          <View
+                            style={{
+                              borderWidth: 1,
+                              borderRadius: 4,
+                              paddingHorizontal: 5,
+                              paddingVertical: 1,
+                              borderColor:
+                                callDir === 'OUTGOING'
+                                  ? '#00F0FF'
+                                  : callDir === 'MISSED'
+                                  ? '#E57373'
+                                  : '#34D399',
+                              backgroundColor:
+                                callDir === 'OUTGOING'
+                                  ? 'rgba(0,240,255,0.12)'
+                                  : callDir === 'MISSED'
+                                  ? 'rgba(229,115,115,0.12)'
+                                  : 'rgba(52,211,153,0.12)',
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 7.5,
+                                fontFamily: 'monospace',
+                                fontWeight: '900',
+                                color:
+                                  callDir === 'OUTGOING'
+                                    ? '#00F0FF'
+                                    : callDir === 'MISSED'
+                                    ? '#E57373'
+                                    : '#34D399',
+                              }}
+                            >
+                              {callDir}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
                       <Text
                         style={[
                           styles.sessionDuration,
