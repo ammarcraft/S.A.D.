@@ -821,6 +821,15 @@
             "text": "Okay, take it up.",
             "timestamp": 1797427445637,
             "time": "06:54 PM"
+          },
+          {
+            "id": "recap_1797427533346",
+            "sender": "ME",
+            "speaker": "YOU",
+            "source": "WHISPER_RECAP",
+            "text": "Hello, how are you?",
+            "timestamp": 1797427533346,
+            "time": "06:55 PM"
           }
         ],
         "callChat": [
@@ -913,13 +922,24 @@
             "text": "Okay, take it up.",
             "timestamp": 1797427445637,
             "time": "06:54 PM"
+          },
+          {
+            "id": "recap_1797427533346",
+            "sender": "ME",
+            "speaker": "YOU",
+            "source": "WHISPER_RECAP",
+            "text": "Hello, how are you?",
+            "timestamp": 1797427533346,
+            "time": "06:55 PM"
           }
         ],
         "callSummary": {
-          "tldr": "Call with Devang (IT) (00m 53s). No speech transcript captured.",
+          "tldr": "Devang (IT) (00m 53s): It has — You: Hello, how are you?",
           "highlights": [
-            "Duration: 00m 53s",
-            "Enable Speakerphone or Live Caption for automatic transcript capture."
+            "Devang (IT): I think I'm going to say something today.",
+            "Devang (IT): Today we are going to make a tomato burger at the offer.",
+            "Devang (IT): It has",
+            "Devang (IT): Hello."
           ]
         },
         "offlineSynced": false
