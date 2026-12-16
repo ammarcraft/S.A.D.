@@ -2808,6 +2808,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     const contact = callsData[key];
     if (!contact) return;
     activeModalContactKey = key;
+    expandedCallId = "";
     const last = (contact.logs && contact.logs[0]) || {};
     if (!preserveTab) {
       activeCallChannelTab = last.callSource === "WHATSAPP_CALL" ? "WHATSAPP" : "SIM";
@@ -3760,10 +3761,160 @@ async def start_aiohttp_site():
         await perform_clear_all()
         return aiohttp_web.json_response({"ok": True, "cleared": True})
 
+    async def handle_whisper_recap(request):
+        try:
+            data = await request.json()
+        except Exception:
+            try:
+                raw_txt = await request.text()
+                data = json.loads(raw_txt) if raw_txt.strip() else {}
+            except Exception:
+                data = {}
+        cid = str(data.get("callId") or "").strip()
+        act = str(data.get("action") or "start").strip().lower()
+        if not cid:
+            return aiohttp_web.json_response({"ok": False, "error": "Missing callId"}, status=400)
+
+        if act == "start":
+            if os.environ.get("SAD_DISABLE_DESK_MIC") == "1" or not SOUNDDEVICE_AVAILABLE or sd is None or np is None:
+                with ACTIVE_RECAP_LOCK:
+                    ACTIVE_RECAP_SESSIONS[cid] = {
+                        "started_at": time.time(),
+                        "chunks": [],
+                        "stream": None,
+                        "mock": True,
+                    }
+                return aiohttp_web.json_response({"ok": True, "recording": True, "callId": cid, "mode": "RAM"})
+
+            chunks = []
+            lock = threading.Lock()
+            def recap_cb(indata, _frames, _time_info, _status):
+                try:
+                    with lock:
+                        chunks.append(indata[:, 0].copy())
+                except Exception:
+                    pass
+            try:
+                stream = sd.InputStream(
+                    samplerate=WHISPER_SAMPLE_RATE,
+                    channels=1,
+                    dtype="float32",
+                    blocksize=1600,
+                    callback=recap_cb,
+                )
+                stream.start()
+                with ACTIVE_RECAP_LOCK:
+                    prev = ACTIVE_RECAP_SESSIONS.pop(cid, None)
+                    if prev and prev.get("stream") is not None:
+                        try:
+                            prev["stream"].stop()
+                            prev["stream"].close()
+                        except Exception:
+                            pass
+                    ACTIVE_RECAP_SESSIONS[cid] = {
+                        "started_at": time.time(),
+                        "chunks": chunks,
+                        "lock": lock,
+                        "stream": stream,
+                    }
+                return aiohttp_web.json_response({"ok": True, "recording": True, "callId": cid})
+            except Exception as err:
+                return aiohttp_web.json_response({"ok": False, "error": str(err)}, status=500)
+
+        # STOP -> transcribe RAM audio via WhisperCallTranscriber (or recapText if supplied) and attach to callId
+        with ACTIVE_RECAP_LOCK:
+            sess = ACTIVE_RECAP_SESSIONS.pop(cid, None)
+        stream = (sess or {}).get("stream")
+        if stream is not None:
+            try:
+                stream.stop()
+                stream.close()
+            except Exception:
+                pass
+        transcript = re.sub(r"\s+", " ", str(data.get("recapText") or "")).strip()
+        if not transcript and sess and np is not None:
+            lock = sess.get("lock")
+            raw_chunks = []
+            if lock:
+                with lock:
+                    raw_chunks = list(sess.get("chunks") or [])
+            else:
+                raw_chunks = list(sess.get("chunks") or [])
+            if raw_chunks:
+                try:
+                    audio_arr = np.concatenate(raw_chunks, axis=0).astype(np.float32).reshape(-1)
+                    transcript = await asyncio.to_thread(WHISPER_TRANSCRIBER.transcribe_float32, audio_arr, WHISPER_SAMPLE_RATE, False)
+                except Exception:
+                    transcript = ""
+
+        if not transcript:
+            return aiohttp_web.json_response({"ok": True, "callId": cid, "transcript": "", "updated": False})
+
+        new_turn = {
+            "id": f"recap_{int(time.time() * 1000)}",
+            "sender": "ME",
+            "speaker": "YOU",
+            "source": "WHISPER_RECAP",
+            "text": transcript,
+            "timestamp": int(time.time() * 1000),
+            "time": datetime.now().strftime("%I:%M %p"),
+        }
+        calls = load_calls()
+        updated_summary = None
+        updated_turns = None
+        for entry in calls.values():
+            if not isinstance(entry, dict):
+                continue
+            for item in (entry.get("logs") or []):
+                if item.get("callId") == cid or item.get("id") == cid:
+                    merged = merge_and_dedupe_turns(item.get("callChat") or item.get("turns") or [], [new_turn])
+                    updated_turns = merged
+                    updated_summary = summarize_call_session(merged, entry.get("savedName") or entry.get("number") or "Caller", item.get("duration") or "00m 00s")
+                    item["turns"] = merged
+                    item["callChat"] = merged
+                    item["callSummary"] = updated_summary
+                    break
+        if updated_turns is not None:
+            save_calls(calls)
+
+        events = load_event_history()
+        ev_changed = False
+        for ev in events:
+            if ev.get("callId") == cid or ev.get("id") == cid:
+                merged = updated_turns or merge_and_dedupe_turns(ev.get("callChat") or [], [new_turn])
+                ev["callChat"] = merged
+                if updated_summary is None:
+                    updated_summary = summarize_call_session(merged, ev.get("savedName") or ev.get("sender") or "Caller", ev.get("duration") or "00m 00s")
+                ev["callSummary"] = updated_summary
+                ev["body"] = updated_summary.get("tldr", transcript)
+                ev_changed = True
+        if ev_changed:
+            save_event_history(events)
+
+        await push_comms_state()
+        await broadcast({
+            "type": "STATE_UPDATED",
+            "calls": load_calls(),
+            "notis": load_notis(),
+            "avatars": load_avatar_cache(),
+            "otps": get_clean_otps(),
+            "history": load_event_history(),
+        })
+        await emit_log("WHISPER_RECAP", f"Saved spoken recap to {cid}: {transcript[:45]}", "PASS")
+        return aiohttp_web.json_response({
+            "ok": True,
+            "callId": cid,
+            "transcript": transcript,
+            "turns": updated_turns or [new_turn],
+            "callSummary": updated_summary,
+            "updated": True,
+        })
+
     app.router.add_get("/ws", handle_aiohttp_ws)
     app.router.add_post("/api/cmd", handle_http_cmd)
     app.router.add_get("/api/state", handle_http_state)
     app.router.add_post("/api/clear", handle_clear)
+    app.router.add_post("/api/whisper-recap", handle_whisper_recap)
     app.router.add_get("/sad-discover", handle_discover)
     app.router.add_get("/api/self-test", handle_self_test)
     app.router.add_get("/api/comms", handle_comms)
@@ -4022,23 +4173,29 @@ async def ingest_call_record(
     sess_id = event_id or call_id or f"call_{int(ts_sec * 1000)}"
     ts_ms_val = int(ts_sec * 1000)
     dir_norm = str(call_type or "INCOMING").upper()
+    fb_call_key = _call_dedup_fallback_key(phone_num or resolved_saved or key, src_norm, ts_ms_val)
     existing_idx = next(
         (
             i for i, item in enumerate(entry["logs"])
             if (call_id and item.get("callId") == call_id)
             or (sess_id and item.get("id") == sess_id)
             or (
-                abs((item.get("timestamp") or 0) - ts_ms_val) <= 3000
-                and item.get("callState") == call_state
-                and item.get("callSource") == src_norm
+                _call_dedup_fallback_key(phone_num or item.get("number") or entry.get("savedName") or key, item.get("callSource") or src_norm, item.get("timestamp") or 0) == fb_call_key
+                and (
+                    str(item.get("callState") or "").upper() in ("RINGING", "OFFHOOK", "CALL_STARTED")
+                    or str(call_state or "").upper() in ("IDLE", "ENDED", "CALL_ENDED", "MISSED")
+                    or abs((item.get("timestamp") or 0) - ts_ms_val) <= 90000
+                )
             )
         ),
         None,
     )
-    if existing_idx is not None and not chat_turns:
+    if str(call_state or "").upper() in ("RINGING", "OFFHOOK", "CALL_STARTED") and str(duration or "00m 00s") == "00m 00s" and not chat_turns:
+        # Active call tracking lives in memory/Whisper session until CALL_ENDED completes; never persist stray 00m 00s OFFHOOK duplicates
+        return
+    if existing_idx is not None:
         prev_turns = entry["logs"][existing_idx].get("callChat") or entry["logs"][existing_idx].get("turns") or []
-        if prev_turns:
-            chat_turns = prev_turns
+        chat_turns = merge_and_dedupe_turns(prev_turns, chat_turns)
     if existing_idx is not None and str(duration or "") in ("", "00m 00s"):
         prev_dur = str(entry["logs"][existing_idx].get("duration") or "")
         if prev_dur and prev_dur != "00m 00s":
@@ -5127,6 +5284,7 @@ async def main():
             pass
     get_clean_otps()
     deduplicate_notifications()
+    deduplicate_calls()
     await hydrate_vaults_from_history()
     runner = None
     if aiohttp_web is not None:
