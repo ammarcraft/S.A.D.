@@ -213,6 +213,10 @@ export function parseGmailNotification(raw = {}) {
   };
 }
 
+export const NOTI_CONTENT_CACHE_KEY = '@sad_noti_content_cache';
+export const NOTI_DEDUP_MAX_ENTRIES = 2000;
+export const NOTI_DEDUP_TTL_MS = 24 * 60 * 60 * 1000;
+
 export function normalizeNotiSegment(value) {
   return String(value || '')
     .trim()
@@ -220,15 +224,174 @@ export function normalizeNotiSegment(value) {
     .replace(/\s+/g, ' ');
 }
 
-export function computeNotiFingerprint(app = 'messages', contactOrGroup = '', text = '', sourceTs = 0) {
+/**
+ * Pure content-based notification deduplication key (excludes postTime / receive minute):
+ * normalize(app) + "|" + normalize(contactOrGroup) + "|" + normalize(senderIfGroup) + "|" + normalize(messageText)
+ */
+export function computeNotiDedupKey(raw = {}) {
+  const appNorm = normalizeNotiSegment(raw.app) || 'messages';
+  const contactOrGroup = normalizeNotiSegment(
+    raw.compartmentTitle || raw.groupName || raw.sender || raw.senderEmail || ''
+  );
+  const senderIfGroup = raw.isGroup ? normalizeNotiSegment(raw.sender || '') : '';
+  const msgRaw =
+    appNorm === 'gmail'
+      ? `${raw.subject || ''} ${raw.body || raw.summary || ''}`.trim() ||
+        raw.body ||
+        raw.summary ||
+        raw.subject ||
+        raw.title ||
+        ''
+      : raw.body || raw.summary || raw.subject || raw.title || '';
+  const msgNorm = normalizeNotiSegment(msgRaw);
+  return `${appNorm}|${contactOrGroup}|${senderIfGroup}|${msgNorm}`;
+}
+
+export function createNotiDedupCache({
+  storage = null,
+  storageKey = NOTI_CONTENT_CACHE_KEY,
+  maxEntries = NOTI_DEDUP_MAX_ENTRIES,
+  ttlMs = NOTI_DEDUP_TTL_MS,
+} = {}) {
+  const cache = new Map();
+  let hydrated = !storage;
+  let hydratePromise = null;
+
+  const pruneAndCap = (nowMs) => {
+    for (const [k, ts] of cache.entries()) {
+      if (typeof ts !== 'number' || nowMs - ts >= ttlMs) {
+        cache.delete(k);
+      }
+    }
+    while (cache.size > maxEntries) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      cache.delete(oldestKey);
+    }
+  };
+
+  const persist = () => {
+    if (!storage || typeof storage.setItem !== 'function') return;
+    try {
+      const snapshot = Array.from(cache.entries()).slice(-maxEntries);
+      Promise.resolve(storage.setItem(storageKey, JSON.stringify(snapshot))).catch(() => {});
+    } catch (_e) {}
+  };
+
+  const hydrate = async () => {
+    if (hydrated || !storage || typeof storage.getItem !== 'function') {
+      hydrated = true;
+      return cache.size;
+    }
+    if (hydratePromise) return hydratePromise;
+    hydratePromise = (async () => {
+      try {
+        const raw = await storage.getItem(storageKey);
+        const now = Date.now();
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const entries = Array.isArray(parsed)
+            ? parsed
+            : parsed && typeof parsed === 'object'
+            ? Object.entries(parsed)
+            : [];
+          for (const item of entries) {
+            if (!Array.isArray(item) || item.length < 2) continue;
+            const k = String(item[0] || '');
+            const ts = Number(item[1]?.firstSeenAt ?? item[1]) || 0;
+            if (k && ts > 0 && now - ts < ttlMs) {
+              cache.set(k, ts);
+            }
+          }
+          pruneAndCap(now);
+        }
+      } catch (_e) {}
+      hydrated = true;
+      hydratePromise = null;
+      return cache.size;
+    })();
+    return hydratePromise;
+  };
+
+  const checkAndRecordSync = (payload = {}, nowMs = Date.now()) => {
+    const dedupKey = String(payload.dedupKey || computeNotiDedupKey(payload));
+    const existingTs = cache.get(dedupKey);
+    if (typeof existingTs === 'number' && nowMs - existingTs < ttlMs) {
+      return { accepted: false, duplicate: true, dedupKey, firstSeenAt: existingTs };
+    }
+    if (existingTs !== undefined) {
+      cache.delete(dedupKey);
+    }
+    cache.set(dedupKey, nowMs);
+    pruneAndCap(nowMs);
+    persist();
+    return { accepted: true, duplicate: false, dedupKey, firstSeenAt: nowMs };
+  };
+
+  const checkAndRecord = async (payload = {}, nowMs = Date.now()) => {
+    if (!hydrated) {
+      await hydrate();
+    }
+    return checkAndRecordSync(payload, nowMs);
+  };
+
+  const filterBatchEventsSync = (events = [], nowMs = Date.now()) => {
+    const list = Array.isArray(events) ? events : [];
+    const seenInBatch = new Set();
+    const out = [];
+    for (const ev of list) {
+      if (!ev || typeof ev !== 'object') continue;
+      const evType = String(ev.type || ev.action || '').toUpperCase();
+      const isNoti = evType === 'NOTI_EVENT' || evType === 'NOTIF_SYNC';
+      if (!isNoti) {
+        out.push(ev);
+        continue;
+      }
+      const key = String(ev.dedupKey || computeNotiDedupKey(ev));
+      if (seenInBatch.has(key)) continue;
+      seenInBatch.add(key);
+      out.push({ ...ev, dedupKey: key });
+    }
+    return out;
+  };
+
+  const clear = async () => {
+    cache.clear();
+    if (storage && typeof storage.removeItem === 'function') {
+      try {
+        await storage.removeItem(storageKey);
+      } catch (_e) {}
+    }
+  };
+
+  return {
+    hydrate,
+    checkAndRecordSync,
+    checkAndRecord,
+    filterBatchEventsSync,
+    clear,
+    size: () => cache.size,
+  };
+}
+
+export function computeNotiFingerprint(app = 'messages', contactOrGroup = '', text = '', sourceTs = 0, extra = {}) {
   const appNorm = normalizeNotiSegment(app) || 'messages';
   const normContact = normalizeNotiSegment(contactOrGroup);
   const normText = normalizeNotiSegment(text);
   const tsNum = Number(sourceTs) || 0;
   const baseKey = `${appNorm}|${normContact}|${normText}`;
+  const dedupKey = computeNotiDedupKey({
+    app: appNorm,
+    compartmentTitle: contactOrGroup,
+    sender: extra?.sender || contactOrGroup,
+    isGroup: Boolean(extra?.isGroup),
+    subject: extra?.subject || '',
+    body: text,
+  });
   return {
     fp: `${baseKey}|${tsNum}`,
     baseKey,
+    dedupKey,
     normContact,
     normText,
     sourceTs: tsNum,
