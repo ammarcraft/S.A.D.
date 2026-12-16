@@ -19,5 +19,12 @@
     "source": "SIM_CALL",
     "manual": true,
     "updatedAt": "2026-12-16 15:46:44"
+  },
+  "7530012396": {
+    "number": "7530012396",
+    "name": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+    "source": "NOTI_WHATSAPP",
+    "manual": false,
+    "updatedAt": "2026-12-16 15:46:53"
   }
 }

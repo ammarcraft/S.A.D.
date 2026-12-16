@@ -99,6 +99,26 @@
           "deletedOnPhone": false
         }
       ]
+    },
+    "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.": {
+      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+      "isGroup": true,
+      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+      "senderEmail": "",
+      "items": [
+        {
+          "id": "msg_1797416212565_fcvmc",
+          "sender": "~ Jessica",
+          "time": "03:46 PM",
+          "dateTime": "16 Dec 2026, 3:46 pm",
+          "timestamp": 1797416212562,
+          "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+          "summary": "🚨🔥 URGENT HIRING – FIRE & SAFETY OFFICER 🔥🚨 📍 Location: Royapettah, Chennai 👨‍🚒 Position: Fire &...",
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        }
+      ]
     }
   },
   "gmail": {},
