@@ -2979,6 +2979,35 @@
       "dateTime": "16 Dec 2026, 5:38 pm",
       "offlineSynced": false,
       "timestamp": 1797422898718
+    },
+    {
+      "id": "call_1797422906112_bk4by_OFFHOOK",
+      "callId": "call_1797422906112_bk4by",
+      "type": "OFFHOOK",
+      "callType": "OUTGOING",
+      "callState": "OFFHOOK",
+      "app": "phone",
+      "callSource": "SIM_CALL",
+      "callMedia": "VOICE",
+      "number": "",
+      "savedName": "Private Number",
+      "registeredName": "",
+      "isUnsaved": true,
+      "sender": "Private Number",
+      "senderEmail": "",
+      "subject": "OFFHOOK (00m 00s)",
+      "body": "Call with Private Number (00m 00s). No speech transcript captured.",
+      "otp": "",
+      "duration": "00m 00s",
+      "callChat": [],
+      "callSummary": {
+        "tldr": "Call with Private Number (00m 00s). No speech transcript captured.",
+        "highlights": [
+          "Duration: 00m 00s"
+        ]
+      },
+      "offlineSynced": true,
+      "timestamp": 1797422906112
     }
   ],
   "seen_fingerprints": [
