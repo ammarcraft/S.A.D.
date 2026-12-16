@@ -32,7 +32,7 @@
     "name": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
     "source": "NOTI_WHATSAPP",
     "manual": false,
-    "updatedAt": "2026-12-16 17:50:46"
+    "updatedAt": "2026-12-16 20:28:49"
   },
   "6332537015": {
     "number": "806332537015",
@@ -103,5 +103,12 @@
     "source": "MANUAL_SAVE",
     "manual": true,
     "updatedAt": "2026-12-16 18:54:40"
+  },
+  "8088866834": {
+    "number": "8088866834",
+    "name": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+    "source": "NOTI_WHATSAPP",
+    "manual": false,
+    "updatedAt": "2026-12-16 20:28:49"
   }
 }
