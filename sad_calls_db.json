@@ -3,32 +3,33 @@
     "key": "Unsaved Caller ID",
     "savedName": "Unsaved Caller ID",
     "registeredName": "Unsaved Caller ID",
-    "number": "",
+    "number": "Unsaved Caller ID",
     "isUnsaved": true,
     "callSource": "SIM_CALL",
     "callMedia": "VOICE",
-    "lastCallAt": 1797415600186,
-    "lastCallTime": "03:36 PM",
+    "lastCallAt": 1797415663824,
+    "lastCallTime": "03:37 PM",
     "logs": [
       {
-        "id": "call_1797415600186_gv5eq_OFFHOOK",
+        "id": "call_1797415600186_gv5eq_IDLE",
         "callId": "call_1797415600186_gv5eq",
         "dateLabel": "TODAY • 16 DEC 2026",
-        "time": "03:36 PM",
-        "timestamp": 1797415600186,
-        "duration": "00m 00s",
-        "callState": "OFFHOOK",
+        "time": "03:37 PM",
+        "timestamp": 1797415663824,
+        "duration": "01m 03s",
+        "callState": "IDLE",
         "callType": "OUTGOING",
         "callSource": "SIM_CALL",
         "callMedia": "VOICE",
-        "number": "",
+        "number": "Unsaved Caller ID",
         "isUnsaved": true,
         "turns": [],
         "callChat": [],
         "callSummary": {
-          "tldr": "Call with Unsaved Caller ID (00m 00s). No speech transcript captured.",
+          "tldr": "Call with Unsaved Caller ID (01m 03s). No speech transcript captured.",
           "highlights": [
-            "Duration: 00m 00s"
+            "Duration: 01m 03s",
+            "Enable Speakerphone or Live Caption for automatic transcript capture."
           ]
         },
         "offlineSynced": true

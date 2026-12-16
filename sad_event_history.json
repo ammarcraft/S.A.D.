@@ -78,32 +78,33 @@
     "offlineSynced": true
   },
   {
-    "id": "call_1797415600186_gv5eq_OFFHOOK",
+    "id": "call_1797415600186_gv5eq_IDLE",
     "callId": "call_1797415600186_gv5eq",
-    "type": "OFFHOOK",
+    "type": "IDLE",
     "callType": "OUTGOING",
-    "callState": "OFFHOOK",
+    "callState": "IDLE",
     "app": "phone",
     "callSource": "SIM_CALL",
     "callMedia": "VOICE",
-    "number": "",
+    "number": "Unsaved Caller ID",
     "savedName": "Unsaved Caller ID",
     "registeredName": "Unsaved Caller ID",
     "isUnsaved": true,
     "sender": "Unsaved Caller ID",
     "senderEmail": "Unsaved Caller ID",
-    "subject": "OFFHOOK (00m 00s)",
-    "body": "Call with Unsaved Caller ID (00m 00s). No speech transcript captured.",
+    "subject": "IDLE (01m 03s)",
+    "body": "Call with Unsaved Caller ID (01m 03s). No speech transcript captured.",
     "otp": "",
-    "duration": "00m 00s",
+    "duration": "01m 03s",
     "callChat": [],
     "callSummary": {
-      "tldr": "Call with Unsaved Caller ID (00m 00s). No speech transcript captured.",
+      "tldr": "Call with Unsaved Caller ID (01m 03s). No speech transcript captured.",
       "highlights": [
-        "Duration: 00m 00s"
+        "Duration: 01m 03s",
+        "Enable Speakerphone or Live Caption for automatic transcript capture."
       ]
     },
     "offlineSynced": true,
-    "timestamp": 1797415600186
+    "timestamp": 1797415663824
   }
 ]
