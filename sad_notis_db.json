@@ -1793,6 +1793,24 @@
       "avatarUri": "",
       "items": [
         {
+          "id": "msg_1797422584333_f74dp",
+          "sender": "Councelling",
+          "senderEmail": "",
+          "to": "",
+          "time": "05:33 PM",
+          "dateTime": "16 Dec 2026, 5:33 pm",
+          "timestamp": 1797422584330,
+          "sourceTimestamp": 1797422584330,
+          "fingerprint": "whatsapp|uplift x events pune|pls dm - with your profile n full picture in which ur face should be visible|1797422584330",
+          "subject": "Uplift X Events Pune",
+          "summary": "PLS DM - With your profile n full picture in which ur face should be visible",
+          "fullBody": "",
+          "imapSynced": false,
+          "otp": "",
+          "offlineSynced": false,
+          "deletedOnPhone": false
+        },
+        {
           "id": "msg_1797422512634_5agbi",
           "sender": "Councelling",
           "senderEmail": "",
