@@ -93,9 +93,9 @@
   "8530367589": {
     "number": "+918530367589",
     "name": "Aniket(IT)",
-    "source": "SIM_CALL",
-    "manual": false,
-    "updatedAt": "2026-12-16 18:53:02"
+    "source": "MANUAL_SAVE",
+    "manual": true,
+    "updatedAt": "2026-12-16 18:55:08"
   },
   "9373480774": {
     "number": "+919373480774",

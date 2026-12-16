@@ -542,7 +542,7 @@
     "callerName": "Aniket(IT)",
     "registeredName": "Aniket(IT)",
     "number": "+918530367589",
-    "isUnsaved": true,
+    "isUnsaved": false,
     "callSource": "SIM_CALL",
     "callMedia": "VOICE",
     "lastCallAt": 1797427381949,
