@@ -19,6 +19,7 @@ npm-debug.*
 # Private Biometric Vault & Local User DB
 sad_biometrics/
 sad_users_db.json
+gmail_imap_config.json
 
 # OS & Logs
 .DS_Store

@@ -331,7 +331,6 @@ function CallTranscriptCard({
                 activeOpacity={0.8}
                 onPress={() => {
                   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-                  setSelectedContactKey(null);
                   onClearAll();
                 }}
                 style={styles.clearAllBtn}

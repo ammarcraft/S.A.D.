@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Dimensions,
   Platform,
   SafeAreaView,
@@ -306,13 +307,26 @@ function SadAppShell() {
   });
   commsBridgeRef.current = commsBridge;
 
-  const handleClearAllComms = useCallback(async () => {
-    if (commsBridgeRef.current?.clearLocalCommsState) {
-      await commsBridgeRef.current.clearLocalCommsState();
-    }
-    if (bridgeRef.current?.clearAllOnPc) {
-      await bridgeRef.current.clearAllOnPc();
-    }
+  const handleClearAllComms = useCallback(() => {
+    Alert.alert(
+      'Clear All Logs?',
+      'Are you sure you want to clear all calls and notifications?',
+      [
+        { text: 'No', style: 'cancel' },
+        {
+          text: 'Yes',
+          style: 'destructive',
+          onPress: async () => {
+            if (commsBridgeRef.current?.clearLocalCommsState) {
+              await commsBridgeRef.current.clearLocalCommsState();
+            }
+            if (bridgeRef.current?.clearAllOnPc) {
+              await bridgeRef.current.clearAllOnPc();
+            }
+          },
+        },
+      ]
+    );
   }, []);
 
   const handleLogBreach = useCallback(

@@ -1694,7 +1694,7 @@ export function useRealCommsBridge({
     if (msg.type === 'FULL_EMAIL_RESULT') {
       setGmailFetchStatus({
         loading: false,
-        error: msg.ok ? '' : String(msg.error || (msg.needsConfig ? 'Set Gmail App Password on PC dashboard.' : 'Email fetch failed')),
+        error: msg.ok ? '' : String(msg.error || 'Email fetch failed'),
       });
       if (msg.ok && msg.fullBody) {
         persistNotificationItem({

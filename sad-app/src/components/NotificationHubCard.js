@@ -448,7 +448,6 @@ export default function NotificationHubCard({
               activeOpacity={0.8}
               onPress={() => {
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-                setSelectedTitle(null);
                 onClearAll();
               }}
               style={styles.clearAllBtn}
