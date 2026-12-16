@@ -2571,6 +2571,27 @@
       "callSummary": null,
       "timestamp": 1797425585609,
       "offlineSynced": true
+    },
+    {
+      "id": "msg_1797425654874_os580",
+      "type": "NOTI_EVENT",
+      "app": "whatsapp",
+      "sender": "~ Punit Jain",
+      "senderName": "~ Punit Jain",
+      "compartmentTitle": "General",
+      "isGroup": true,
+      "groupName": "General",
+      "senderEmail": "",
+      "to": "",
+      "subject": "General",
+      "body": "Do checkout Instagram and follow to get notifications 🔔",
+      "fullBody": "Do checkout Instagram and follow to get notifications 🔔",
+      "dedupKey": "whatsapp|general|~ punit jain|do checkout instagram and follow to get notifications 🔔",
+      "otp": "",
+      "date": "16 Dec 2026, 6:24 pm",
+      "dateTime": "16 Dec 2026, 6:24 pm",
+      "offlineSynced": true,
+      "timestamp": 1797425654873
     }
   ],
   "seen_fingerprints": [
@@ -2652,7 +2673,8 @@
     "whatsapp|aquif bhaiya||calling…|1797423181554",
     "whatsapp|aquif bhaiya||ringing…|1797423186169",
     "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|need 3 girls work profile - registration and award show date: 17 dec location: novotel's marol ti...|1797423433736",
-    "whatsapp|general|📊 poll: excited for the result guys?|1797425582095"
+    "whatsapp|general|📊 poll: excited for the result guys?|1797425582095",
+    "whatsapp|general|do checkout instagram and follow to get notifications 🔔|1797425654873"
   ],
   "seen_dedup_keys": {
     "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|location: the leela hotel, mumbai work: boys: promoter / helping hand (lifting boxes, masking, an...": 1797416876052,
@@ -2735,6 +2757,7 @@
     "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|~ krutesh ethisa staff|need 3 girls work profile - registration and award show date: 17 dec location: novotel's marol ti...": 1797423433736,
     "whatsapp|hackora|hackora|~ sharmaa: 🔗 hackora | follow the hackora channel on whatsapp: https://whatsapp.com/channel/0029v...": 1797419922455,
     "gmail|lovable||what to build next in your project welcome back, your projects are right where you left them the newest lovable features since your...": 1797417515023,
-    "whatsapp|general|~ sudhansu kumar jha|📊 poll: excited for the result guys?": 1797425582095
+    "whatsapp|general|~ sudhansu kumar jha|📊 poll: excited for the result guys?": 1797425582095,
+    "whatsapp|general|~ punit jain|do checkout instagram and follow to get notifications 🔔": 1797425654873
   }
 }
