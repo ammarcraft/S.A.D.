@@ -2939,6 +2939,26 @@
       "dateTime": "16 Dec 2026, 5:34 pm",
       "offlineSynced": false,
       "timestamp": 1797422651198
+    },
+    {
+      "id": "msg_1797422765407_c9v7r",
+      "type": "NOTI_EVENT",
+      "app": "whatsapp",
+      "sender": "~ RITI✨💗",
+      "senderName": "~ RITI✨💗",
+      "compartmentTitle": "Events pune &mumbai ✨",
+      "isGroup": true,
+      "groupName": "Events pune &mumbai ✨",
+      "senderEmail": "",
+      "to": "",
+      "subject": "Events pune &mumbai ✨",
+      "body": "Urgent Hiring Requirement We are hiring 5 Boys and 5 Girls for a monthly job.",
+      "fullBody": "Urgent Hiring Requirement We are hiring 5 Boys and 5 Girls for a monthly job.",
+      "otp": "",
+      "date": "16 Dec 2026, 5:36 pm",
+      "dateTime": "16 Dec 2026, 5:36 pm",
+      "offlineSynced": false,
+      "timestamp": 1797422765403
     }
   ],
   "seen_fingerprints": [
@@ -3054,6 +3074,7 @@
     "whatsapp|uplift x events pune 2|pls dm - with your profile n full picture in which ur face should be visible|1797422597748",
     "whatsapp|whatsapp|checking for new messages|1797422646318",
     "whatsapp|uplift x events pune 2|please dont call!!!!!|1797422646898",
-    "whatsapp|uplift x events pune|please dont call!!!!!|1797422651198"
+    "whatsapp|uplift x events pune|please dont call!!!!!|1797422651198",
+    "whatsapp|events pune &mumbai ✨|urgent hiring requirement we are hiring 5 boys and 5 girls for a monthly job. work: pre-sales calling location: kohinoor pride portal, s.b. road salary: ₹20,000 per month working hours: 10:00 am to 7:00 pm job type: full-time / monthly job interview: tomorrow at 10:00 am. interested candidates are requested to share their updated resume and photo urgently. please confirm your availability as soon as possible.|1797422765403"
   ]
 }
