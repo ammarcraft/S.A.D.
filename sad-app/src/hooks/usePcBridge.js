@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { readPhotoUriAsDataUrl } from '../utils/biometricStorage';
 
@@ -252,6 +253,8 @@ export function usePcBridge({
   const userEditedAddressRef = useRef(false);
   const statusRef = useRef(status);
   statusRef.current = status;
+  const lastPongAtRef = useRef(0);
+  const wakeProbeTimerRef = useRef(null);
 
   const onConnectedRef = useRef(onConnected);
   onConnectedRef.current = onConnected;
@@ -272,6 +275,11 @@ export function usePcBridge({
     if (!msg || typeof msg !== 'object') return;
     if (onMessageRef.current) onMessageRef.current(msg);
     if (msg.type === 'PONG') {
+      lastPongAtRef.current = Date.now();
+      if (wakeProbeTimerRef.current) {
+        clearTimeout(wakeProbeTimerRef.current);
+        wakeProbeTimerRef.current = null;
+      }
       const pingTs = typeof msg.ts === 'number' ? msg.ts : msg.t;
       if (typeof pingTs === 'number') {
         setLatencyMs(Math.max(1, Date.now() - pingTs));
@@ -305,6 +313,10 @@ export function usePcBridge({
     if (connectTimeoutRef.current) {
       clearTimeout(connectTimeoutRef.current);
       connectTimeoutRef.current = null;
+    }
+    if (wakeProbeTimerRef.current) {
+      clearTimeout(wakeProbeTimerRef.current);
+      wakeProbeTimerRef.current = null;
     }
   }, []);
   clearTimersRef.current = clearTimers;
@@ -945,9 +957,63 @@ export function usePcBridge({
       }
     })();
 
+    // Keep WebSocket open across 'background' / 'inactive'; health-check & flush immediately on return to 'active'
+    const appStateSub = AppState.addEventListener('change', async (nextState) => {
+      if (!mounted) return;
+      if (nextState === 'background' || nextState === 'inactive') {
+        // Deliberately preserve WebSocket & active timers while screen is locked or app is backgrounded
+        return;
+      }
+      if (nextState !== 'active' || manualDisconnectRef.current) return;
+
+      shouldConnectRef.current = true;
+      if (transportModeRef.current === 'WS') {
+        const sock = wsRef.current;
+        if (sock && sock.readyState === WebSocket.OPEN) {
+          const pingAt = Date.now();
+          try {
+            sock.send(JSON.stringify({ type: 'PING', ts: pingAt }));
+            flushPendingQueue();
+            if (onConnectedRef.current && isAccessEnabledRef.current) {
+              onConnectedRef.current();
+            }
+            if (wakeProbeTimerRef.current) clearTimeout(wakeProbeTimerRef.current);
+            wakeProbeTimerRef.current = setTimeout(() => {
+              wakeProbeTimerRef.current = null;
+              if (mounted && !manualDisconnectRef.current && lastPongAtRef.current < pingAt) {
+                openConnectionRef.current && openConnectionRef.current();
+              }
+            }, 1800);
+          } catch (_e) {
+            openConnectionRef.current && openConnectionRef.current();
+          }
+        } else if (!isScanningRef.current) {
+          openConnectionRef.current && openConnectionRef.current();
+        }
+      } else if (transportModeRef.current === 'HTTPS') {
+        const base = httpsBaseUrlRef.current || PERMANENT_TAILSCALE_HTTPS;
+        try {
+          const res = await fetchWithTimeout(`${base}/api/state?since=${httpsSeqRef.current}`, {}, 2000);
+          if (res && res.ok) {
+            flushPendingQueue();
+            if (onConnectedRef.current && isAccessEnabledRef.current) {
+              onConnectedRef.current();
+            }
+          } else {
+            openConnectionRef.current && openConnectionRef.current();
+          }
+        } catch (_e) {
+          openConnectionRef.current && openConnectionRef.current();
+        }
+      } else if (!isScanningRef.current) {
+        openConnectionRef.current && openConnectionRef.current();
+      }
+    });
+
     return () => {
       mounted = false;
       shouldConnectRef.current = false;
+      appStateSub.remove();
       if (clearTimersRef.current) clearTimersRef.current();
       if (closeTransportOnlyRef.current) closeTransportOnlyRef.current();
     };
