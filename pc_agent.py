@@ -4267,6 +4267,7 @@ def apply_fetched_email_to_store(res: dict, compartment_title: str = "", item_id
         if not it.get("summary"):
             it["summary"] = res.get("preview") or it["fullBody"]
         it["imapSynced"] = True
+        it["isRead"] = bool(it.get("isRead", False))
         eid = it.get("id") or f"mail_{ts_ms}"
     else:
         eid = item_id or f"mail_{ts_ms}"
@@ -4283,6 +4284,7 @@ def apply_fetched_email_to_store(res: dict, compartment_title: str = "", item_id
             "summary": res.get("preview") or res.get("fullBody") or "",
             "fullBody": res.get("fullBody") or "",
             "imapSynced": True,
+            "isRead": False,
             "otp": extract_otp(f"{res.get('subject', '')} {res.get('fullBody', '')}", allow_standalone=False) or "",
             "offlineSynced": False,
             "deletedOnPhone": False,
