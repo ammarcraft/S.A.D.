@@ -1106,24 +1106,34 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       </div>
 
       <div class="noti-subtabs">
-        <div id="ntab-whatsapp" class="noti-tab active" onclick="switchNotiTab('whatsapp')">WHATSAPP</div>
-        <div id="ntab-gmail" class="noti-tab" onclick="switchNotiTab('gmail')">GMAIL</div>
-        <div id="ntab-messages" class="noti-tab" onclick="switchNotiTab('messages')">GOOGLE MESSAGES</div>
+        <div id="ntab-whatsapp" class="noti-tab active" onclick="switchNotiTab('whatsapp')" title="WhatsApp" aria-label="WhatsApp">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2C6.48 2 2 6.32 2 11.65c0 2.04.66 3.94 1.79 5.5L2.5 22l5.02-1.26A10.17 10.17 0 0 0 12 21.3c5.52 0 10-4.32 10-9.65C22 6.32 17.52 2 12 2Z" fill="#25D366"/>
+            <path d="M16.58 14.37c-.24-.12-1.42-.7-1.64-.78-.22-.08-.38-.12-.54.12-.16.24-.62.78-.76.94-.14.16-.28.18-.52.06-.24-.12-1.01-.37-1.93-1.18-.71-.63-1.2-1.42-1.34-1.66-.14-.24-.02-.37.1-.49.11-.11.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.54-1.3-.74-1.78-.2-.47-.4-.4-.54-.41h-.46c-.16 0-.42.06-.64.3-.22.24-.84.82-.84 2 0 1.18.86 2.32.98 2.48.12.16 1.69 2.58 4.1 3.62.57.25 1.02.4 1.37.51.58.18 1.1.16 1.52.1.46-.07 1.42-.58 1.62-1.14.2-.56.2-1.04.14-1.14-.06-.1-.22-.16-.46-.28Z" fill="#FFFFFF"/>
+          </svg>
+          <span id="nbadge-whatsapp" class="noti-count-pill">0</span>
+        </div>
+        <div id="ntab-gmail" class="noti-tab" onclick="switchNotiTab('gmail')" title="Gmail" aria-label="Gmail">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M2 7.5V18a2 2 0 0 0 2 2h3v-8.8L2 7.5Z" fill="#4285F4"/>
+            <path d="M22 7.5V18a2 2 0 0 1-2 2h-3v-8.8L22 7.5Z" fill="#34A853"/>
+            <path d="M17 11.2V20h0V7.2l5-3.2a2 2 0 0 1 0 3.5l-5 3.7Z" fill="#FBBC05"/>
+            <path d="M2 7.5A2 2 0 0 1 4.9 4l7.1 5.3L19.1 4A2 2 0 0 1 22 7.5l-10 7.4L2 7.5Z" fill="#EA4335"/>
+          </svg>
+          <span id="nbadge-gmail" class="noti-count-pill">0</span>
+        </div>
+        <div id="ntab-messages" class="noti-tab" onclick="switchNotiTab('messages')" title="Google Messages" aria-label="Google Messages">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M5 4h11a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H9l-4 3.2V7a3 3 0 0 1 3-3Z" fill="#1A73E8"/>
+            <path d="M8.5 8.5h11a2.5 2.5 0 0 1 2.5 2.5v5.8a2.5 2.5 0 0 1-2.5 2.5H13l-3.5 2.7v-2.7H8.5A2.5 2.5 0 0 1 6 16.8V11a2.5 2.5 0 0 1 2.5-2.5Z" fill="#4A9AF5"/>
+            <path d="M9.5 12.2h8v1.3h-8v-1.3Zm0 2.6h5.5v1.3H9.5v-1.3Z" fill="#FFFFFF"/>
+          </svg>
+          <span id="nbadge-messages" class="noti-count-pill">0</span>
+        </div>
       </div>
 
       <div id="notiCompartments" class="noti-compartments">
         <div class="kpi-sub">Instant notification summaries appear here (preserved even if deleted on phone).</div>
-      </div>
-    </div>
-
-    <!-- FULL-DAY PERSISTENT EVENT & OFFLINE SYNC HISTORY -->
-    <div class="block col-12">
-      <div class="block-header">
-        <span>[08 // OFFLINE SYNCED & LIVE EVENT TIMELINE (PERSISTED)]</span>
-        <span id="historyCountBadge" class="kpi-sub">0 EVENTS STORED</span>
-      </div>
-      <div id="historyTimeline" style="max-height:190px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;">
-        <div class="kpi-sub">Waiting for phone calls, Gmail, or Messages events (saved across restarts)...</div>
       </div>
     </div>
   </div>
@@ -1161,6 +1171,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- NOTIFICATION DRILL-DOWN MODAL -->
+  <div id="notiModal" class="modal-backdrop" onclick="if(event.target===this) closeNotiModal()">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:1px solid #1E2738; padding-bottom:10px; margin-bottom:12px; gap:10px;">
+        <div style="flex:1;">
+          <div id="notiModalTitle" style="font-size:18px; font-weight:900; color:#E6E8EC;">Contact</div>
+          <div id="notiModalSub" style="font-size:12px; color:var(--faint); margin-top:2px;">Thread History</div>
+        </div>
+        <button class="btn coral" onclick="closeNotiModal()">CLOSE [X]</button>
+      </div>
+      <div id="notiModalBody" style="display:flex; flex-direction:column; gap:8px;"></div>
+    </div>
+  </div>
+
   <!-- ANIMATED LIVE POPUP TOAST -->
   <div id="notiToast" class="noti-toast">
     <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:bold; color:var(--amber); margin-bottom:4px;">
@@ -1186,11 +1210,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     callsData = state.calls || {};
     notisData = state.notis || { whatsapp: {}, gmail: {}, messages: {} };
     activeOtps = state.otps || [];
-    historyData = state.history || [];
     renderCallsGrid();
     renderNotiCompartments();
     renderOtps();
-    renderHistoryTimeline();
   }).catch(() => {});
 
   function switchTab(tab) {
@@ -1206,6 +1228,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     ["whatsapp", "gmail", "messages"].forEach(k => {
       document.getElementById("ntab-" + k).className = "noti-tab" + (k === app ? " active" : "");
     });
+    activeModalNotiKey = null;
+    closeNotiModal();
     renderNotiCompartments();
   }
 
@@ -1270,9 +1294,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         if (btnEl) btnEl.textContent = "SAVED";
         fetch("/api/comms").then(r => r.json()).then(state => {
           callsData = state.calls || {};
-          historyData = state.history || [];
           renderCallsGrid();
-          renderHistoryTimeline();
           const modal = document.getElementById("callModal");
           if (modal && modal.style.display === "flex") {
             const k = decodeURIComponent(encodedKey || "");
@@ -1285,36 +1307,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     } catch (_e) {
       if (btnEl) btnEl.textContent = prev || "[SAVE NAME]";
     }
-  }
-
-  function renderHistoryTimeline() {
-    const box = document.getElementById("historyTimeline");
-    const badge = document.getElementById("historyCountBadge");
-    if (!box) return;
-    if (badge) badge.textContent = historyData.length + " EVENTS STORED";
-    if (!historyData.length) {
-      box.innerHTML = `<div class="kpi-sub">Waiting for phone calls, Gmail, or Messages events...</div>`;
-      return;
-    }
-    const recent = [...historyData].slice(-40).reverse();
-    box.innerHTML = recent.map(ev => {
-      const ts = ev.timestamp ? new Date(Number(ev.timestamp)).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}) : (ev.timeLabel || "NOW");
-      const offlineBadge = ev.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 6px; border-radius:4px; font-size:9px; font-weight:bold; margin-left:6px;">OFFLINE SYNCED</span>` : "";
-      const otpBtn = ev.otp ? `<button class="btn small" style="margin-left:8px;" onclick="copyOtpCode('${escHtml(ev.otp)}', this)">[COPY OTP: ${escHtml(ev.otp)}]</button>` : "";
-      const fromLine = ev.senderEmail ? `From: ${escHtml(ev.sender)} (${escHtml(ev.senderEmail)})` : escHtml(ev.sender || ev.number || "Unknown");
-      const subj = ev.subject ? `<strong>${escHtml(ev.subject)}</strong> — ` : "";
-      return `
-        <div class="log-row" style="align-items:flex-start; flex-wrap:wrap; gap:6px;">
-          <div style="flex:1; min-width:240px;">
-            <span style="color:var(--teal); font-weight:bold;">[${escHtml(ts)}] ${escHtml(String(ev.app || ev.type || 'EVENT').toUpperCase())}</span>
-            ${offlineBadge}
-            <div style="font-size:11px; color:var(--text); margin-top:2px;">${fromLine}${ev.number && ev.number !== ev.senderEmail && ev.number !== ev.sender ? ' • ' + escHtml(ev.number) : ''}</div>
-            <div style="font-size:11px; color:#AEB7C4;">${subj}${escHtml(ev.body || '')}</div>
-          </div>
-          <div>${otpBtn}</div>
-        </div>
-      `;
-    }).join("");
   }
 
   function renderCallsGrid() {
@@ -1432,11 +1424,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         const mediaNote = activeCallChannelTab === "WHATSAPP"
           ? ` • ${sess.callMedia === "VIDEO" ? "Video" : "Voice"}`
           : "";
+        const dirLabel = String(sess.callType || "").toUpperCase();
+        const dirBadge = dirLabel
+          ? `<span style="border:1px solid ${dirLabel === 'OUTGOING' ? '#00F0FF' : dirLabel === 'MISSED' ? '#E57373' : '#34D399'}; color:${dirLabel === 'OUTGOING' ? '#00F0FF' : dirLabel === 'MISSED' ? '#E57373' : '#34D399'}; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:900; margin-left:6px;">${escHtml(dirLabel)}</span>`
+          : "";
         const offBadge = sess.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 6px; border-radius:4px; font-size:9px; font-weight:bold; margin-left:6px;">OFFLINE SYNCED</span>` : "";
         html += `
           <div class="call-session-card" style="background:#111622; border-color:#243044;">
             <div class="session-head">
-              <span>${escHtml(sess.time || "--:--")}${mediaNote} (${escHtml(sess.callState || "IDLE")}) ${offBadge}</span>
+              <span>${escHtml(sess.time || "--:--")}${mediaNote} (${escHtml(sess.callState || "IDLE")})${dirBadge}${offBadge}</span>
               <span style="color:${accentColor}; font-weight:bold;">DURATION: ${escHtml(sess.duration || "00m 00s")}</span>
             </div>
             <div class="chat-stream">${bubbles || '<span class="kpi-sub">Call connected — no speech transcript captured.</span>'}</div>
@@ -1494,42 +1490,99 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     document.getElementById("callModal").style.display = "none";
   }
 
+  let activeModalNotiKey = null;
+
+  function openNotiModal(encodedCompTitle) {
+    const key = decodeURIComponent(encodedCompTitle);
+    const bucket = notisData[activeNotiApp] || {};
+    const group = bucket[key];
+    if (!group) return;
+    activeModalNotiKey = key;
+    const isGroup = Boolean(group.isGroup);
+    document.getElementById("notiModalTitle").textContent = group.compartmentTitle || key;
+    document.getElementById("notiModalSub").textContent = isGroup
+      ? `GROUP CHAT THREAD • ${(group.items || []).length} MESSAGES`
+      : (group.senderEmail ? `${group.senderEmail} • ` : "") + `${(group.items || []).length} NOTIFICATIONS`;
+
+    const items = Array.isArray(group.items) ? group.items : [];
+    const html = items.map((it, idx) => {
+      const otpBtn = it.otp
+        ? `<button class="btn small" style="padding:2px 7px; font-size:9px;" onclick="copyOtpCode('${escHtml(it.otp)}', this)">[COPY OTP: ${escHtml(it.otp)}]</button>`
+        : "";
+      const antiDel = it.deletedOnPhone
+        ? `<span class="anti-del-badge">DELETED ON PHONE • SAVED</span>`
+        : "";
+      const subj = (it.subject && activeNotiApp === "gmail")
+        ? `<div style="font-size:11px; color:#E6E8EC; font-weight:bold; margin-bottom:2px;">${escHtml(it.subject)}</div>`
+        : "";
+      const labelLeft = isGroup
+        ? `<strong style="color:#00F0FF;">${escHtml(it.sender || "Member")}</strong>`
+        : `<strong style="color:#00F0FF;">Noti ${idx + 1}</strong>`;
+      const textBody = isGroup
+        ? `<strong style="color:#E6E8EC;">${escHtml(it.sender || "Member")}:</strong> ${escHtml(it.summary || it.body || "")}`
+        : escHtml(it.summary || it.body || "");
+      return `
+        <div class="call-session-card" style="background:#111622; border-color:#243044; margin-bottom:0;">
+          <div class="session-head">
+            <span>${labelLeft}${antiDel}</span>
+            <span style="color:var(--amber); font-weight:bold;">${escHtml(it.dateTime || it.time || "--:--")}</span>
+          </div>
+          ${subj}
+          <div style="font-size:12px; color:#D5DCE7; line-height:1.4;">${textBody}</div>
+          ${otpBtn ? `<div style="margin-top:6px;">${otpBtn}</div>` : ""}
+        </div>
+      `;
+    }).join("");
+
+    document.getElementById("notiModalBody").innerHTML = html || `<div class="kpi-sub">No notifications inside this thread.</div>`;
+    document.getElementById("notiModal").style.display = "flex";
+  }
+
+  function closeNotiModal() {
+    const el = document.getElementById("notiModal");
+    if (el) el.style.display = "none";
+  }
+
   function renderNotiCompartments() {
+    ["whatsapp", "gmail", "messages"].forEach(appId => {
+      const b = notisData[appId] || {};
+      const cnt = Object.values(b).reduce((acc, g) => acc + ((g && g.items) ? g.items.length : 0), 0);
+      const badgeEl = document.getElementById("nbadge-" + appId);
+      if (badgeEl) badgeEl.textContent = String(cnt);
+    });
+
     const box = document.getElementById("notiCompartments");
     const bucket = notisData[activeNotiApp] || {};
-    const groups = Object.values(bucket);
+    const groups = Object.values(bucket).sort((a, b) => {
+      const tA = (a && a.items && a.items[0] && Number(a.items[0].timestamp)) || 0;
+      const tB = (b && b.items && b.items[0] && Number(b.items[0].timestamp)) || 0;
+      return tB - tA;
+    });
     if (!groups.length) {
-      box.innerHTML = `<div class="kpi-sub">No ${activeNotiApp.toUpperCase()} notification summaries stored yet.</div>`;
+      box.innerHTML = `<div class="kpi-sub">No ${activeNotiApp.toUpperCase()} notifications stored yet.</div>`;
       return;
     }
     box.innerHTML = groups.map(g => {
-      const itemsHtml = (g.items || []).slice(0, 6).map(it => {
-        const offTag = it.offlineSynced ? `<span style="background:rgba(244,162,97,0.18); border:1px solid var(--amber); color:var(--amber); padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; margin-left:6px;">OFFLINE SYNCED</span>` : "";
-        const otpBtn = it.otp ? `<button class="btn small" style="margin-left:6px; padding:2px 6px;" onclick="copyOtpCode('${it.otp}', this)">[COPY OTP: ${it.otp}]</button>` : "";
-        const subj = it.subject ? `<div style="font-size:11px; color:var(--teal); font-weight:bold;">Subject: ${it.subject}</div>` : "";
-        return `
-          <div class="noti-summary" style="margin-top:4px; border-top:1px dashed #2A313E; padding-top:4px;">
-            <div>
-              <span style="color:var(--amber); font-size:10px;">[${it.time}]</span>
-              ${offTag}${otpBtn}
-              ${it.deletedOnPhone ? `<span class="anti-del-badge">DELETED ON PHONE • SAVED</span>` : ""}
-            </div>
-            ${subj}
-            <div>${it.summary}</div>
-          </div>
-        `;
-      }).join("");
-      const subEmail = g.senderEmail ? `<div style="font-size:10px; color:var(--muted);">From: ${g.compartmentTitle} (${g.senderEmail})</div>` : "";
+      const items = Array.isArray(g.items) ? g.items : [];
+      const latest = items[0] || {};
+      const isGroup = Boolean(g.isGroup);
+      const groupTag = isGroup ? `<span class="noti-group-badge">GROUP</span>` : "";
+      const snippet = isGroup && latest.sender
+        ? `${latest.sender}: ${latest.summary || latest.body || ""}`
+        : (latest.subject && activeNotiApp === "gmail" ? `${latest.subject} — ${latest.summary || ""}` : (latest.summary || latest.body || ""));
+      const encTitle = encodeURIComponent(g.compartmentTitle || "");
       return `
-        <div class="noti-group">
+        <div class="noti-group" onclick="openNotiModal('${encTitle}')">
           <div class="noti-group-head">
-            <div>
-              <span class="noti-sender">${g.senderEmail ? "From: " + g.compartmentTitle : g.compartmentTitle}</span>
-              ${subEmail}
+            <div style="display:flex; align-items:center; flex-wrap:wrap;">
+              <span class="noti-sender">${escHtml(g.compartmentTitle || "Contact")}</span>
+              ${groupTag}
             </div>
-            <span class="kpi-sub">${(g.items || []).length} ITEMS</span>
+            <span class="noti-count-pill">${items.length}</span>
           </div>
-          ${itemsHtml}
+          ${g.senderEmail ? `<div style="font-size:10px; color:var(--muted); margin-bottom:3px;">${escHtml(g.senderEmail)}</div>` : ""}
+          <div class="noti-summary" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(snippet)}</div>
+          <div style="font-size:10px; color:var(--amber); margin-top:4px; font-weight:bold;">${escHtml(latest.dateTime || latest.time || "NOW")}</div>
         </div>
       `;
     }).join("");
@@ -1604,11 +1657,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         callsData = msg.calls || {};
         notisData = msg.notis || { whatsapp: {}, gmail: {}, messages: {} };
         activeOtps = msg.otps || [];
-        historyData = msg.history || historyData;
         renderCallsGrid();
         renderNotiCompartments();
         renderOtps();
-        renderHistoryTimeline();
+        if (activeModalNotiKey && document.getElementById("notiModal")?.style.display === "flex") {
+          openNotiModal(encodeURIComponent(activeModalNotiKey));
+        }
         if (msg.popup) showNotiPopup(msg.popup.app, msg.popup.sender, msg.popup.summary);
       }
       if (msg.type === "TEST_REPORT") {
