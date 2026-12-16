@@ -35,5 +35,41 @@
         "offlineSynced": true
       }
     ]
+  },
+  "Mummy": {
+    "key": "Mummy",
+    "savedName": "Mummy",
+    "registeredName": "Mummy",
+    "number": "+917558717637",
+    "isUnsaved": false,
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797416190846,
+    "lastCallTime": "03:46 PM",
+    "logs": [
+      {
+        "id": "call_1797416190846_kajed_RINGING",
+        "callId": "call_1797416190846_kajed",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "03:46 PM",
+        "timestamp": 1797416190846,
+        "duration": "00m 00s",
+        "callState": "RINGING",
+        "callType": "INCOMING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "+917558717637",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Mummy (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
   }
 }

@@ -122,5 +122,34 @@
     "dateTime": "16 Dec 2026, 3:42 pm",
     "offlineSynced": false,
     "timestamp": 1797415929995
+  },
+  {
+    "id": "call_1797416190846_kajed_RINGING",
+    "callId": "call_1797416190846_kajed",
+    "type": "RINGING",
+    "callType": "INCOMING",
+    "callState": "RINGING",
+    "app": "phone",
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "number": "+917558717637",
+    "savedName": "Mummy",
+    "registeredName": "Mummy",
+    "isUnsaved": false,
+    "sender": "Mummy",
+    "senderEmail": "Mummy",
+    "subject": "RINGING (00m 00s)",
+    "body": "Call with Mummy (00m 00s). No speech transcript captured.",
+    "otp": "",
+    "duration": "00m 00s",
+    "callChat": [],
+    "callSummary": {
+      "tldr": "Call with Mummy (00m 00s). No speech transcript captured.",
+      "highlights": [
+        "Duration: 00m 00s"
+      ]
+    },
+    "offlineSynced": true,
+    "timestamp": 1797416190846
   }
 ]
