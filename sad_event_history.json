@@ -2581,6 +2581,26 @@
       },
       "offlineSynced": true,
       "timestamp": 1797422195398
+    },
+    {
+      "id": "msg_1797422251145_s8588",
+      "type": "NOTI_EVENT",
+      "app": "whatsapp",
+      "sender": "~ krishu😎",
+      "senderName": "~ krishu😎",
+      "compartmentTitle": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+      "isGroup": true,
+      "groupName": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+      "senderEmail": "",
+      "to": "",
+      "subject": "𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.",
+      "body": "📷 Sent a photo",
+      "fullBody": "📷 Sent a photo",
+      "otp": "",
+      "date": "16 Dec 2026, 5:27 pm",
+      "dateTime": "16 Dec 2026, 5:27 pm",
+      "offlineSynced": false,
+      "timestamp": 1797422251143
     }
   ],
   "seen_fingerprints": [
@@ -2681,6 +2701,7 @@
     "whatsapp|aryan (it)|ringing…|1797421934409",
     "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 ✨urgent requirement need 20 boys and 20 girls✨ event name :- iijs bharat signature 2027 date :- 6 jan to 10 jan or 7 jan to 11 jan ( confirm to be decided ) 1st day will be briefing day and rest will be event days timings :- 7.30am reporting 30 mins buffer time to get ready 8.00am to 7.30pm event timings (30 mins in-between lunch break) venue :- 1) nesco , goregaon east , mumbai 2) jio world convention centre , bkc , mumbai (any one to be decided by client after selection) work :- job profile's* - • being at the information kiosk • registration & operating computer ( basic ) • directing & guiding guests / visitors to desired stalls , lounges , halls etc. • ushering • and other assistance anyone can be selected for any job , it's up to the client to select. dresscode for boys :- white shirt , black blazer and black formal pant and black formal shoes with proper grooming neat and clean. dresscode for girls :- white shirt/inner , black skirt , black blazer and black formal bellies…|1797422040589",
     "whatsapp|abhishek thakre (it) raisoni|calling…|1797422181656",
-    "whatsapp|abhishek thakre (it) raisoni|ringing…|1797422183198"
+    "whatsapp|abhishek thakre (it) raisoni|ringing…|1797422183198",
+    "whatsapp|𝗣𝗿𝗶𝗺𝗲𝗖𝗿𝗲𝘄 𝗖𝗼.|📷 sent a photo|1797422251143"
   ]
 }
