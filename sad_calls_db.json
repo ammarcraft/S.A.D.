@@ -71,5 +71,41 @@
         "offlineSynced": true
       }
     ]
+  },
+  "Rohan Bhaiya Councelling": {
+    "key": "Rohan Bhaiya Councelling",
+    "savedName": "Rohan Bhaiya Councelling",
+    "registeredName": "Rohan Bhaiya Councelling",
+    "number": "+919356993758",
+    "isUnsaved": false,
+    "callSource": "SIM_CALL",
+    "callMedia": "VOICE",
+    "lastCallAt": 1797416203468,
+    "lastCallTime": "03:46 PM",
+    "logs": [
+      {
+        "id": "call_1797416190846_kajed_OFFHOOK",
+        "callId": "call_1797416190846_kajed",
+        "dateLabel": "TODAY • 16 DEC 2026",
+        "time": "03:46 PM",
+        "timestamp": 1797416203468,
+        "duration": "00m 00s",
+        "callState": "OFFHOOK",
+        "callType": "INCOMING",
+        "callSource": "SIM_CALL",
+        "callMedia": "VOICE",
+        "number": "+919356993758",
+        "isUnsaved": false,
+        "turns": [],
+        "callChat": [],
+        "callSummary": {
+          "tldr": "Call with Rohan Bhaiya Councelling (00m 00s). No speech transcript captured.",
+          "highlights": [
+            "Duration: 00m 00s"
+          ]
+        },
+        "offlineSynced": true
+      }
+    ]
   }
 }

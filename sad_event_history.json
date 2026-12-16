@@ -124,32 +124,32 @@
     "timestamp": 1797415929995
   },
   {
-    "id": "call_1797416190846_kajed_RINGING",
+    "id": "call_1797416190846_kajed_OFFHOOK",
     "callId": "call_1797416190846_kajed",
-    "type": "RINGING",
+    "type": "OFFHOOK",
     "callType": "INCOMING",
-    "callState": "RINGING",
+    "callState": "OFFHOOK",
     "app": "phone",
     "callSource": "SIM_CALL",
     "callMedia": "VOICE",
-    "number": "+917558717637",
-    "savedName": "Mummy",
-    "registeredName": "Mummy",
+    "number": "+919356993758",
+    "savedName": "Rohan Bhaiya Councelling",
+    "registeredName": "Rohan Bhaiya Councelling",
     "isUnsaved": false,
-    "sender": "Mummy",
-    "senderEmail": "Mummy",
-    "subject": "RINGING (00m 00s)",
-    "body": "Call with Mummy (00m 00s). No speech transcript captured.",
+    "sender": "Rohan Bhaiya Councelling",
+    "senderEmail": "Rohan Bhaiya Councelling",
+    "subject": "OFFHOOK (00m 00s)",
+    "body": "Call with Rohan Bhaiya Councelling (00m 00s). No speech transcript captured.",
     "otp": "",
     "duration": "00m 00s",
     "callChat": [],
     "callSummary": {
-      "tldr": "Call with Mummy (00m 00s). No speech transcript captured.",
+      "tldr": "Call with Rohan Bhaiya Councelling (00m 00s). No speech transcript captured.",
       "highlights": [
         "Duration: 00m 00s"
       ]
     },
     "offlineSynced": true,
-    "timestamp": 1797416190846
+    "timestamp": 1797416203468
   }
 ]
