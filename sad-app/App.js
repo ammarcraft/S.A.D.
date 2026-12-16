@@ -236,10 +236,18 @@ function SadAppShell() {
 
   const executeVoiceCommandRef = useRef(null);
   const commsBridgeRef = useRef(null);
+  const [recapListening, setRecapListening] = useState(false);
+  const recapListeningRef = useRef(false);
+  recapListeningRef.current = recapListening;
 
   const handleVoiceResult = useCallback((msg) => {
     if (!msg) return;
     const cleanTranscript = String(msg.transcript || '').trim();
+    if (cleanTranscript && recapListeningRef.current) {
+      commsBridgeRef.current?.appendPostCallSummaryTurn(cleanTranscript, 'RECAP');
+      setRecapListening(false);
+      return;
+    }
     const callRunning = Boolean(
       commsBridgeRef.current?.isCallActiveSync?.() || commsBridgeRef.current?.callSession?.active
     );
@@ -343,30 +351,17 @@ function SadAppShell() {
     [isAccessEnabled, bridge.sendAction, activeUser, logSecurityEvent]
   );
 
-  const handleVoiceClipReady = useCallback(
-    (clip) => {
-      // Only send real audio clips when PC bridge is LIVE; never run offline ambient cadence mode switching
-      if (!isAccessEnabled || !voiceEnabled || !bridge.isConnected || !clip?.audioBase64) {
-        return;
-      }
-      setLastHeardPhrase('TRANSCRIBING VOICE...');
-      bridge.sendAction({
-        type: 'VOICE_COMMAND_AUDIO',
-        action: 'VOICE_COMMAND_AUDIO',
-        audio_base64: clip.audioBase64,
-        format: clip.format || 'm4a',
-      });
-    },
-    [isAccessEnabled, voiceEnabled, bridge.isConnected, bridge.sendAction]
-  );
+  const handleVoiceClipReady = useCallback(() => {
+    // Zero-recording policy: do not record, store, or transmit voice audio clips
+  }, []);
 
   const soundRadar = useSoundRadar({
     onKnockDetected: handleKnockDetected,
     onVoiceClipReady: handleVoiceClipReady,
     isAccessEnabled,
     paused: !activeUser,
-    voiceEnabled: voiceEnabled || Boolean(commsBridgeRef.current?.callSession?.active && !voiceAvailable),
-    voiceBridgeLive: bridge.isConnected && !(commsBridgeRef.current?.callSession?.active && voiceAvailable),
+    voiceEnabled: false,
+    voiceBridgeLive: false,
   });
 
   // Sync real incoming Calls & Notifications from useRealCommsBridge -> Eclipse Orb flare
@@ -582,6 +577,11 @@ function SadAppShell() {
         if (typeof msg.active === 'boolean') setVoiceActive(msg.active);
         if (msg.phrase) {
           setLastHeardPhrase(msg.phrase);
+          if (msg.isFinal && recapListeningRef.current) {
+            commsBridgeRef.current?.appendPostCallSummaryTurn(msg.phrase, 'RECAP');
+            setRecapListening(false);
+            return;
+          }
           const callRunning = Boolean(
             commsBridgeRef.current?.isCallActiveSync?.() || commsBridgeRef.current?.callSession?.active
           );
@@ -800,6 +800,7 @@ function SadAppShell() {
                 voiceEnabled={
                   Boolean(isAccessEnabled) &&
                   (voiceEnabled ||
+                    recapListening ||
                     Boolean(commsBridge.callSession?.active && commsBridge.callSession?.callState === 'OFFHOOK'))
                 }
                 sensitivity={sensitivity}
@@ -821,12 +822,17 @@ function SadAppShell() {
                 lastCallSummaryRecord={commsBridge.lastCallSummaryRecord}
                 callContacts={commsBridge.callContacts}
                 activeSpeaker={commsBridge.activeSpeaker}
+                recapListening={recapListening}
                 onToggleSpeaker={commsBridge.toggleActiveSpeaker}
                 onAddNoteTurn={commsBridge.recordCallSpeechTurn}
                 onFinalizeCall={() => commsBridge.finalizeActiveCall()}
                 onDismissSummary={commsBridge.dismissCallSummary}
                 onSaveCallerName={commsBridge.saveContactLabel}
                 onClearAll={handleClearAllComms}
+                onToggleSpeakRecap={() => setRecapListening((v) => !v)}
+                onAddPostCallSummary={(txt) =>
+                  commsBridge.appendPostCallSummaryTurn(txt, 'MANUAL_SUMMARY')
+                }
               />
 
               <NotificationHubCard
