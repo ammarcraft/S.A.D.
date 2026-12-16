@@ -246,6 +246,8 @@ CALLER_DIRECTORY_FILE = os.path.join(BASE_DIR, "caller_directory.json")
 AVATAR_CACHE_FILE = os.path.join(BASE_DIR, "avatar_cache.json")
 GMAIL_IMAP_CONFIG_FILE = os.path.join(BASE_DIR, "gmail_imap_config.json")
 MAX_SEEN_FINGERPRINTS = 1500
+MAX_NOTI_CONTENT_CACHE = 2000
+NOTI_CONTENT_TTL_MS = 24 * 60 * 60 * 1000
 USER_OWN_EMAIL = "ammarkhan6211@gmail.com"
 BIO_DIR = os.path.join(BASE_DIR, "sad_biometrics")
 os.makedirs(BIO_DIR, exist_ok=True)
@@ -703,41 +705,68 @@ def save_otps(otps_list):
     save_json(OTPS_DB_FILE, otps_list)
 
 def _read_history_envelope():
-    raw = load_json(EVENT_HISTORY_FILE, {"events": [], "seen_fingerprints": []})
+    raw = load_json(EVENT_HISTORY_FILE, {"events": [], "seen_fingerprints": [], "seen_dedup_keys": {}})
     if isinstance(raw, list):
-        return {"events": raw, "seen_fingerprints": []}
+        return {"events": raw, "seen_fingerprints": [], "seen_dedup_keys": {}}
     if isinstance(raw, dict):
         ev = raw.get("events", [])
         fp = raw.get("seen_fingerprints", [])
+        dk = raw.get("seen_dedup_keys", {})
         return {
             "events": ev if isinstance(ev, list) else [],
             "seen_fingerprints": fp if isinstance(fp, list) else [],
+            "seen_dedup_keys": dk if isinstance(dk, dict) else {},
         }
-    return {"events": [], "seen_fingerprints": []}
+    return {"events": [], "seen_fingerprints": [], "seen_dedup_keys": {}}
 
-def _write_history_envelope(events: list, seen_fingerprints: list = None):
+def _trim_dedup_map(dk_map: dict, max_entries: int = MAX_NOTI_CONTENT_CACHE) -> dict:
+    if not isinstance(dk_map, dict):
+        return {}
+    items = list(dk_map.items())
+    if len(items) > max_entries:
+        items = items[-max_entries:]
+    return {str(k): int(v or 0) for k, v in items if k}
+
+def _write_history_envelope(events: list, seen_fingerprints: list = None, seen_dedup_keys: dict = None):
+    env = _read_history_envelope() if (seen_fingerprints is None or seen_dedup_keys is None) else None
     if seen_fingerprints is None:
-        seen_fingerprints = _read_history_envelope()["seen_fingerprints"]
+        seen_fingerprints = env["seen_fingerprints"]
+    if seen_dedup_keys is None:
+        seen_dedup_keys = env["seen_dedup_keys"]
     save_json(EVENT_HISTORY_FILE, {
         "events": (events or [])[-500:],
         "seen_fingerprints": (seen_fingerprints or [])[-MAX_SEEN_FINGERPRINTS:],
+        "seen_dedup_keys": _trim_dedup_map(seen_dedup_keys, MAX_NOTI_CONTENT_CACHE),
     })
 
 def load_event_history():
     return _read_history_envelope()["events"]
 
-def save_event_history(events, seen_fingerprints=None):
-    _write_history_envelope(events, seen_fingerprints)
+def save_event_history(events, seen_fingerprints=None, seen_dedup_keys=None):
+    _write_history_envelope(events, seen_fingerprints, seen_dedup_keys)
 
 def load_seen_fingerprints():
     return _read_history_envelope()["seen_fingerprints"]
 
 def save_seen_fingerprints(fps: list):
     env = _read_history_envelope()
-    _write_history_envelope(env["events"], fps)
+    _write_history_envelope(env["events"], fps, env["seen_dedup_keys"])
 
 def _norm_fp_segment(val: str) -> str:
     return re.sub(r"\s+", " ", str(val or "").strip().lower())
+
+def compute_noti_dedup_key(
+    app: str,
+    contact_or_group: str = "",
+    sender_if_group: str = "",
+    msg_text: str = "",
+    is_group: bool = False,
+) -> str:
+    app_norm = _norm_fp_segment(app) or "messages"
+    c_norm = _norm_fp_segment(contact_or_group)
+    s_norm = _norm_fp_segment(sender_if_group) if is_group else ""
+    m_norm = _norm_fp_segment(msg_text)
+    return f"{app_norm}|{c_norm}|{s_norm}|{m_norm}"
 
 def compute_noti_fingerprint(app: str, contact_or_group: str, text: str, source_ts: int) -> tuple:
     app_norm = _norm_fp_segment(app) or "messages"
@@ -746,6 +775,134 @@ def compute_noti_fingerprint(app: str, contact_or_group: str, text: str, source_
     ts_int = int(source_ts or 0)
     base_key = f"{app_norm}|{c_norm}|{t_norm}"
     return f"{base_key}|{ts_int}", base_key, ts_int
+
+def _event_noti_dedup_key(ev: dict) -> str:
+    existing = str(ev.get("dedupKey") or "").strip()
+    if existing and existing.count("|") >= 3:
+        return existing
+    app_name = str(ev.get("app") or "messages").lower()
+    comp = ev.get("compartmentTitle") or ev.get("groupName") or ev.get("sender") or ev.get("senderEmail") or ""
+    is_grp = bool(ev.get("isGroup", False))
+    sender_grp = ev.get("sender") or ""
+    if "gmail" in app_name or "mail" in app_name:
+        subj = str(ev.get("subject") or "").strip()
+        body_txt = str(ev.get("body") or ev.get("summary") or "").strip()
+        msg_txt = f"{subj} {body_txt}".strip() if subj else body_txt
+    else:
+        msg_txt = str(ev.get("body") or ev.get("summary") or ev.get("subject") or "").strip()
+    return compute_noti_dedup_key(app_name, comp, sender_grp, msg_txt, is_group=is_grp)
+
+def check_and_record_noti_dedup(dedup_key: str, ts_ms: int) -> bool:
+    key = str(dedup_key or "").strip()
+    if not key:
+        return True
+    now_ms = int(ts_ms or (time.time() * 1000))
+    env = _read_history_envelope()
+    dk_map = dict(env.get("seen_dedup_keys") or {})
+    prev_ts = dk_map.get(key)
+    if isinstance(prev_ts, (int, float)) and abs(now_ms - int(prev_ts)) < NOTI_CONTENT_TTL_MS:
+        return False
+    if key in dk_map:
+        dk_map.pop(key, None)
+    dk_map[key] = now_ms
+    _write_history_envelope(env["events"], env["seen_fingerprints"], _trim_dedup_map(dk_map, MAX_NOTI_CONTENT_CACHE))
+    return True
+
+def deduplicate_notifications() -> dict:
+    """
+    Iterate stored notifications chronologically (oldest first), keep only the FIRST occurrence
+    of each content dedupKey across sad_event_history.json and sad_notis_db.json,
+    save cleaned state immediately to disk, and broadcast STATE_UPDATED.
+    """
+    env = _read_history_envelope()
+    raw_events = [ev for ev in env.get("events", []) if isinstance(ev, dict)]
+    sorted_events = sorted(raw_events, key=lambda e: _parse_ts_ms(e.get("timestamp"), default_now=False))
+
+    seen_keys = {}
+    clean_events = []
+    removed_events = 0
+    for ev in sorted_events:
+        ev_type = str(ev.get("type") or "").upper()
+        ev_app = str(ev.get("app") or "").lower()
+        is_noti = (ev_type in ("NOTI_EVENT", "NOTIF_SYNC") or (ev_app in ("whatsapp", "gmail", "messages") and not ev.get("callSource") and ev_type not in ("RINGING", "OFFHOOK", "IDLE", "MISSED", "INCOMING", "OUTGOING", "ENDED", "CALL_EVENT", "NOTI_DELETED_ON_PHONE", "GMAIL_FULL_EMAIL")))
+        if not is_noti:
+            clean_events.append(ev)
+            continue
+        dk = _event_noti_dedup_key(ev)
+        if dk in seen_keys:
+            removed_events += 1
+            continue
+        ts_val = int(_parse_ts_ms(ev.get("timestamp"), default_now=False) or (time.time() * 1000))
+        seen_keys[dk] = ts_val
+        clean_events.append({**ev, "dedupKey": dk})
+
+    # Clean sad_notis_db.json chronologically inside every app & compartment
+    notis = load_notis()
+    removed_items = 0
+    for app_bucket_name in ("whatsapp", "gmail", "messages"):
+        bucket = notis.get(app_bucket_name)
+        if not isinstance(bucket, dict):
+            continue
+        for comp_name, grp in list(bucket.items()):
+            if not isinstance(grp, dict) or not isinstance(grp.get("items"), list):
+                continue
+            is_grp = bool(grp.get("isGroup", False))
+            chrono_items = sorted(
+                [it for it in grp["items"] if isinstance(it, dict)],
+                key=lambda x: _parse_ts_ms(x.get("sourceTimestamp") or x.get("timestamp"), default_now=False),
+            )
+            deduped_items = []
+            for it in chrono_items:
+                subj = str(it.get("subject") or "").strip()
+                body_txt = str(it.get("summary") or it.get("body") or it.get("fullBody") or "").strip()
+                msg_txt = f"{subj} {body_txt}".strip() if (app_bucket_name == "gmail" and subj) else body_txt
+                dk = str(it.get("dedupKey") or "").strip() or compute_noti_dedup_key(
+                    app_bucket_name,
+                    comp_name,
+                    it.get("sender") or comp_name,
+                    msg_txt,
+                    is_group=is_grp,
+                )
+                if any(kept.get("dedupKey") == dk for kept in deduped_items):
+                    removed_items += 1
+                    continue
+                if dk not in seen_keys:
+                    seen_keys[dk] = int(_parse_ts_ms(it.get("sourceTimestamp") or it.get("timestamp"), default_now=False) or (time.time() * 1000))
+                deduped_items.append({**it, "dedupKey": dk})
+            deduped_items.sort(key=lambda x: float(x.get("timestamp") or 0), reverse=True)
+            grp["items"] = deduped_items
+        save_notis(notis)
+
+    clean_fps = []
+    for ev in clean_events:
+        if ev.get("dedupKey"):
+            ts_val = int(_parse_ts_ms(ev.get("timestamp"), default_now=False) or 0)
+            clean_fps.append(f"{ev['dedupKey']}|{ts_val}")
+    if removed_events > 0 or len(clean_events) != len(raw_events) or not env.get("seen_dedup_keys"):
+        save_event_history(
+            clean_events,
+            seen_fingerprints=clean_fps[-MAX_SEEN_FINGERPRINTS:],
+            seen_dedup_keys=_trim_dedup_map(seen_keys, MAX_NOTI_CONTENT_CACHE),
+        )
+    elif seen_keys and not env.get("seen_dedup_keys"):
+        save_event_history(clean_events, seen_fingerprints=env.get("seen_fingerprints"), seen_dedup_keys=_trim_dedup_map(seen_keys, MAX_NOTI_CONTENT_CACHE))
+
+    if MAIN_EVENT_LOOP is not None and MAIN_EVENT_LOOP.is_running():
+        try:
+            MAIN_EVENT_LOOP.create_task(
+                broadcast({
+                    "type": "STATE_UPDATED",
+                    "removedDuplicates": removed_events + removed_items,
+                    "calls": load_calls(),
+                    "notis": notis,
+                    "avatars": load_avatar_cache(),
+                    "otps": get_clean_otps(),
+                    "history": clean_events,
+                })
+            )
+        except Exception:
+            pass
+    return {"removedEvents": removed_events, "removedItems": removed_items, "keptEvents": len(clean_events)}
 
 def check_and_record_noti_fingerprint(fp: str, base_key: str, source_ts: int) -> bool:
     env = _read_history_envelope()
@@ -762,10 +919,10 @@ def check_and_record_noti_fingerprint(fp: str, base_key: str, source_ts: int) ->
                     prev_max_ts = old_ts
             except Exception:
                 pass
-    if prev_max_ts >= 0 and (int(source_ts or 0) <= prev_max_ts or abs(int(source_ts or 0) - prev_max_ts) <= 15000):
+    if prev_max_ts >= 0 and (int(source_ts or 0) <= prev_max_ts or abs(int(source_ts or 0) - prev_max_ts) < NOTI_CONTENT_TTL_MS):
         return False
     seen_list.append(fp)
-    _write_history_envelope(env["events"], seen_list[-MAX_SEEN_FINGERPRINTS:])
+    _write_history_envelope(env["events"], seen_list[-MAX_SEEN_FINGERPRINTS:], env["seen_dedup_keys"])
     return True
 
 def normalize_avatar_data_uri(raw: str) -> str:
@@ -2564,7 +2721,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       if (msg.type === "STATE_CLEARED") {
         applyClearedUiState();
       }
-      if (msg.type === "COMMS_STATE") {
+      if (msg.type === "COMMS_STATE" || msg.type === "STATE_UPDATED") {
         callsData = msg.calls || {};
         notisData = msg.notis || { whatsapp: {}, gmail: {}, messages: {} };
         if (msg.avatars) avatarsData = msg.avatars;
@@ -3482,6 +3639,7 @@ async def ingest_notification(
     text_lines: str = "",
     summary_text: str = "",
     to_addr: str = "",
+    dedup_key: str = "",
     silent: bool = False,
 ):
     app_key = (app or "messages").lower()
@@ -3551,6 +3709,16 @@ async def ingest_notification(
         otp_code = cand_hint if (cand_hint and _is_valid_strict_otp(cand_hint, otp_ctx) and extract_otp(otp_ctx, allow_standalone=True, is_group=resolved_is_group, app=bucket_name) == cand_hint) else extract_otp(otp_ctx, allow_standalone=(bucket_name == "messages"), is_group=resolved_is_group, app=bucket_name)
 
     fp_text = f"{resolved_subject} {summary}".strip() if (bucket_name == "gmail" and resolved_subject) else (body or summary)
+    resolved_dedup_key = str(dedup_key or "").strip() or compute_noti_dedup_key(
+        bucket_name,
+        comp_title,
+        item_sender,
+        fp_text,
+        is_group=resolved_is_group,
+    )
+    if not check_and_record_noti_dedup(resolved_dedup_key, ts_ms_val):
+        return False
+
     comp_fp, comp_base_key, comp_ts = compute_noti_fingerprint(bucket_name, comp_title, fp_text, ts_ms_val)
     if fingerprint and "|" in str(fingerprint):
         fp_parts = str(fingerprint).rsplit("|", 1)
@@ -3562,7 +3730,7 @@ async def ingest_notification(
             pass
 
     if not check_and_record_noti_fingerprint(comp_fp, comp_base_key, comp_ts):
-        return
+        return False
 
     clean_avatar = normalize_avatar_data_uri(avatar_base64)
     if clean_avatar:
@@ -3597,9 +3765,10 @@ async def ingest_notification(
     item_id = event_id or f"n_{ts_ms_val}"
     already_exists = any(
         (item_id and it.get("id") == item_id)
+        or (it.get("dedupKey") and it.get("dedupKey") == resolved_dedup_key and abs((it.get("timestamp") or 0) - ts_ms_val) < NOTI_CONTENT_TTL_MS)
         or (it.get("fingerprint") and it.get("fingerprint") == comp_fp)
         or (
-            abs((it.get("timestamp") or 0) - ts_ms_val) <= 15000
+            abs((it.get("timestamp") or 0) - ts_ms_val) < NOTI_CONTENT_TTL_MS
             and _norm_fp_segment(it.get("summary") or "") == _norm_fp_segment(summary)
             and _norm_fp_segment(it.get("sender") or comp_title) == _norm_fp_segment(item_sender)
         )
@@ -3617,6 +3786,7 @@ async def ingest_notification(
             "timestamp": ts_ms_val,
             "sourceTimestamp": comp_ts,
             "fingerprint": comp_fp,
+            "dedupKey": resolved_dedup_key,
             "subject": resolved_subject,
             "summary": summary,
             "fullBody": resolved_full_body,
@@ -3642,6 +3812,7 @@ async def ingest_notification(
         "subject": resolved_subject,
         "body": summary,
         "fullBody": str(full_body or "").strip() or summary,
+        "dedupKey": resolved_dedup_key,
         "otp": otp_code or "",
         "date": full_dt,
         "dateTime": full_dt,
@@ -3747,7 +3918,7 @@ def clear_all_comms_data():
     save_calls({})
     save_notis({"whatsapp": {}, "gmail": {}, "messages": {}})
     save_otps([])
-    save_event_history([], seen_fingerprints=[])
+    save_event_history([], seen_fingerprints=[], seen_dedup_keys={})
     PHONE_OUTBOX.clear()
 
 async def perform_clear_all():
@@ -4006,6 +4177,7 @@ async def process_command(data: dict, reply_fn):
             text_lines=data.get("textLines", ""),
             summary_text=data.get("summaryText", ""),
             to_addr=data.get("to", ""),
+            dedup_key=data.get("dedupKey", ""),
         )
         await reply_fn({"type": "ACK", "action": action, "status": "OK"})
 
@@ -4087,6 +4259,7 @@ async def process_command(data: dict, reply_fn):
                     text_lines=ev.get("textLines", ""),
                     summary_text=ev.get("summaryText", ""),
                     to_addr=ev.get("to", ""),
+                    dedup_key=ev.get("dedupKey", ""),
                     silent=True,
                 )
             if eid:
@@ -4437,6 +4610,7 @@ async def main():
         except Exception:
             pass
     get_clean_otps()
+    deduplicate_notifications()
     await hydrate_vaults_from_history()
     runner = None
     if aiohttp_web is not None:
