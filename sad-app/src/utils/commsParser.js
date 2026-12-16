@@ -153,65 +153,44 @@ export function parseGmailNotification(raw = {}) {
   };
 }
 
-/**
- * Parses Google Messages (MessagingStyle) & WhatsApp payloads:
- * - Filters out generic summary notifications ("2 new messages") unless concrete entries exist
- * - Extracts MessagingStyle messages / textLines / bigText cleanly + detects 4-8 digit OTPs
- */
-export function parseMessagingNotification(raw = {}, appKey = 'messages') {
+export function normalizeNotiSegment(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+export function computeNotiFingerprint(app = 'messages', contactOrGroup = '', text = '', sourceTs = 0) {
+  const appNorm = normalizeNotiSegment(app) || 'messages';
+  const normContact = normalizeNotiSegment(contactOrGroup);
+  const normText = normalizeNotiSegment(text);
+  const tsNum = Number(sourceTs) || 0;
+  const baseKey = `${appNorm}|${normContact}|${normText}`;
+  return {
+    fp: `${baseKey}|${tsNum}`,
+    baseKey,
+    normContact,
+    normText,
+    sourceTs: tsNum,
+  };
+}
+
+function buildSingleMessagingResult(raw, appKey, actualSenderRaw, actualTextRaw, msgTsRaw) {
   const title = String(raw.title || '').trim();
   const body = String(raw.body || '').trim();
   const bigText = String(raw.bigText || '').trim();
   const convTitle = String(raw.conversationTitle || '').trim();
-  const lines = normalizeLines(raw.textLines);
 
-  let styleMessages = Array.isArray(raw.messages) ? raw.messages : [];
-  if (styleMessages.length === 0 && typeof raw.messagingStyleJson === 'string' && raw.messagingStyleJson.trim()) {
-    try {
-      const parsed = JSON.parse(raw.messagingStyleJson);
-      if (Array.isArray(parsed)) styleMessages = parsed;
-    } catch (_e) {}
-  }
+  let actualSender = String(actualSenderRaw || '').trim();
+  const actualText = String(actualTextRaw || '').trim();
 
-  let actualSender = '';
-  let actualText = '';
-
-  if (styleMessages.length > 0) {
-    const latest = styleMessages[styleMessages.length - 1] || {};
-    actualSender = String(latest.sender || convTitle || title || raw.sender || '').trim();
-    actualText = styleMessages
-      .slice(-2)
-      .map((m) => String(m?.text || '').trim())
-      .filter(Boolean)
-      .join(' | ');
-  }
-
-  if (!actualText) {
-    const candidateLines = lines.filter((l) => !GENERIC_MSG_SUMMARY_RE.test(l));
-    if (candidateLines.length > 0) {
-      const latestLine = candidateLines[candidateLines.length - 1];
-      const colonIdx = latestLine.indexOf(':');
-      if (colonIdx > 0 && colonIdx < 36) {
-        actualSender = actualSender || latestLine.slice(0, colonIdx).trim();
-        actualText = latestLine.slice(colonIdx + 1).trim();
-      } else {
-        actualText = latestLine;
-      }
-    }
-  }
-
-  if (!actualText) {
-    actualText = bigText || body;
-  }
   if (!actualSender) {
     actualSender = convTitle || String(raw.sender || title || raw.emailOrSubText || 'Contact').trim();
   }
 
-  // Filter out generic summary alerts ("2 new messages", etc.) when no concrete message exists
   const isSummaryOnly =
-    (Boolean(raw.isGroupSummary) && styleMessages.length === 0 && lines.filter((l) => !GENERIC_MSG_SUMMARY_RE.test(l)).length === 0) ||
     GENERIC_MSG_SUMMARY_RE.test(actualText) ||
-    GENERIC_MSG_SUMMARY_RE.test(body) && !bigText && styleMessages.length === 0;
+    (!actualText && GENERIC_MSG_SUMMARY_RE.test(body) && !bigText);
 
   if (isSummaryOnly || !actualText) {
     return null;
@@ -246,18 +225,93 @@ export function parseMessagingNotification(raw = {}, appKey = 'messages') {
     }
   }
 
+  const compartmentTitle = isGroup ? (groupName || cleanConvTitle || title) : actualSender;
   const otp = extractOtpCode(`${title} ${actualText}`, appKey !== 'messages');
+  const sourceTs = Number(msgTsRaw) || Number(raw.sourceTimestamp) || Number(raw.when) || Number(raw.postTime) || Number(raw.timestamp) || Date.now();
+  const fpInfo = computeNotiFingerprint(appKey, compartmentTitle, actualText, sourceTs);
 
   return {
     sender: actualSender,
     senderEmail: '',
     isGroup,
     groupName: isGroup ? (groupName || cleanConvTitle || title) : '',
-    compartmentTitle: isGroup ? (groupName || cleanConvTitle || title) : actualSender,
+    compartmentTitle,
     subject: isGroup ? (groupName || cleanConvTitle) : (convTitle && convTitle !== actualSender ? convTitle : ''),
     body: actualText,
     otp,
+    sourceTimestamp: sourceTs,
+    fingerprint: fpInfo.fp,
+    baseKey: fpInfo.baseKey,
   };
+}
+
+/**
+ * Extracts individual MessagingStyle / textLines items so each message line keeps its own sender & timestamp.
+ */
+export function parseMessagingNotificationLines(raw = {}, appKey = 'messages') {
+  const title = String(raw.title || '').trim();
+  const body = String(raw.body || '').trim();
+  const bigText = String(raw.bigText || '').trim();
+  const convTitle = String(raw.conversationTitle || '').trim();
+  const lines = normalizeLines(raw.textLines);
+  const fallbackTs = Number(raw.sourceTimestamp) || Number(raw.when) || Number(raw.postTime) || Number(raw.timestamp) || Date.now();
+
+  let styleMessages = Array.isArray(raw.messages) ? raw.messages : [];
+  if (styleMessages.length === 0 && typeof raw.messagingStyleJson === 'string' && raw.messagingStyleJson.trim()) {
+    try {
+      const parsed = JSON.parse(raw.messagingStyleJson);
+      if (Array.isArray(parsed)) styleMessages = parsed;
+    } catch (_e) {}
+  }
+
+  const out = [];
+  if (styleMessages.length > 0) {
+    for (const m of styleMessages) {
+      const msgText = String(m?.text || '').trim();
+      if (!msgText) continue;
+      const msgSender = String(m?.sender || convTitle || title || raw.sender || '').trim();
+      const msgTs = Number(m?.timestamp) || fallbackTs;
+      const built = buildSingleMessagingResult(raw, appKey, msgSender, msgText, msgTs);
+      if (built) out.push(built);
+    }
+    if (out.length > 0) return out;
+  }
+
+  const candidateLines = lines.filter((l) => !GENERIC_MSG_SUMMARY_RE.test(l));
+  if (candidateLines.length > 0) {
+    for (let idx = 0; idx < candidateLines.length; idx++) {
+      const line = candidateLines[idx];
+      let lineSender = '';
+      let lineText = line;
+      const colonIdx = line.indexOf(':');
+      if (colonIdx > 0 && colonIdx < 36) {
+        lineSender = line.slice(0, colonIdx).trim();
+        lineText = line.slice(colonIdx + 1).trim();
+      }
+      const built = buildSingleMessagingResult(raw, appKey, lineSender, lineText, fallbackTs);
+      if (built) out.push(built);
+    }
+    if (out.length > 0) return out;
+  }
+
+  if (Boolean(raw.isGroupSummary) && styleMessages.length === 0 && candidateLines.length === 0) {
+    return [];
+  }
+
+  const fallbackText = bigText || body;
+  const built = buildSingleMessagingResult(raw, appKey, '', fallbackText, fallbackTs);
+  return built ? [built] : [];
+}
+
+/**
+ * Parses Google Messages (MessagingStyle) & WhatsApp payloads:
+ * - Filters out generic summary notifications ("2 new messages") unless concrete entries exist
+ * - Extracts MessagingStyle messages / textLines / bigText cleanly + detects 4-8 digit OTPs
+ */
+export function parseMessagingNotification(raw = {}, appKey = 'messages') {
+  const list = parseMessagingNotificationLines(raw, appKey);
+  if (list.length === 0) return null;
+  return list[list.length - 1];
 }
 
 /**
@@ -591,15 +645,18 @@ export function renameCallContactGroup(existingGroups = [], contactKey = '', num
   });
 }
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 export function formatFullNotiDateTime(tsMs) {
   const d = new Date(Number(tsMs) || Date.now());
-  return d.toLocaleString([], {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const day = d.getDate();
+  const mon = SHORT_MONTHS[d.getMonth()] || 'Jan';
+  const yr = d.getFullYear();
+  const h24 = d.getHours();
+  const ap = h24 >= 12 ? 'pm' : 'am';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const mins = String(d.getMinutes()).padStart(2, '0');
+  return `${day} ${mon} ${yr}, ${h12}:${mins} ${ap}`;
 }
 
 /**
@@ -621,27 +678,38 @@ export function upsertNotificationGroup(existingByApp = {}, payload = {}) {
     ? String(payload.groupName || payload.compartmentTitle || 'Group Chat').trim()
     : String(payload.compartmentTitle || payload.sender || payload.senderEmail || 'Contact').trim();
   const itemSender = String(payload.sender || compTitle).trim();
-  const ts = Number(payload.timestamp) || Date.now();
+  const ts = Number(payload.sourceTimestamp) || Number(payload.timestamp) || Date.now();
   const dateTime = payload.dateTime || formatFullNotiDateTime(ts);
   const timeShort = payload.time || formatShortCallTimestamp(ts);
   const body = String(payload.body || payload.summary || '').trim();
+  const fpInfo = computeNotiFingerprint(appKey, compTitle, body, ts);
+  const fp = payload.fingerprint || fpInfo.fp;
   const itemId = payload.id || `n_${ts}`;
+  const incomingAvatar = String(payload.avatarUri || payload.avatarBase64 || '').trim();
 
   const prevGroup = bucket[compTitle] || {
     compartmentTitle: compTitle,
     isGroup,
     groupName: isGroup ? compTitle : '',
     senderEmail: payload.senderEmail || '',
+    avatarUri: incomingAvatar,
     items: [],
   };
   const prevItems = Array.isArray(prevGroup.items) ? [...prevGroup.items] : [];
-  const dup = prevItems.some(
-    (it) =>
-      (itemId && it.id === itemId) ||
-      (Math.abs((Number(it.timestamp) || 0) - ts) <= 5000 &&
-        String(it.summary || it.body || '').trim() === body &&
-        String(it.sender || '').toLowerCase() === itemSender.toLowerCase())
-  );
+  const dup = prevItems.some((it) => {
+    if (itemId && it.id === itemId) return true;
+    if (fp && it.fingerprint && it.fingerprint === fp) return true;
+    const prevTs = Number(it.sourceTimestamp) || Number(it.timestamp) || 0;
+    const prevBase =
+      it.baseKey ||
+      computeNotiFingerprint(appKey, compTitle, it.summary || it.body || '', prevTs).baseKey;
+    if (prevBase === fpInfo.baseKey && ts <= prevTs) return true;
+    return (
+      Math.abs(prevTs - ts) <= 5000 &&
+      String(it.summary || it.body || '').trim() === body &&
+      String(it.sender || '').toLowerCase() === itemSender.toLowerCase()
+    );
+  });
   if (!dup) {
     prevItems.unshift({
       id: itemId,
@@ -653,6 +721,9 @@ export function upsertNotificationGroup(existingByApp = {}, payload = {}) {
       time: timeShort,
       dateTime,
       timestamp: ts,
+      sourceTimestamp: ts,
+      fingerprint: fp,
+      baseKey: fpInfo.baseKey,
       offlineSynced: Boolean(payload.offlineSynced),
       deletedOnPhone: false,
     });
@@ -664,6 +735,7 @@ export function upsertNotificationGroup(existingByApp = {}, payload = {}) {
     isGroup: prevGroup.isGroup || isGroup,
     groupName: prevGroup.groupName || (isGroup ? compTitle : ''),
     senderEmail: prevGroup.senderEmail || payload.senderEmail || '',
+    avatarUri: incomingAvatar || prevGroup.avatarUri || '',
     items: prevItems.slice(0, 80),
   };
   return nextRoot;
